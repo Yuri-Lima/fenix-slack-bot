@@ -1,17 +1,10 @@
 import { DEFAULT_PRIORITY, DEFAULT_TYPE, ISSUE_TYPES, PRIORITIES } from '../../integrations/youtrack.js';
-import { resolveUserName } from '../../utils/slack.js';
+import { ACCESS_DENIED_MESSAGE, isAllowed } from '../../utils/input-guard.js';
+import { fitMetadata, resolveUserName } from '../../utils/slack.js';
 import { createTokenReader } from '../../utils/tokens.js';
 
 /** @param {string} value */
 const selectOption = (value) => ({ text: { type: 'plain_text', text: value }, value });
-
-/**
- * Handle the "Create YouTrack Ticket" message shortcut.
- *
- * When a user right-clicks a message and picks "Create YouTrack Ticket",
- * we gather surrounding context (thread replies, or consecutive messages
- * from the same author) and show a modal with the full conversation.
- */
 
 const getSlackUserToken = createTokenReader('SLACK_USER_TOKEN', '.slack_user_token');
 
@@ -87,26 +80,10 @@ async function gatherContext(client, channelId, messageTs, threadTs, messageUser
 
   if (messages.length === 0) {
     try {
-      const before = await fetchHistory(
-        client,
-        {
-          channel: channelId,
-          latest: messageTs,
-          inclusive: true,
-          limit: 50,
-        },
-        logger,
-      );
-      const after = await fetchHistory(
-        client,
-        {
-          channel: channelId,
-          oldest: messageTs,
-          inclusive: false,
-          limit: 50,
-        },
-        logger,
-      );
+      const [before, after] = await Promise.all([
+        fetchHistory(client, { channel: channelId, latest: messageTs, inclusive: true, limit: 50 }, logger),
+        fetchHistory(client, { channel: channelId, oldest: messageTs, inclusive: false, limit: 50 }, logger),
+      ]);
 
       const allMessages = [...(before.messages || []).reverse(), ...(after.messages || []).reverse()];
 
@@ -153,7 +130,69 @@ async function gatherContext(client, channelId, messageTs, threadTs, messageUser
   return messages;
 }
 
+/** Characters Slack allows in a section's text. */
+const SECTION_MAX = 3000;
+/** Room kept for the "From:" line above the quoted preview. */
+const PREVIEW_MAX = 2800;
+
 /**
+ * Where a ticket's text comes from. It is all the modal keeps in `private_metadata`: the submit handler gathers
+ * the messages again, so a long thread never has to fit Slack's 3000 characters.
+ * @typedef {Object} TicketSource
+ * @property {string} channelId
+ * @property {string} messageTs - the message the shortcut was used on
+ * @property {string} threadTs - its thread, or '' when it is not in one
+ * @property {string} messageUser - its author's Slack ID
+ * @property {string} messageText - its text, used when Fenix cannot read the conversation (cut to fit, see `cut`)
+ * @property {true} [cut] - set by `fitMetadata()` when `messageText` was cut
+ */
+
+/**
+ * Gather a ticket's conversation: the thread, or the author's consecutive messages around the one clicked.
+ * @param {import('@slack/web-api').WebClient} client
+ * @param {TicketSource} source
+ * @param {import('@slack/bolt').Logger} logger
+ */
+export async function ticketContext(client, source, logger) {
+  const { channelId, messageTs, threadTs, messageUser } = source;
+  const [authorName, messages] = await Promise.all([
+    messageUser ? resolveUserName(client, messageUser) : '',
+    gatherContext(client, channelId, messageTs, threadTs, messageUser, logger),
+  ]);
+  const files = messages.flatMap((m) => m.files);
+  /** @param {{ name: string }[]} list */
+  const fileNames = (list) => list.map((f) => f.name).join(', ');
+
+  let fullText;
+  let previewText;
+  if (messages.length > 1) {
+    const names = await Promise.all(messages.map((m) => resolveUserName(client, m.user)));
+    const lines = messages.map(
+      (m, i) => `**${names[i]}:** ${m.text}${m.files.length ? `\n  [attachments: ${fileNames(m.files)}]` : ''}`,
+    );
+    fullText = lines.join('\n\n');
+    previewText = lines.map((l) => (l.length > 120 ? `${l.slice(0, 120)}...` : l)).join('\n');
+  } else {
+    const text = messages[0]?.text ?? source.messageText;
+    const cutNote = !messages.length && source.cut ? '\n\n_(message cut to fit Slack)_' : '';
+    fullText = `${text}${files.length ? `\n  [attachments: ${fileNames(files)}]` : ''}${cutNote}`;
+    previewText = fullText;
+  }
+  if (previewText.length > PREVIEW_MAX) previewText = `${previewText.slice(0, PREVIEW_MAX)}\n...`;
+  return { authorName, messageCount: messages.length, files, fullText, previewText };
+}
+
+/** @param {string} text */
+const notice = (text) => ({
+  type: /** @type {const} */ ('modal'),
+  title: { type: /** @type {const} */ ('plain_text'), text: 'Create YouTrack Ticket' },
+  close: { type: /** @type {const} */ ('plain_text'), text: 'Close' },
+  blocks: [{ type: 'section', text: { type: 'mrkdwn', text } }],
+});
+
+/**
+ * Handle the "Create YouTrack Ticket" message shortcut: gather the conversation around the message (its thread,
+ * or the author's consecutive messages) and show a modal with it. For owners and `allowedUserIds` only.
  * @param {import('@slack/bolt').AllMiddlewareArgs & import('@slack/bolt').SlackShortcutMiddlewareArgs} args
  */
 export async function handleYouTrackShortcut({ ack, shortcut, client, logger }) {
@@ -161,93 +200,50 @@ export async function handleYouTrackShortcut({ ack, shortcut, client, logger }) 
 
   try {
     const sc = /** @type {any} */ (shortcut);
-    const messageText = sc.message?.text || '';
-    const messageUser = sc.message?.user || '';
-    const channelId = sc.channel?.id || '';
-    const messageTs = sc.message?.ts || '';
-    const threadTs = sc.message?.thread_ts || '';
+    if (!isAllowed(sc.user?.id)) {
+      await client.views.open({ trigger_id: sc.trigger_id, view: notice(ACCESS_DENIED_MESSAGE) });
+      return;
+    }
+
+    /** @type {TicketSource} */
+    const source = fitMetadata(
+      {
+        channelId: sc.channel?.id || '',
+        messageTs: sc.message?.ts || '',
+        threadTs: sc.message?.thread_ts || '',
+        messageUser: sc.message?.user || '',
+        messageText: sc.message?.text || '',
+      },
+      'messageText',
+    );
 
     // Open a loading modal immediately to beat the 3s trigger_id expiry
     const modalRes = await client.views.open({
       trigger_id: sc.trigger_id,
       view: {
-        type: 'modal',
+        ...notice(':hourglass_flowing_sand: Gathering context...'),
         callback_id: 'youtrack_ticket_modal_loading',
-        title: { type: 'plain_text', text: 'Create YouTrack Ticket' },
-        close: { type: 'plain_text', text: 'Cancel' },
-        blocks: [
-          {
-            type: 'section',
-            text: { type: 'mrkdwn', text: ':hourglass_flowing_sand: Gathering context...' },
-          },
-        ],
       },
     });
 
-    const viewId = modalRes.view?.id;
-
-    const authorName = messageUser ? await resolveUserName(client, messageUser) : messageUser;
-
-    const contextMessages = await gatherContext(client, channelId, messageTs, threadTs, messageUser, logger);
-
-    // Collect all file attachments from gathered messages
-    const allFiles = [];
-    for (const msg of contextMessages) {
-      for (const f of msg.files || []) {
-        allFiles.push(f);
-      }
-    }
-
-    let fullText;
-    let previewText;
-
-    if (contextMessages.length > 1) {
-      const lines = [];
-      for (const msg of contextMessages) {
-        const name = await resolveUserName(client, msg.user);
-        let line = `**${name}:** ${msg.text}`;
-        if (msg.files?.length) {
-          const fileNames = msg.files.map((f) => f.name).join(', ');
-          line += `\n  [attachments: ${fileNames}]`;
-        }
-        lines.push(line);
-      }
-      fullText = lines.join('\n\n');
-
-      const previewLines = lines.map((l) => (l.length > 120 ? `${l.slice(0, 120)}...` : l));
-      previewText = previewLines.join('\n');
-      if (previewText.length > 2800) {
-        previewText = `${previewText.slice(0, 2800)}\n...`;
-      }
-    } else {
-      fullText = messageText;
-      if (allFiles.length) {
-        fullText += `\n  [attachments: ${allFiles.map((f) => f.name).join(', ')}]`;
-      }
-      previewText = fullText.length > 2800 ? `${fullText.slice(0, 2800)}...` : fullText;
-    }
-
-    const msgCount = contextMessages.length > 1 ? ` (${contextMessages.length} messages)` : '';
-    const fileCount = allFiles.length ? ` + ${allFiles.length} file${allFiles.length > 1 ? 's' : ''}` : '';
+    const { authorName, messageCount, files, previewText } = await ticketContext(client, source, logger);
+    const msgCount = messageCount > 1 ? ` (${messageCount} messages)` : '';
+    const fileCount = files.length ? ` + ${files.length} file${files.length > 1 ? 's' : ''}` : '';
+    let preview = `*From:* ${authorName}${msgCount}${fileCount}\n\n> ${previewText.split('\n').join('\n> ')}`;
+    if (preview.length > SECTION_MAX) preview = `${preview.slice(0, SECTION_MAX - 4)}\n...`;
 
     // Update the loading modal with the real form
     await client.views.update({
-      view_id: viewId,
+      view_id: modalRes.view?.id,
       view: {
         type: 'modal',
         callback_id: 'youtrack_ticket_modal',
-        private_metadata: JSON.stringify({ messageText: fullText, authorName, channelId, messageTs, files: allFiles }),
+        private_metadata: JSON.stringify(source),
         title: { type: 'plain_text', text: 'Create YouTrack Ticket' },
         submit: { type: 'plain_text', text: 'Create Ticket' },
         close: { type: 'plain_text', text: 'Cancel' },
         blocks: [
-          {
-            type: 'section',
-            text: {
-              type: 'mrkdwn',
-              text: `*From:* ${authorName}${msgCount}${fileCount}\n\n> ${previewText.split('\n').join('\n> ')}`,
-            },
-          },
+          { type: 'section', text: { type: 'mrkdwn', text: preview } },
           { type: 'divider' },
           {
             type: 'input',

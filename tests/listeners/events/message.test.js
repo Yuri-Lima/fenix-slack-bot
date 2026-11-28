@@ -93,3 +93,23 @@ describe('handleMessage with files and the named list', () => {
     assert.match(say.mock.calls[0].arguments[0].text, /work in progress/);
   });
 });
+
+describe('handleMessage owner commands', () => {
+  it('answers with the error reply when a command fails, instead of failing silently', async () => {
+    const say = mock.fn(async () => ({ ok: true }));
+    const client = {
+      users: { info: mock.fn(async () => ({ user: { real_name: 'Owner' } })) },
+      chat: {
+        postMessage: mock.fn(async () => {
+          throw new Error('channel_not_found');
+        }),
+      },
+    };
+    const logger = { error: mock.fn(), warn: mock.fn() };
+    const event = { channel: 'D1', channel_type: 'im', user: OWNER, text: 'report', ts: '5.0' };
+    await handleMessage(/** @type {any} */ ({ client, context: { botUserId: 'U0BOT' }, event, logger, say }));
+    assert.strictEqual(logger.error.mock.callCount(), 1);
+    assert.strictEqual(say.mock.callCount(), 1);
+    assert.match(say.mock.calls[0].arguments[0].text, /Something went wrong/);
+  });
+});

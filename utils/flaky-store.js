@@ -1,8 +1,9 @@
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
 import { isInfraKill } from '../integrations/test-history.js';
+import { readJsonFile } from './json-file.js';
 
 // Failure log per build configuration. TeamCity only notifies Slack about
 // failed builds, so this records which tests failed and when -- it is not a
@@ -27,20 +28,20 @@ function filePath(configId) {
   return join(DATA_DIR, `${safe}.json`);
 }
 
-/** @returns {StoreData} */
+/**
+ * A config's log: cached once read from its file. A config with no file yet gets an empty log that is not cached,
+ * because readers pass IDs from the agent's arguments; only `recordBuildResults` keeps a new config in the cache.
+ * @param {string} configId
+ * @returns {StoreData}
+ */
 function load(configId) {
-  if (cache.has(configId)) return cache.get(configId);
-  const fp = filePath(configId);
-  try {
-    const raw = readFileSync(fp, 'utf-8');
-    const data = JSON.parse(raw);
-    cache.set(configId, data);
-    return data;
-  } catch {
-    const empty = { configId, tests: {}, builds: {} };
-    cache.set(configId, empty);
-    return empty;
-  }
+  const cached = cache.get(configId);
+  if (cached) return cached;
+  /** @type {StoreData | null} */
+  const data = readJsonFile(filePath(configId), null);
+  if (!data) return { configId, tests: {}, builds: {} };
+  cache.set(configId, data);
+  return data;
 }
 
 /** @type {Map<string, Promise<void>>} last pending write per config */
@@ -116,6 +117,7 @@ function pruneBuilds(data) {
  */
 export function recordBuildResults(configId, buildId, buildNumber, testResults, shortNameFn) {
   const data = load(configId);
+  cache.set(configId, data);
   const ts = Date.now();
   const bidStr = String(buildId);
 

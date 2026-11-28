@@ -5,16 +5,19 @@ import {
   DEFAULT_PRIORITY,
   DEFAULT_TYPE,
 } from '../../integrations/youtrack.js';
+import { isAllowed } from '../../utils/input-guard.js';
+import { ticketContext } from '../shortcuts/youtrack-ticket.js';
 
 /**
- * Handle the YouTrack ticket modal submission.
- * Creates the ticket via YouTrack API, uploads any Slack file attachments,
- * and posts a confirmation in the original channel.
+ * Handle the YouTrack ticket modal submission: gather the conversation again from the source the modal kept
+ * (see `TicketSource`), create the ticket, upload the Slack files and post a confirmation in the original
+ * channel. For owners and `allowedUserIds` only, like the shortcut.
  *
  * @param {import('@slack/bolt').AllMiddlewareArgs & import('@slack/bolt').SlackViewMiddlewareArgs} args
  */
 export async function handleYouTrackTicketModal({ ack, body, client, context, logger }) {
   await ack();
+  if (!isAllowed(body.user.id)) return;
 
   try {
     const values = body.view.state.values;
@@ -23,11 +26,13 @@ export async function handleYouTrackTicketModal({ ack, body, client, context, lo
     const priority = values.priority_block.priority_select.selected_option?.value || DEFAULT_PRIORITY;
     const extra = values.extra_block?.extra_input?.value || '';
 
-    const meta = JSON.parse(body.view.private_metadata || '{}');
-    const { messageText, authorName, channelId, messageTs, files } = meta;
+    /** @type {import('../shortcuts/youtrack-ticket.js').TicketSource} */
+    const source = JSON.parse(body.view.private_metadata || '{}');
+    const { channelId, messageTs } = source;
+    const { authorName, files, fullText } = await ticketContext(client, source, logger);
 
     const description =
-      `## Original message\n**From:** ${authorName}\n\n> ${messageText}` +
+      `## Original message\n**From:** ${authorName}\n\n> ${fullText}` +
       (extra ? `\n\n## Additional context\n${extra}` : '');
 
     const issue = await createIssue({ summary, description, type, priority });

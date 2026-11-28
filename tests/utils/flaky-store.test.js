@@ -47,3 +47,20 @@ describe('infra kills stay out of the failure log', () => {
     assert.deepStrictEqual(names, ['order: creates an order']);
   });
 });
+
+describe('configs with no log yet', () => {
+  const config = `Test_Unknown_${process.hrtime.bigint().toString(36)}`;
+  after(async () => {
+    await flushFailureLog();
+    rmSync(new URL(`../.data/flaky/${config}.json`, import.meta.url), { force: true });
+  });
+
+  it('reads as empty, and a later build is still recorded', () => {
+    assert.deepStrictEqual(getRecentFailures(config, 30), []);
+    recordBuildResults(config, 1, '1', [{ name: 'first-failure', status: 'FAILURE' }], (n) => n);
+    assert.deepStrictEqual(
+      getRecentFailures(config, 30).map((t) => t.name),
+      ['first-failure'],
+    );
+  });
+});

@@ -64,43 +64,44 @@ export async function handleMessage({ client, context, event, logger, say, saySt
     forwardDmToOwner(client, event, logger);
   }
 
-  // Input guard + access gate: non-owners get a guard warning or the
-  // access-denied reply instead of the agent
-  const gate = gateRequest(userId, text);
-  if (gate) {
-    if (gate.verdict !== 'clean') {
-      logger.warn(
-        `Input guard: user=${userId} verdict=${gate.verdict} strikes=${gate.strikes} text="${text.slice(0, 80)}"`,
-      );
-    }
-    await say({ text: gate.reply, thread_ts: threadTs });
-    return;
-  }
-
-  // `report [period]`: usage report built in code (no AI tokens). Owner-only; for anyone else it is
-  // an ordinary message
-  const reportPeriod = parseReportCommand(text);
-  if (reportPeriod !== null && isOwner(userId)) {
-    await handleReportCommand({ client, channel: event.channel, threadTs, periodArg: reportPeriod });
-    return;
-  }
-
-  // `limits` / `limit @name 5/day`: spending limits, changed in code (no AI tokens). Owner-only
-  const limitCommand = parseLimitCommand(text);
-  if (limitCommand && isOwner(userId)) {
-    const actor = await resolveUserName(client, userId);
-    await handleLimitCommand({ client, channel: event.channel, threadTs, command: limitCommand, actor });
-    return;
-  }
-
-  // `translate [pt|en|on|off]`: translation settings, changed in code (no AI tokens). Owner-only
-  const translateCommand = parseTranslateCommand(text);
-  if (translateCommand && isOwner(userId)) {
-    await say({ text: runTranslateCommand(userId, translateCommand, null), thread_ts: threadTs });
-    return;
-  }
-
+  // Everything below runs inside one try, so a failing command gets the error reply too
   try {
+    // Input guard + access gate: non-owners get a guard warning or the
+    // access-denied reply instead of the agent
+    const gate = gateRequest(userId, text);
+    if (gate) {
+      if (gate.verdict !== 'clean') {
+        logger.warn(
+          `Input guard: user=${userId} verdict=${gate.verdict} strikes=${gate.strikes} text="${text.slice(0, 80)}"`,
+        );
+      }
+      await say({ text: gate.reply, thread_ts: threadTs });
+      return;
+    }
+
+    // `report [period]`: usage report built in code (no AI tokens). Owner-only; for anyone else it is
+    // an ordinary message
+    const reportPeriod = parseReportCommand(text);
+    if (reportPeriod !== null && isOwner(userId)) {
+      await handleReportCommand({ client, channel: event.channel, threadTs, periodArg: reportPeriod });
+      return;
+    }
+
+    // `limits` / `limit @name 5/day`: spending limits, changed in code (no AI tokens). Owner-only
+    const limitCommand = parseLimitCommand(text);
+    if (limitCommand && isOwner(userId)) {
+      const actor = await resolveUserName(client, userId);
+      await handleLimitCommand({ client, channel: event.channel, threadTs, command: limitCommand, actor });
+      return;
+    }
+
+    // `translate [pt|en|on|off]`: translation settings, changed in code (no AI tokens). Owner-only
+    const translateCommand = parseTranslateCommand(text);
+    if (translateCommand && isOwner(userId)) {
+      await say({ text: runTranslateCommand(userId, translateCommand, null), thread_ts: threadTs });
+      return;
+    }
+
     const channelId = event.channel;
     const existingSessionId = sessionStore.getSession(channelId, threadTs);
 

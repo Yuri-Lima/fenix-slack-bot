@@ -117,7 +117,7 @@ const MESSAGES = {
 };
 
 /** Reply to anyone who is neither an owner nor on the allowed list. */
-const ACCESS_DENIED_MESSAGE =
+export const ACCESS_DENIED_MESSAGE =
   "Hey! I'm still a work in progress and not ready for everyone yet. " +
   `Ask ${config.ownerName} if you'd like access. Stay tuned!`;
 

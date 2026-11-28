@@ -1,4 +1,4 @@
-import { resolveUserName } from '../../utils/slack.js';
+import { fitMetadata, resolveUserName } from '../../utils/slack.js';
 import { settingsOf, translateUserIds } from '../../utils/translate-prefs.js';
 import { translateFor } from '../events/translate-watch.js';
 import { MODAL_TEXT_CHARS, noticeModal, translationModal } from '../views/translation-builder.js';
@@ -15,10 +15,7 @@ import { MODAL_TEXT_CHARS, noticeModal, translationModal } from '../views/transl
  * @returns {import('../views/translation-builder.js').ModalSource}
  */
 export function modalSource(user, text) {
-  let t = text.slice(0, MODAL_TEXT_CHARS);
-  // Escaped quotes and line breaks make the JSON longer than the text; Slack allows 3000 characters
-  while (JSON.stringify({ u: user, t, cut: true }).length > 3000) t = t.slice(0, -100);
-  return { u: user, t, ...(t.length < text.length && { cut: true }) };
+  return fitMetadata({ u: user, t: text }, 't', { maxChars: MODAL_TEXT_CHARS });
 }
 
 /**

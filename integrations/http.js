@@ -1,5 +1,12 @@
-/** Timeout for every outbound API request (TeamCity, GitLab, YouTrack). */
+/** Timeout for every outbound API request (TeamCity, GitLab, YouTrack, Grafana, Slack files). */
 export const FETCH_TIMEOUT_MS = 15_000;
+
+/**
+ * Options for every Anthropic SDK client Fenix creates outside the agent (translation, billing). The SDK's own
+ * default is a 10-minute timeout with 2 retries, so one stuck call could hold a modal or a batch for half an hour;
+ * this caps it at 2 attempts of 1 minute. A translation of the largest batch (8000 output tokens) fits in that.
+ */
+export const ANTHROPIC_CLIENT_OPTIONS = { timeout: 60_000, maxRetries: 1 };
 
 /**
  * Throw a uniform "not configured" error when a service's base URL or token is

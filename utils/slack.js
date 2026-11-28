@@ -37,6 +37,28 @@ export async function resolveUserName(client, userId) {
 
 /** Files read from one message; the rest are named as skipped. */
 export const MAX_FILES_PER_MESSAGE = 4;
+
+/** Slack's limit for a modal's `private_metadata`, in characters. */
+export const PRIVATE_METADATA_MAX = 3000;
+
+/**
+ * The one way a modal keeps text in its `private_metadata`: `data` with its `key` text cut from the end until the
+ * JSON fits Slack's 3000 characters (escaped quotes and line breaks make the JSON longer than the text). Adds
+ * `cut: true` when anything was cut, so the modal can say so.
+ * @template {Record<string, unknown>} T
+ * @param {T} data
+ * @param {keyof T & string} key - the text field that may be cut
+ * @param {{ maxChars?: number }} [options] - keep at most this many characters of the text even when more would fit
+ * @returns {T & { cut?: true }}
+ */
+export function fitMetadata(data, key, { maxChars = Number.POSITIVE_INFINITY } = {}) {
+  const full = String(data[key] ?? '');
+  let text = full.slice(0, maxChars);
+  while (text && JSON.stringify({ ...data, [key]: text, cut: true }).length > PRIVATE_METADATA_MAX) {
+    text = text.slice(0, -100);
+  }
+  return { ...data, [key]: text, ...(text.length < full.length && { cut: /** @type {const} */ (true) }) };
+}
 /** Largest image the Claude API accepts. */
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 /** Largest PDF read: each page costs text plus a page image in tokens, so this keeps one reply affordable. */
