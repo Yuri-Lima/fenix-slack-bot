@@ -1,9 +1,9 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
+import { readJsonFile, writeJsonFile } from './json-file.js';
+import { randomToken } from './random-token.js';
 
-const DATA_DIR = resolvePath(config.dataDir);
-const FEEDBACK_FILE = join(DATA_DIR, 'feedback.json');
+const FEEDBACK_FILE = join(resolvePath(config.dataDir), 'feedback.json');
 const MAX_ENTRIES = 500;
 
 /** Feedback categories, used by the agent's feedback tools and their schemas. */
@@ -13,19 +13,8 @@ export const FEEDBACK_SENTIMENTS = /** @type {const} */ (['positive', 'negative'
 /** @typedef {(typeof FEEDBACK_CATEGORIES)[number]} FeedbackCategory */
 /** @typedef {(typeof FEEDBACK_SENTIMENTS)[number]} FeedbackSentiment */
 
-mkdirSync(DATA_DIR, { recursive: true });
-
-function load() {
-  try {
-    return JSON.parse(readFileSync(FEEDBACK_FILE, 'utf-8'));
-  } catch {
-    return [];
-  }
-}
-
-function save(entries) {
-  writeFileSync(FEEDBACK_FILE, JSON.stringify(entries, null, 2));
-}
+/** @returns {FeedbackEntry[]} */
+const load = () => readJsonFile(FEEDBACK_FILE, []);
 
 /**
  * @typedef {Object} FeedbackEntry
@@ -49,13 +38,13 @@ function save(entries) {
 export function addFeedback(entry) {
   const entries = load();
   const record = {
-    id: `fb_${Date.now().toString(36)}`,
+    id: `fb_${randomToken(12)}`,
     ts: new Date().toISOString(),
     ...entry,
   };
   entries.push(record);
   if (entries.length > MAX_ENTRIES) entries.splice(0, entries.length - MAX_ENTRIES);
-  save(entries);
+  writeJsonFile(FEEDBACK_FILE, entries);
   return record;
 }
 
@@ -79,7 +68,9 @@ export function listFeedback(filters = {}) {
  */
 export function feedbackStats() {
   const entries = load();
+  /** @type {Record<string, number>} */
   const byCategory = {};
+  /** @type {Record<string, number>} */
   const bySentiment = {};
   for (const e of entries) {
     byCategory[e.category] = (byCategory[e.category] || 0) + 1;

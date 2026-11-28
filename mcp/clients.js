@@ -1,8 +1,9 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
 import { writeJsonFile } from '../utils/json-file.js';
+import { randomToken } from '../utils/random-token.js';
 
 // Named MCP clients (Cursor, Grok, ...), each with its own bearer token and
 // scopes, so connections can be told apart, limited and revoked one by one.
@@ -87,7 +88,7 @@ export function createClient(name, { send = false, sendApproval = 'slack' } = {}
   if (!CLIENT_NAME.test(name)) throw new Error('Name must be 2-31 lowercase letters, digits or dashes.');
   if (name === STATIC_CLIENT_NAME || name.startsWith('app-')) throw new Error(`"${name}" is reserved.`);
   if (!SEND_APPROVALS.includes(sendApproval)) throw new Error(`Send approval must be ${SEND_APPROVALS.join(' or ')}.`);
-  const token = `${TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`;
+  const token = `${TOKEN_PREFIX}${randomToken()}`;
   /** @type {McpClient} */
   const client = {
     name,

@@ -1,8 +1,9 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { config, resolvePath } from '../config.js';
+import { randomToken } from '../utils/random-token.js';
 
 // OAuth 2.1 authorization server for the MCP endpoint, so Claude app connectors
 // can sign in (they cannot send a static bearer header). Follows the MCP
@@ -25,8 +26,6 @@ const MAX_CLIENTS = 50;
 
 const STORE_FILE = join(resolvePath(config.dataDir), 'mcp-oauth.json');
 
-/** @param {number} bytes */
-const randomToken = (bytes = 32) => randomBytes(bytes).toString('base64url');
 /** @param {string} value */
 const sha256 = (value) => createHash('sha256').update(value).digest('base64url');
 const nowSec = () => Math.floor(Date.now() / 1000);

@@ -1,9 +1,9 @@
-import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
 import { readJsonFile, writeJsonFile } from '../utils/json-file.js';
+import { randomToken } from '../utils/random-token.js';
 
 // Files MCP clients upload (POST or PUT /uploads) to attach to slack_send_message:
 // images, videos, PDFs and plain-text files such as logs. The bytes stream from the
@@ -203,7 +203,7 @@ export async function storeUploadStream(owner, body, filename) {
   sweep();
   const limit = maxUploadBytes();
   const room = maxTotalBytes() - bytesHeld();
-  const id = `up_${randomBytes(12).toString('base64url')}`;
+  const id = `up_${randomToken(12)}`;
   const path = join(UPLOAD_DIR, id);
   const file = createWriteStream(path, { mode: 0o600 });
   /** @type {{ status: number, error: string } | null} */

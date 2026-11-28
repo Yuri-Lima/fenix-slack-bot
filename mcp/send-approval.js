@@ -1,10 +1,10 @@
-import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { conversationFor } from '../agent/tools/slack.js';
 import { config, resolvePath } from '../config.js';
 import { buildSendApprovalBlocks } from '../listeners/views/mcp-send-approval-builder.js';
 import { textResult } from '../utils/helpers.js';
 import { readJsonFile, writeJsonFile } from '../utils/json-file.js';
+import { randomToken } from '../utils/random-token.js';
 import { uploadFileToSlack } from '../utils/slack.js';
 import { deleteUploadFile } from './uploads.js';
 
@@ -88,7 +88,7 @@ export async function requestSendApproval(slack, caller, target, text, attachmen
   }
   /** @type {Draft} */
   const draft = {
-    id: randomBytes(12).toString('base64url'),
+    id: randomToken(12),
     caller,
     target,
     text,
