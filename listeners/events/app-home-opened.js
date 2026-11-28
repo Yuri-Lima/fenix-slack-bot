@@ -1,3 +1,4 @@
+import { errorText } from '../../utils/helpers.js';
 import { buildAppHomeView } from '../views/app-home-builder.js';
 
 const SUGGESTED_PROMPTS = [
@@ -34,6 +35,6 @@ export async function handleAppHomeOpened({ client, event, context, logger }) {
     const view = buildAppHomeView(context.botUserId);
     await client.views.publish({ user_id: userId, view });
   } catch (e) {
-    logger.error(`Failed to handle app_home_opened: ${e}`);
+    logger.error(`Failed to handle app_home_opened: ${errorText(e)}`);
   }
 }

@@ -1,5 +1,6 @@
 import { config } from '../../config.js';
 import { sessionStore } from '../../thread-context/index.js';
+import { errorText } from '../../utils/helpers.js';
 import { GENERIC_ERROR_MESSAGE, gateRequest, isAllowed, isOwner } from '../../utils/input-guard.js';
 import { resolveUserName } from '../../utils/slack.js';
 import { replyWithAgent } from '../reply-with-agent.js';
@@ -17,6 +18,12 @@ export function isUserMessage(event) {
   return !('subtype' in event) || event.subtype === undefined || event.subtype === 'file_share';
 }
 
+/**
+ * Forward a DM from someone without access to the admin DM channel, so an owner sees who is asking.
+ * @param {import('@slack/web-api').WebClient} client
+ * @param {{ user?: string, text?: string, channel: string, ts: string }} event
+ * @param {import('@slack/bolt').Logger} logger
+ */
 async function forwardDmToOwner(client, event, logger) {
   const adminChannel = config.adminDmChannel;
   if (!adminChannel || event.channel === adminChannel) return;
@@ -28,7 +35,7 @@ async function forwardDmToOwner(client, event, logger) {
       text: `*${name}* replied in DM:\n> ${text}`,
     });
   } catch (e) {
-    logger.error(`Failed to forward DM to owner: ${e}`);
+    logger.error(`Failed to forward DM to owner: ${errorText(e)}`);
   }
 }
 
@@ -130,7 +137,7 @@ export async function handleMessage({ client, context, event, logger, say, saySt
       files: /** @type {any} */ (event).files,
     });
   } catch (e) {
-    logger.error(`Failed to handle message: ${e}`);
+    logger.error(`Failed to handle message: ${errorText(e)}`);
     await say({ text: GENERIC_ERROR_MESSAGE, thread_ts: threadTs });
   }
 }

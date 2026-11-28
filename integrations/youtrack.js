@@ -1,4 +1,5 @@
 import { baseUrl, config } from '../config.js';
+import { errorText } from '../utils/helpers.js';
 import { downloadSlackFile } from '../utils/slack.js';
 import { createTokenReader } from '../utils/tokens.js';
 import { httpRequest, requireConfigured } from './http.js';
@@ -104,7 +105,7 @@ export async function attachSlackFiles(slackToken, idReadable, files) {
       await ytUploadAttachment(idReadable, f.name, data, f.mimetype || 'application/octet-stream');
       attached.push(f.name);
     } catch (e) {
-      skipped.push(`${f.name} (${e instanceof Error ? e.message : e})`);
+      skipped.push(`${f.name} (${errorText(e)})`);
     }
   }
   return { attached, skipped };

@@ -1,3 +1,4 @@
+import { errorText } from './utils/helpers.js';
 import 'dotenv/config';
 
 import { App, LogLevel } from '@slack/bolt';
@@ -24,7 +25,7 @@ process.on('unhandledRejection', (reason) => {
 });
 
 process.on('uncaughtException', (err) => {
-  app.logger.error(`Uncaught exception: ${err}`);
+  app.logger.error(`Uncaught exception: ${errorText(err)}`);
   process.exit(1);
 });
 

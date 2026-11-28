@@ -1,4 +1,5 @@
 import { threadKey } from '../../thread-context/index.js';
+import { errorText } from '../../utils/helpers.js';
 import { setPrefs } from '../../utils/translate-prefs.js';
 import { translateFor } from '../events/translate-watch.js';
 import { buildTranslation, stoppedTranslation } from '../views/translation-builder.js';
@@ -85,7 +86,7 @@ export async function handleTranslateLanguage({ ack, body, client, logger }) {
       ...buildTranslation({ ...ref, ts }, to, shown),
     });
   } catch (e) {
-    logger.error(`Failed to translate again: ${e instanceof Error ? e.message : e}`);
+    logger.error(`Failed to translate again: ${errorText(e)}`);
   }
 }
 
@@ -108,6 +109,6 @@ export async function handleTranslateStop({ ack, body, client, logger }) {
       blocks: stoppedTranslation(b.message.blocks),
     });
   } catch (e) {
-    logger.error(`Failed to stop translations: ${e instanceof Error ? e.message : e}`);
+    logger.error(`Failed to stop translations: ${errorText(e)}`);
   }
 }

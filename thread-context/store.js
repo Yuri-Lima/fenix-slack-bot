@@ -1,3 +1,4 @@
+import { DAY_SEC } from '../utils/time.js';
 /**
  * What a thread's agent session has cost so far. The SDK reports a resumed session's usage as the running
  * total of the whole thread, so the next reply's own usage is its total minus these.
@@ -26,10 +27,10 @@ export function threadKey(channelId, threadTs) {
  */
 export class SessionStore {
   /**
-   * @param {number} [ttlSeconds=86400]
+   * @param {number} [ttlSeconds] - default one day
    * @param {number} [maxEntries=1000]
    */
-  constructor(ttlSeconds = 86400, maxEntries = 1000) {
+  constructor(ttlSeconds = DAY_SEC, maxEntries = 1000) {
     /** @type {Map<string, StoreEntry>} */
     this._store = new Map();
     /** @private @type {number} */

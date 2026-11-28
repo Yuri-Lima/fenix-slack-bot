@@ -1,4 +1,5 @@
 import { decideAuthorization } from '../../mcp/oauth.js';
+import { errorText } from '../../utils/helpers.js';
 import { isOwner } from '../../utils/input-guard.js';
 import { APPROVE_ACTION, buildDecisionBlocks } from '../views/mcp-oauth-approval-builder.js';
 
@@ -27,6 +28,6 @@ export async function handleMcpOAuthDecision({ ack, body, client, logger }) {
       });
     }
   } catch (e) {
-    logger.error(`Failed to update MCP sign-in message: ${e}`);
+    logger.error(`Failed to update MCP sign-in message: ${errorText(e)}`);
   }
 }

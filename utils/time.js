@@ -1,0 +1,170 @@
+import { config } from '../config.js';
+
+// The one way Fenix reads and writes times: the unit constants, Unix seconds, UTC day and month keys, and the times
+// shown to people and parsed from them in config.timeZone (or a person's own Slack time zone). Formatters are
+// built once per option set, because building an Intl formatter costs far more than using one.
+
+/** Seconds in a day. */
+export const DAY_SEC = 86_400;
+/** Milliseconds in an hour. */
+export const HOUR_MS = 3_600_000;
+/** Milliseconds in a day. */
+export const DAY_MS = DAY_SEC * 1000;
+
+/** Now, in whole Unix seconds. */
+export const nowSec = () => Math.floor(Date.now() / 1000);
+
+/**
+ * `2026-11-18` for a date, in UTC: the key of billed days and stored dates.
+ * @param {Date} date
+ * @returns {string}
+ */
+export const utcDay = (date) => date.toISOString().slice(0, 10);
+
+/**
+ * `2026-11` for a date, in UTC: the key of the monthly usage files.
+ * @param {Date} date
+ * @returns {string}
+ */
+export const monthKey = (date) => date.toISOString().slice(0, 7);
+
+/**
+ * The UTC midnight that starts a date's day.
+ * @param {Date} date
+ * @returns {Date}
+ */
+export const utcMidnight = (date) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+
+/**
+ * The first moment (UTC) of a date's month, or of the month `offsetMonths` before or after it.
+ * @param {Date} date
+ * @param {number} [offsetMonths] - e.g. -1 for last month, 1 for next month
+ * @returns {Date}
+ */
+export const monthStart = (date, offsetMonths = 0) =>
+  new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + offsetMonths, 1));
+
+/** @type {Map<string, Intl.DateTimeFormat>} */
+const formatters = new Map();
+
+/**
+ * A cached formatter for a locale and options (the time zone is part of the options).
+ * @param {string} locale
+ * @param {Intl.DateTimeFormatOptions} options
+ * @returns {Intl.DateTimeFormat}
+ */
+function formatter(locale, options) {
+  const key = `${locale} ${JSON.stringify(options)}`;
+  let f = formatters.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat(locale, options);
+    formatters.set(key, f);
+  }
+  return f;
+}
+
+/**
+ * `2026-11-18` for a date, in config.timeZone: the day daily budgets and report days use.
+ * @param {Date} date
+ * @returns {string}
+ */
+export const localDay = (date) => formatter('en-CA', { timeZone: config.timeZone }).format(date);
+
+/**
+ * Offset of the configured time zone from UTC at a moment, in milliseconds.
+ * @param {number} ms
+ * @returns {number}
+ */
+function zoneOffsetMs(ms) {
+  const parts = Object.fromEntries(
+    formatter('en-US', {
+      timeZone: config.timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+      .formatToParts(new Date(ms))
+      .map((p) => [p.type, p.value]),
+  );
+  const wall = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
+  return wall - Math.floor(ms / 1000) * 1000;
+}
+
+/**
+ * Unix seconds for a time someone gave. With `Z` or an offset it is taken as is; without one
+ * (e.g. "2026-11-16 11:10") it is read in the configured time zone, the one Fenix shows times in.
+ * @param {string} text - "YYYY-MM-DD HH:MM[:SS]", optionally with "T" and "Z" / "+01:00"
+ * @returns {number | null} null when the text is not such a time
+ */
+export function parseLocalTime(text) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d?):(\d\d)(?::(\d\d))?(?:\.\d+)?\s*(Z|[+-]\d\d:\d\d)?$/i.exec(text.trim());
+  if (!m) return null;
+  const [, y, mo, d, h, mi, sec = '0', zone] = m;
+  const wall = Date.UTC(+y, +mo - 1, +d, +h, +mi, +sec);
+  if (Number.isNaN(wall)) return null;
+  if (zone) {
+    const offset =
+      zone.toUpperCase() === 'Z' ? 0 : (zone[0] === '-' ? -1 : 1) * (+zone.slice(1, 3) * 60 + +zone.slice(4, 6));
+    return Math.floor((wall - offset * 60_000) / 1000);
+  }
+  // Two passes so a time just after a daylight-saving switch gets the right offset
+  const guess = wall - zoneOffsetMs(wall);
+  return Math.floor((wall - zoneOffsetMs(guess)) / 1000);
+}
+
+/**
+ * "Mon 16 Nov" (or "Mon 16 Nov 2026") in the configured time zone, or in `timeZone`.
+ * @param {number} sec
+ * @param {{ year?: boolean, timeZone?: string }} [options]
+ * @returns {string}
+ */
+export function dayLabel(sec, { year = false, timeZone = config.timeZone } = {}) {
+  return formatter('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    ...(year && { year: 'numeric' }),
+    timeZone,
+  }).format(new Date(sec * 1000));
+}
+
+/**
+ * HH:MM (or HH:MM:SS) in the configured time zone (the one the alerts are shown in), or in `timeZone`.
+ * @param {number} sec
+ * @param {{ seconds?: boolean, timeZone?: string }} [options]
+ * @returns {string}
+ */
+export function clock(sec, { seconds = false, timeZone = config.timeZone } = {}) {
+  return formatter('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    ...(seconds && { second: '2-digit' }),
+    timeZone,
+  }).format(new Date(sec * 1000));
+}
+
+/**
+ * When something ends, in the configured time zone: "Tue 24 Nov 18:00 (Europe/Berlin)", or
+ * "the end of Mon 23 Nov (Europe/Berlin)" for midnight.
+ * @param {Date} end
+ * @returns {string}
+ */
+export function endLabel(end) {
+  const sec = Math.floor(end.getTime() / 1000);
+  const at = clock(sec) === '00:00' ? `the end of ${dayLabel(sec - 1)}` : `${dayLabel(sec)} ${clock(sec)}`;
+  return `${at} (${config.timeZone})`;
+}
+
+/**
+ * A calendar date without a weekday, in UTC: "1 December" (`month: 'long'`) or "30 Nov" (`month: 'short'`).
+ * @param {Date} date
+ * @param {{ month?: 'short' | 'long' }} [options]
+ * @returns {string}
+ */
+export function dateLabel(date, { month = 'short' } = {}) {
+  return formatter('en-GB', { day: 'numeric', month, timeZone: 'UTC' }).format(date);
+}

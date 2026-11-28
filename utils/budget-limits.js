@@ -2,8 +2,8 @@ import { config } from '../config.js';
 import { budgetOverrides, removeBudgetOverride, setBudgetOverride } from './budget-overrides-store.js';
 import { money } from './helpers.js';
 import { isAllowed, isOwner } from './input-guard.js';
+import { DAY_MS, dateLabel, localDay, utcDay } from './time.js';
 import { billedSpend, limitSource, limitsFor, teamSpend } from './usage-budget.js';
-import { localDay } from './usage-store.js';
 
 // Owners change a person's spending limits by asking: the budget_limits agent tool and the `limit` command
 // (no AI tokens, so it also works while the API credits are used up) both use these functions, and both
@@ -28,16 +28,15 @@ export function parseUntil(text, now = new Date()) {
   let day = null;
   if (/^(?:the\s+)?(?:end\s+of\s+(?:the\s+|this\s+)?month|this\s+month)$/.test(t)) {
     const [y, m] = today.split('-').map(Number);
-    day = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-  } else if (/^\d{4}-\d{2}-\d{2}$/.test(t) && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t) {
+    day = utcDay(new Date(Date.UTC(y, m, 0)));
+  } else if (/^\d{4}-\d{2}-\d{2}$/.test(t) && utcDay(new Date(`${t}T00:00:00Z`)) === t) {
     day = t;
   }
   return day && day >= today ? day : null;
 }
 
 /** `30 Nov` for "2026-11-30". */
-const shortDay = (/** @type {string} */ day) =>
-  new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const shortDay = (/** @type {string} */ day) => dateLabel(new Date(`${day}T12:00:00Z`));
 
 /** People whose limits matter: the access list, plus anyone who already has their own limits. Never owners. */
 function limitablePeople() {
@@ -99,7 +98,7 @@ export function describeLimits({ id, name }, now = new Date()) {
   if (src.source === 'config') parts.push('from fenix.config.json');
   if (src.until) {
     // The day after `until`, at noon UTC so it is that day in any European time zone
-    const after = new Date(Date.parse(`${src.until}T12:00:00Z`) + 86_400_000);
+    const after = new Date(Date.parse(`${src.until}T12:00:00Z`) + DAY_MS);
     parts.push(`until ${shortDay(src.until)}, then ${limitsText(limitsFor(id, after))}`);
   }
   const spent = billedSpend().spend.get(id) || { dayUsd: 0, monthUsd: 0 };

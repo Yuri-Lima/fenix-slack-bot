@@ -12,7 +12,7 @@ import {
 } from '../../integrations/teamcity.js';
 import { classifyTest, getTestHistory, INFRA_KILL_NAME_SUFFIX, isInfraKill } from '../../integrations/test-history.js';
 import { recordBuildResults } from '../../utils/flaky-store.js';
-import { andMore, shortTestName } from '../../utils/helpers.js';
+import { andMore, clip, errorText, shortTestName } from '../../utils/helpers.js';
 import { recordUsage, ruleBasedRun } from '../../utils/usage-store.js';
 
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -656,7 +656,7 @@ function pushAuthorRanking(lines, scored) {
     lines.push(`  ${rank} *${author}* (${n} commit${n > 1 ? 's' : ''}, ${data.totalFiles} files)`);
     const top = data.commits.sort((a, b) => b.score - a.score).slice(0, COMMITS_PER_AUTHOR);
     for (const { commit } of top) {
-      lines.push(`      \`${shortSha(commit)}\` ${commitTitle(commit).slice(0, 100)}`);
+      lines.push(`      \`${shortSha(commit)}\` ${clip(commitTitle(commit), 100)}`);
     }
     const moreCommits = andMore(n, COMMITS_PER_AUTHOR, '      ');
     if (moreCommits) lines.push(moreCommits);
@@ -808,7 +808,7 @@ export function formatAnalysis({
     const { core: coreError, hookContext } = extractRealError(b.statusText || '');
 
     if (coreError) {
-      lines.push(`*:rotating_light: Build error:* ${coreError.slice(0, 300)}`);
+      lines.push(`*:rotating_light: Build error:* ${clip(coreError, 300)}`);
       if (hookContext) {
         const suite = hookContext.suite ? `, suite \`${hookContext.suite}\` was skipped` : '';
         lines.push(`  _failed in a \`${hookContext.hook}\` hook${suite}_`);
@@ -820,7 +820,7 @@ export function formatAnalysis({
     if (extraErrors.length > 0) {
       if (!coreError) lines.push('*:rotating_light: Build errors:*');
       for (const err of extraErrors.slice(0, coreError ? 2 : 5)) {
-        lines.push(`  - ${err.slice(0, 300)}`);
+        lines.push(`  - ${clip(err, 300)}`);
       }
     }
 
@@ -856,7 +856,7 @@ export function formatAnalysis({
         lines.push('');
         lines.push('*Commits in this build* (_error predates them, probably not the cause_):');
         for (const c of currentCommits.slice(0, 4)) {
-          lines.push(`  - ${commitAuthor(c)}: \`${shortSha(c)}\` ${commitTitle(c).slice(0, 90)}`);
+          lines.push(`  - ${commitAuthor(c)}: \`${shortSha(c)}\` ${clip(commitTitle(c), 90)}`);
         }
         const moreC = andMore(currentCommits.length, 4);
         if (moreC) lines.push(moreC);
@@ -910,11 +910,11 @@ export async function handleTeamCityNotify({ client, event, logger }) {
     });
     void recordUsage(ruleBasedRun('teamcity', parsed.configId, startedAt));
   } catch (err) {
-    logger.error(`TeamCity notify analysis failed for build ${parsed.buildId}: ${err}`);
+    logger.error(`TeamCity notify analysis failed for build ${parsed.buildId}: ${errorText(err)}`);
     await client.chat.postMessage({
       channel: event.channel,
       thread_ts: event.ts,
-      text: `:warning: Could not analyze build ${parsed.buildId}: ${err.message}`,
+      text: `:warning: Could not analyze build ${parsed.buildId}: ${errorText(err)}`,
     });
   }
 }

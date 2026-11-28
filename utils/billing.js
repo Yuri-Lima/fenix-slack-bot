@@ -1,7 +1,9 @@
 import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
 import { billedCostByDay, billingConfigured } from '../integrations/anthropic-billing.js';
+import { errorText } from './helpers.js';
 import { readJsonFile, writeJsonFile } from './json-file.js';
+import { DAY_MS, monthStart, utcDay, utcMidnight } from './time.js';
 import { readRange } from './usage-store.js';
 
 // Fenix's budgets in billed dollars. The Agent SDK only estimates each reply's cost; Anthropic's Usage and Cost
@@ -10,7 +12,6 @@ import { readRange } from './usage-store.js';
 // same recent days; that ratio, the calibration factor, turns every estimate into billed dollars.
 
 const STORE_FILE = join(resolvePath(config.dataDir), 'usage', 'billed.json');
-const DAY_MS = 24 * 3600_000;
 /** Complete billed days the factor compares. */
 export const CALIBRATION_DAYS = 7;
 /** Below this many estimated dollars in the window, the factor is 1: too little data to compare. */
@@ -36,11 +37,6 @@ export function billingState() {
   return /** @type {BillingState} */ (cache);
 }
 
-/** @param {Date} date @returns {Date} UTC midnight of that day */
-const utcMidnight = (date) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-/** @param {Date} date @returns {Date} first UTC midnight of that month */
-const monthStart = (date) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
-
 /**
  * Fetch the bill for this month so far and the calibration window, and save it.
  * @param {Date} [now]
@@ -51,7 +47,7 @@ export async function syncBilling(now = new Date()) {
   // Early in a month the calibration window reaches into the previous one; the span stays within 31 days
   const from = new Date(Math.min(monthStart(now).getTime(), utcMidnight(now).getTime() - CALIBRATION_DAYS * DAY_MS));
   const billed = await billedCostByDay(from, now);
-  const oldest = new Date(now.getTime() - KEEP_DAYS * DAY_MS).toISOString().slice(0, 10);
+  const oldest = utcDay(new Date(now.getTime() - KEEP_DAYS * DAY_MS));
   const days = Object.fromEntries(
     Object.entries({ ...billingState().days, ...billed.days }).filter(([day]) => day >= oldest),
   );
@@ -87,7 +83,7 @@ export function calibration() {
   const from = new Date(to.getTime() - CALIBRATION_DAYS * DAY_MS);
   let billedUsd = 0;
   for (let t = from.getTime(); t < to.getTime(); t += DAY_MS) {
-    billedUsd += days[new Date(t).toISOString().slice(0, 10)] || 0;
+    billedUsd += days[utcDay(new Date(t))] || 0;
   }
   const estimatedUsd = readRange(from, new Date(to.getTime() - 1))
     .filter((r) => r.kind !== 'mcp')
@@ -128,7 +124,7 @@ export function startBillingSync(logger) {
         const c = calibration();
         logger.info(`Billing: synced up to ${s?.refreshedAt ?? 'nothing yet'}; calibration ×${c.factor.toFixed(2)}`);
       })
-      .catch((e) => logger.warn(`Billing: sync failed: ${e instanceof Error ? e.message : e}`));
+      .catch((e) => logger.warn(`Billing: sync failed: ${errorText(e)}`));
   void run();
   setInterval(run, config.usage.billing.refreshHours * 3600_000).unref();
 }

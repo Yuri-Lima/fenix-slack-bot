@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
 import { isOwner } from './input-guard.js';
 import { readJsonFile, writeJsonFile } from './json-file.js';
+import { DAY_MS } from './time.js';
 
 // What each person chose for translations (listeners/events/translate-watch.js): their language and whether
 // translations are on, plus per-thread choices made in a thread (its language, or off). Kept in data/ so a
@@ -9,7 +10,6 @@ import { readJsonFile, writeJsonFile } from './json-file.js';
 
 const STORE_FILE = join(resolvePath(config.dataDir), 'translate-prefs.json');
 const THREAD_KEEP_DAYS = 60;
-const DAY_MS = 24 * 3600_000;
 
 /** @typedef {'en' | 'pt-BR'} TranslateLanguage */
 

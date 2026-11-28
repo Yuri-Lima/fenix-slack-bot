@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+
 // Manage named MCP clients (Cursor, Grok, ...) and their tokens.
 //
 //   node scripts/mcp-client.js create <name> [--send] [--no-approval]
@@ -12,6 +13,8 @@
 // Running `create` for an existing name replaces its token (rotation).
 
 import { createClient, listClients, revokeClient } from '../mcp/clients.js';
+import { errorText } from '../utils/helpers.js';
+import { utcDay } from '../utils/time.js';
 
 const [command, name, ...flags] = process.argv.slice(2);
 const usage = 'Usage: mcp-client.js create <name> [--send] [--no-approval] | list | revoke <name>';
@@ -33,7 +36,7 @@ try {
     const clients = listClients();
     if (!clients.length) process.stderr.write('No clients yet.\n');
     for (const c of clients) {
-      const created = new Date(c.createdAt * 1000).toISOString().slice(0, 10);
+      const created = utcDay(new Date(c.createdAt * 1000));
       process.stdout.write(
         `${c.name}\tscopes=${c.scopes.join(',')}\tsendApproval=${c.sendApproval}\tcreated=${created}\n`,
       );
@@ -45,6 +48,6 @@ try {
     process.exit(2);
   }
 } catch (e) {
-  process.stderr.write(`${e instanceof Error ? e.message : e}\n`);
+  process.stderr.write(`${errorText(e)}\n`);
   process.exit(1);
 }

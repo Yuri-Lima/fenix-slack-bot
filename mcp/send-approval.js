@@ -2,10 +2,11 @@ import { join } from 'node:path';
 import { conversationFor } from '../agent/tools/slack.js';
 import { config, resolvePath } from '../config.js';
 import { buildSendApprovalBlocks } from '../listeners/views/mcp-send-approval-builder.js';
-import { textResult } from '../utils/helpers.js';
+import { errorText, textResult } from '../utils/helpers.js';
 import { readJsonFile, writeJsonFile } from '../utils/json-file.js';
 import { randomToken } from '../utils/random-token.js';
 import { uploadFileToSlack } from '../utils/slack.js';
+import { nowSec } from '../utils/time.js';
 import { deleteUploadFile } from './uploads.js';
 
 // Messages from MCP clients whose sends need approval (clients that may run tools
@@ -32,7 +33,6 @@ const MAX_DRAFTS = 20;
  */
 
 const DRAFTS_FILE = join(resolvePath(config.dataDir), 'mcp-send-drafts.json');
-const nowSec = () => Math.floor(Date.now() / 1000);
 
 /**
  * A saved draft's attachment again, with its release (which deletes the file).
@@ -126,7 +126,7 @@ export async function requestSendApproval(slack, caller, target, text, attachmen
     drafts.delete(draft.id);
     saveDrafts();
     attachment?.release();
-    return textResult(`Not sent: could not ask the owner for approval in Slack (${e}).`, true);
+    return textResult(`Not sent: could not ask the owner for approval in Slack (${errorText(e)}).`, true);
   }
   return textResult(
     `Not posted yet. Messages from ${caller} need the owner's approval: the draft is in their Slack DM with ` +

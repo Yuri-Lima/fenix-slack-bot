@@ -1,5 +1,6 @@
 import { createSlackDirectory, deliverMessage } from '../../agent/tools/slack.js';
 import { takeDraft } from '../../mcp/send-approval.js';
+import { errorText } from '../../utils/helpers.js';
 import { isOwner } from '../../utils/input-guard.js';
 import { recordUsage, ruleBasedRun } from '../../utils/usage-store.js';
 import { buildSendDecisionBlocks, SEND_ACTION } from '../views/mcp-send-approval-builder.js';
@@ -55,6 +56,6 @@ export async function handleMcpSendDecision({ ack, body, client, logger }) {
       });
     }
   } catch (e) {
-    logger.error(`Failed to update MCP send approval message: ${e}`);
+    logger.error(`Failed to update MCP send approval message: ${errorText(e)}`);
   }
 }

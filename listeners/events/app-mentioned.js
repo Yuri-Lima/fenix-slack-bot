@@ -1,4 +1,5 @@
 import { sessionStore } from '../../thread-context/index.js';
+import { errorText } from '../../utils/helpers.js';
 import { GENERIC_ERROR_MESSAGE, gateRequest, isOwner } from '../../utils/input-guard.js';
 import { resolveUserName } from '../../utils/slack.js';
 import { replyWithAgent } from '../reply-with-agent.js';
@@ -101,7 +102,7 @@ export async function handleAppMentioned({ client, context, event, logger, say, 
       channelId,
       threadTs,
       messageTs: event.ts,
-      userId: event.user,
+      userId: /** @type {string} */ (event.user),
       userName,
       existingSessionId,
       setStatus,
@@ -109,7 +110,7 @@ export async function handleAppMentioned({ client, context, event, logger, say, 
       files,
     });
   } catch (e) {
-    logger.error(`Failed to handle app mention: ${e}`);
+    logger.error(`Failed to handle app mention: ${errorText(e)}`);
     await say({ text: GENERIC_ERROR_MESSAGE, thread_ts: event.thread_ts || event.ts });
   }
 }

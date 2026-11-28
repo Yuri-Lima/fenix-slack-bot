@@ -1,7 +1,6 @@
 import { config } from '../../config.js';
 import {
   alertKind,
-  clip,
   collectHostEvidence,
   diagnose,
   evidenceFields,
@@ -9,7 +8,8 @@ import {
   serverOf,
   VERDICT_STATUS,
 } from '../../integrations/host-health.js';
-import { andMore } from '../../utils/helpers.js';
+import { andMore, clip, errorText } from '../../utils/helpers.js';
+import { DAY_SEC } from '../../utils/time.js';
 import { recordUsage, ruleBasedRun } from '../../utils/usage-store.js';
 
 // Explains Grafana alerts posted by the Grafana Slack app. Each firing host gets
@@ -139,7 +139,7 @@ async function recentFirings(client, channel, rule, hosts, beforeTs) {
     const page = await client.conversations.history({
       channel,
       latest: beforeTs,
-      oldest: String(now - HISTORY_DAYS * 86400),
+      oldest: String(now - HISTORY_DAYS * DAY_SEC),
       limit: 200,
       cursor,
     });
@@ -153,7 +153,7 @@ async function recentFirings(client, channel, rule, hosts, beforeTs) {
           const c = counts.get(h);
           if (!c) continue;
           c.week++;
-          if (now - Number(m.ts) < 86400) c.day++;
+          if (now - Number(m.ts) < DAY_SEC) c.day++;
         }
       }
     }
@@ -250,7 +250,7 @@ export function formatGrafanaAnalysis(alert, analysed, history, run = {}) {
     blocks.push(
       {
         type: 'header',
-        text: { type: 'plain_text', text: `${status.emoji} ${host} · ${v.title}`.slice(0, 150), emoji: true },
+        text: { type: 'plain_text', text: clip(`${status.emoji} ${host} · ${v.title}`, 150), emoji: true },
       },
       context(meta),
       section(v.detail),
@@ -327,7 +327,7 @@ export async function handleGrafanaNotify({ client, event, logger }) {
         const evidence = await collectHostEvidence(host, {
           start: entry.start ?? Number(message.ts),
         }).catch((/** @type {any} */ e) => {
-          logger.warn(`Grafana analysis: no evidence for ${host}: ${e.message}`);
+          logger.warn(`Grafana analysis: no evidence for ${host}: ${errorText(e)}`);
           return null;
         });
         return { entry, host, evidence };
@@ -369,6 +369,6 @@ export async function handleGrafanaNotify({ client, event, logger }) {
     }
     void recordUsage(ruleBasedRun('grafana', alert.rule, startedAt));
   } catch (e) {
-    logger.error(`Grafana alert analysis failed for "${alert.rule}": ${e}`);
+    logger.error(`Grafana alert analysis failed for "${alert.rule}": ${errorText(e)}`);
   }
 }

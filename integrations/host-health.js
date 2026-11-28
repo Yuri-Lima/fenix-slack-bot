@@ -1,6 +1,7 @@
 import { config } from '../config.js';
-import { compact } from '../utils/helpers.js';
+import { compact, maskSecrets, percent } from '../utils/helpers.js';
 import { addedIgnoreParts } from '../utils/ignore-hosts-store.js';
+import { clock, DAY_SEC, endLabel, nowSec } from '../utils/time.js';
 import { lokiInstant, lokiLabelValues, lokiRange, promQuery, promRange } from './grafana.js';
 
 // Evidence about one host over a time window, gathered from Prometheus
@@ -108,22 +109,6 @@ export function ignoredBy(host) {
 }
 
 /**
- * Text with its secrets replaced by "[redacted]": key=value and "key":"value" pairs (passwords, tokens, API keys,
- * authorization), bearer tokens, and passwords in URLs. Used for log lines and for text files read from Slack.
- * @param {string} text
- * @returns {string}
- */
-export function maskSecrets(text) {
-  return text
-    .replace(
-      /\b(password|passwd|pwd|secret|token|api[_-]?key|authorization)(["']?\s*[:=]\s*["']?)(?:Bearer\s+)?[^\s"',;&]+/gi,
-      '$1$2[redacted]',
-    )
-    .replace(/\bBearer\s+[\w.~+/-]+=*/g, 'Bearer [redacted]')
-    .replace(/(\b[a-z][\w+.-]*:\/\/[^:/\s@]+:)[^@/\s]+@/gi, '$1[redacted]@');
-}
-
-/**
  * Tool answer for an excluded host: short, so the model spends no tokens on it.
  * @param {string} host
  * @returns {string}
@@ -148,7 +133,7 @@ let hostsCache = null;
  */
 export async function logHosts() {
   if (hostsCache && Date.now() - hostsCache.at < HOSTS_TTL_MS) return hostsCache.hosts;
-  const now = Math.floor(Date.now() / 1000);
+  const now = nowSec();
   const hosts = await lokiLabelValues('host', now - HOST_LOOKBACK_SEC, now);
   hostsCache = { at: Date.now(), hosts };
   return hosts;
@@ -248,19 +233,6 @@ export function logPattern(line) {
 }
 
 /**
- * Shorten text for display at a word boundary, marking the cut with "…".
- * @param {string} text
- * @param {number} max
- * @returns {string}
- */
-export function clip(text, max) {
-  if (text.length <= max) return text;
-  const cut = text.slice(0, max - 1);
-  const space = cut.lastIndexOf(' ');
-  return `${space > max * 0.6 ? cut.slice(0, space) : cut}…`;
-}
-
-/**
  * @typedef {Object} HostEvidence
  * @property {string} host
  * @property {number} from - Window start (unix seconds), lead-in included
@@ -287,7 +259,7 @@ export function clip(text, max) {
  * @returns {Promise<HostEvidence>}
  */
 export async function collectHostEvidence(host, { start, end }) {
-  const now = Math.floor(Date.now() / 1000);
+  const now = nowSec();
   const to = Math.min(end ?? start + MAX_WINDOW_SEC, now);
   const from = start - LEAD_IN_SEC;
   const step = Math.max(30, Math.round((to - from) / 40));
@@ -344,7 +316,7 @@ export async function collectHostEvidence(host, { start, end }) {
     settle(
       promQuery(
         `(node_filesystem_size_bytes{instance="${H}",fstype!~"tmpfs|ramfs|vfat"} - node_filesystem_free_bytes{instance="${H}",fstype!~"tmpfs|ramfs|vfat"}) / 1e9`,
-        to - 86400,
+        to - DAY_SEC,
       ),
     ),
     settle(promRange(`timestamp(node_load1{instance="${H}"})`, from, to, step)),
@@ -474,8 +446,6 @@ function checkName(metric) {
     .replace(/_/g, ' ');
 }
 
-const pct = (/** @type {number} */ share) => `${Math.round(share * 100)}%`;
-
 /**
  * How urgent a verdict is. One emoji and one bar colour per status, used the same way everywhere.
  * @type {Record<'down' | 'action' | 'watch' | 'false-alarm', { emoji: string, label: string, color: string }>}
@@ -589,7 +559,7 @@ export function diagnose(kind, e) {
       return {
         status: 'watch',
         title: 'Hetzner host contention',
-        detail: `${load}, with ${pct(e.cpu.steal)} of CPU time taken by the hypervisor.`,
+        detail: `${load}, with ${percent(e.cpu.steal)} of CPU time taken by the hypervisor.`,
         nextStep: 'Nothing to fix on this server. If it repeats, move it to a dedicated-vCPU plan.',
       };
     }
@@ -597,7 +567,7 @@ export function diagnose(kind, e) {
       return {
         status: 'action',
         title: 'Waiting on disk',
-        detail: `${load}; the CPU waited on disk ${pct(e.cpu.iowait)} of the time (disk busy up to ${Math.round(e.diskBusyPctMax ?? 0)}%).`,
+        detail: `${load}; the CPU waited on disk ${percent(e.cpu.iowait)} of the time (disk busy up to ${Math.round(e.diskBusyPctMax ?? 0)}%).`,
         nextStep: 'Look for heavy disk work at that time: backups, database dumps or vacuum, log bursts.',
       };
     }
@@ -606,7 +576,7 @@ export function diagnose(kind, e) {
       return {
         status: 'false-alarm',
         title: 'Not real CPU pressure',
-        detail: `${load}, but the CPU was ${pct(e.cpu.idle)} idle. Tasks were waiting, not computing${
+        detail: `${load}, but the CPU was ${percent(e.cpu.idle)} idle. Tasks were waiting, not computing${
           wait ? `; ${wait.because}, the likely reason` : ''
         }.`,
         nextStep: wait
@@ -617,7 +587,7 @@ export function diagnose(kind, e) {
     return {
       status: 'action',
       title: 'CPU saturated',
-      detail: `${load}; the CPU was ${pct(busy)} busy (user ${pct(e.cpu.user)}, system ${pct(e.cpu.system)}).`,
+      detail: `${load}; the CPU was ${percent(busy)} busy (user ${percent(e.cpu.user)}, system ${percent(e.cpu.system)}).`,
       nextStep: e.logs?.byService
         ? `Check what ${topService(e.logs.byService)} was doing at ${clock(e.load1.at)}. If it repeats, the server needs more CPUs.`
         : 'Find the busy process on the server. If it repeats, the server needs more CPUs.',
@@ -730,95 +700,6 @@ function topService(byService) {
 }
 
 /**
- * Offset of the configured time zone from UTC at a moment, in milliseconds.
- * @param {number} ms
- * @returns {number}
- */
-function zoneOffsetMs(ms) {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', {
-      timeZone: config.timeZone,
-      hourCycle: 'h23',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    })
-      .formatToParts(new Date(ms))
-      .map((p) => [p.type, p.value]),
-  );
-  const wall = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
-  return wall - Math.floor(ms / 1000) * 1000;
-}
-
-/**
- * Unix seconds for a time someone gave. With `Z` or an offset it is taken as is; without one
- * (e.g. "2026-11-16 11:10") it is read in the configured time zone, the one Fenix shows times in.
- * @param {string} text - "YYYY-MM-DD HH:MM[:SS]", optionally with "T" and "Z" / "+01:00"
- * @returns {number | null} null when the text is not such a time
- */
-export function parseLocalTime(text) {
-  const m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d?):(\d\d)(?::(\d\d))?(?:\.\d+)?\s*(Z|[+-]\d\d:\d\d)?$/i.exec(text.trim());
-  if (!m) return null;
-  const [, y, mo, d, h, mi, sec = '0', zone] = m;
-  const wall = Date.UTC(+y, +mo - 1, +d, +h, +mi, +sec);
-  if (Number.isNaN(wall)) return null;
-  if (zone) {
-    const offset =
-      zone.toUpperCase() === 'Z' ? 0 : (zone[0] === '-' ? -1 : 1) * (+zone.slice(1, 3) * 60 + +zone.slice(4, 6));
-    return Math.floor((wall - offset * 60_000) / 1000);
-  }
-  // Two passes so a time just after a daylight-saving switch gets the right offset
-  const guess = wall - zoneOffsetMs(wall);
-  return Math.floor((wall - zoneOffsetMs(guess)) / 1000);
-}
-
-/**
- * "Mon 16 Nov" (or "Mon 16 Nov 2026") in the configured time zone.
- * @param {number} sec
- * @param {{ year?: boolean }} [options]
- * @returns {string}
- */
-export function dayLabel(sec, { year = false } = {}) {
-  return new Date(sec * 1000).toLocaleDateString('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    ...(year && { year: 'numeric' }),
-    timeZone: config.timeZone,
-  });
-}
-
-/**
- * When something ends, in the configured time zone: "Tue 24 Nov 18:00 (Europe/Berlin)", or
- * "the end of Mon 23 Nov (Europe/Berlin)" for midnight.
- * @param {Date} end
- * @returns {string}
- */
-export function endLabel(end) {
-  const sec = Math.floor(end.getTime() / 1000);
-  const at = clock(sec) === '00:00' ? `the end of ${dayLabel(sec - 1)}` : `${dayLabel(sec)} ${clock(sec)}`;
-  return `${at} (${config.timeZone})`;
-}
-
-/**
- * HH:MM (or HH:MM:SS) in the configured time zone (the one the alerts are shown in).
- * @param {number} sec
- * @param {{ seconds?: boolean }} [options]
- * @returns {string}
- */
-export function clock(sec, { seconds = false } = {}) {
-  return new Date(sec * 1000).toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    ...(seconds && { second: '2-digit' }),
-    timeZone: config.timeZone,
-  });
-}
-
-/**
  * Metric fields for the two-column grid. One emoji per kind of metric, always the same.
  * @param {HostEvidence} e
  * @param {AlertKind} kind
@@ -834,12 +715,12 @@ export function evidenceFields(e, kind) {
   }
   if (reachable && e.cpu && e.cpus) {
     const extra = [
-      e.cpu.iowait >= 0.05 && `disk wait ${pct(e.cpu.iowait)}`,
-      e.cpu.steal >= 0.05 && `steal ${pct(e.cpu.steal)}`,
+      e.cpu.iowait >= 0.05 && `disk wait ${percent(e.cpu.iowait)}`,
+      e.cpu.steal >= 0.05 && `steal ${percent(e.cpu.steal)}`,
     ]
       .filter(Boolean)
       .join(' · ');
-    fields.push(`:brain: *CPU*\n${pct(1 - e.cpu.idle)} busy of ${e.cpus} cores${extra ? ` · ${extra}` : ''}`);
+    fields.push(`:brain: *CPU*\n${percent(1 - e.cpu.idle)} busy of ${e.cpus} cores${extra ? ` · ${extra}` : ''}`);
   }
   if (reachable && e.load1) {
     fields.push(

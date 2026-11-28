@@ -1,3 +1,5 @@
+import { errorText } from '../utils/helpers.js';
+import { DAY_MS } from '../utils/time.js';
 import { locatorValue, tcApi } from './teamcity.js';
 
 // TeamCity is the single source of truth for pass/fail history. The local
@@ -59,7 +61,7 @@ export async function getTestHistory(testName, configId, count = 10) {
     const passes = runs.length - failures;
     return { passes, failures, total: runs.length, rate: runs.length > 0 ? failures / runs.length : 0, runs };
   } catch (err) {
-    console.error(`getTestHistory failed for "${testName}": ${err}`);
+    console.error(`getTestHistory failed for "${testName}": ${errorText(err)}`);
     return { passes: -1, failures: -1, total: 0, rate: -1, runs: [] };
   }
 }
@@ -104,8 +106,8 @@ export function isInfraKill(occurrence) {
  * @returns {{ recentRate: number, olderRate: number, delta: number, recentRuns: number, olderRuns: number }}
  */
 export function compareWindows(runs, days, now = Date.now()) {
-  const cutoff = now - days * 86_400_000;
-  const olderCutoff = cutoff - days * 86_400_000;
+  const cutoff = now - days * DAY_MS;
+  const olderCutoff = cutoff - days * DAY_MS;
   const recent = runs.filter((r) => r.ts >= cutoff);
   const older = runs.filter((r) => r.ts >= olderCutoff && r.ts < cutoff);
   /** @param {TestRun[]} rs */

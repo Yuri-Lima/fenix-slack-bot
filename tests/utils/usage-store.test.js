@@ -2,12 +2,10 @@ import assert from 'node:assert';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-
 import { resolvePath } from '../../config.js';
+import { localDay, monthKey } from '../../utils/time.js';
 import {
   flushUsage,
-  localDay,
-  monthKey,
   monthToDate,
   pruneOldMonths,
   readMonth,

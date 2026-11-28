@@ -1,9 +1,10 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { config, resolvePath } from '../config.js';
-import { randomToken } from '../utils/random-token.js';
+import { errorText } from '../utils/helpers.js';
+import { hashSecret, randomToken, safeEqual } from '../utils/random-token.js';
+import { nowSec } from '../utils/time.js';
 
 // OAuth 2.1 authorization server for the MCP endpoint, so Claude app connectors
 // can sign in (they cannot send a static bearer header). Follows the MCP
@@ -25,22 +26,6 @@ const MAX_PENDING = 20;
 const MAX_CLIENTS = 50;
 
 const STORE_FILE = join(resolvePath(config.dataDir), 'mcp-oauth.json');
-
-/** @param {string} value */
-const sha256 = (value) => createHash('sha256').update(value).digest('base64url');
-const nowSec = () => Math.floor(Date.now() / 1000);
-
-/**
- * Constant-time string comparison.
- * @param {string} a
- * @param {string} b
- * @returns {boolean}
- */
-export function safeEqual(a, b) {
-  const x = Buffer.from(a);
-  const y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
-}
 
 /**
  * @typedef {Object} OAuthClient
@@ -84,7 +69,7 @@ function save() {
       await writeFile(`${STORE_FILE}.tmp`, snapshot, { encoding: 'utf-8', mode: 0o600 });
       await rename(`${STORE_FILE}.tmp`, STORE_FILE);
     })
-    .catch((e) => console.error(`MCP OAuth store write failed: ${e}`));
+    .catch((e) => console.error(`MCP OAuth store write failed: ${errorText(e)}`));
   return writeChain;
 }
 
@@ -278,7 +263,7 @@ export function registerClient(body) {
   const secret = method === 'none' ? null : randomToken();
   store.clients[clientId] = {
     clientId,
-    secretHash: secret ? sha256(secret) : null,
+    secretHash: secret ? hashSecret(secret) : null,
     name: String(body?.client_name || 'MCP client').slice(0, 80),
     redirectUris,
     createdAt: nowSec(),
@@ -440,7 +425,7 @@ function authenticateClient(form, authorization) {
   const client = store.clients[clientId];
   if (!client) return null;
   if (client.secretHash === null) return client;
-  return secret && safeEqual(sha256(secret), client.secretHash) ? client : null;
+  return secret && safeEqual(hashSecret(secret), client.secretHash) ? client : null;
 }
 
 /**
@@ -452,8 +437,8 @@ function issueTokens(clientId, approvedBy) {
   pruneExpired();
   const accessToken = randomToken();
   const refreshToken = randomToken();
-  store.accessTokens[sha256(accessToken)] = { clientId, approvedBy, expiresAt: nowSec() + ACCESS_TOKEN_TTL_SEC };
-  store.refreshTokens[sha256(refreshToken)] = { clientId, approvedBy, expiresAt: nowSec() + REFRESH_TOKEN_TTL_SEC };
+  store.accessTokens[hashSecret(accessToken)] = { clientId, approvedBy, expiresAt: nowSec() + ACCESS_TOKEN_TTL_SEC };
+  store.refreshTokens[hashSecret(refreshToken)] = { clientId, approvedBy, expiresAt: nowSec() + REFRESH_TOKEN_TTL_SEC };
   void save();
   return {
     access_token: accessToken,
@@ -484,14 +469,14 @@ export function exchangeToken(form, authorization) {
       return { status: 400, body: { error: 'invalid_grant' } };
     }
     const verifier = form.get('code_verifier') || '';
-    if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) || !safeEqual(sha256(verifier), entry.codeChallenge)) {
+    if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) || !safeEqual(hashSecret(verifier), entry.codeChallenge)) {
       return { status: 400, body: { error: 'invalid_grant', error_description: 'PKCE verification failed' } };
     }
     return { status: 200, body: issueTokens(client.clientId, entry.approvedBy) };
   }
 
   if (grant === 'refresh_token') {
-    const hash = sha256(form.get('refresh_token') || '');
+    const hash = hashSecret(form.get('refresh_token') || '');
     const entry = store.refreshTokens[hash];
     if (!entry || entry.clientId !== client.clientId || entry.expiresAt <= nowSec()) {
       return { status: 400, body: { error: 'invalid_grant' } };
@@ -510,7 +495,7 @@ export function exchangeToken(form, authorization) {
  */
 export function isValidAccessToken(token) {
   load();
-  const entry = store.accessTokens[sha256(token)];
+  const entry = store.accessTokens[hashSecret(token)];
   return Boolean(entry && entry.expiresAt > nowSec());
 }
 
@@ -521,7 +506,7 @@ export function isValidAccessToken(token) {
  */
 export function accessTokenClientName(token) {
   load();
-  const entry = store.accessTokens[sha256(token)];
+  const entry = store.accessTokens[hashSecret(token)];
   if (!entry || entry.expiresAt <= nowSec()) return null;
   return store.clients[entry.clientId]?.name || entry.clientId;
 }

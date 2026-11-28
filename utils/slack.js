@@ -2,9 +2,9 @@ import { createReadStream } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { pipeline } from 'node:stream/promises';
-import { maskSecrets } from '../integrations/host-health.js';
 import { FETCH_TIMEOUT_MS } from '../integrations/http.js';
-import { sniffFile, textChecker } from '../mcp/uploads.js';
+import { sniffFile, textChecker } from './file-type.js';
+import { errorText, maskSecrets } from './helpers.js';
 
 /** Longest a file upload to Slack may stall without progress before it is abandoned. */
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
@@ -101,6 +101,21 @@ const MB = 1024 * 1024;
  * @typedef {{ id?: string, name?: string, title?: string, mimetype?: string, filetype?: string, size?: number, url_private?: string, url_private_download?: string }} SlackFileInfo
  */
 
+/** @typedef {{ name: string, mimetype?: string, url: string, size?: number }} SlackFileRef */
+
+/**
+ * The one way Fenix refers to a Slack file it will download: the name people see (falling back to its title or
+ * ID) and the download link (`url_private_download`, else `url_private`; '' when Slack gave neither).
+ * @param {SlackFileInfo} f
+ * @returns {SlackFileRef}
+ */
+export const slackFileRef = (f) => ({
+  name: f.name || f.title || f.id || 'file',
+  mimetype: f.mimetype,
+  url: f.url_private_download || f.url_private || '',
+  size: f.size,
+});
+
 /**
  * Download a file from Slack with the bot token (needs the files:read scope). The token is only ever sent to
  * Slack's own file host; anything else is refused before a request is made.
@@ -150,8 +165,7 @@ export async function readSlackFiles(client, files = []) {
   /** @type {string[]} */
   const skipped = [];
   for (const f of files) {
-    const name = f.name || f.title || f.id || 'file';
-    const url = f.url_private_download || f.url_private || '';
+    const { name, url } = slackFileRef(f);
     const kind = claimedKind(f);
     const size = f.size ?? 0;
     if (kind === 'video') {
@@ -178,7 +192,7 @@ export async function readSlackFiles(client, files = []) {
             `${name} (could not be read as ${kind === 'image' ? 'an image' : kind === 'pdf' ? 'a PDF' : 'text'})`,
           );
       } catch (e) {
-        skipped.push(`${name} (download failed: ${/** @type {Error} */ (e).message})`);
+        skipped.push(`${name} (download failed: ${errorText(e)})`);
       }
     }
   }

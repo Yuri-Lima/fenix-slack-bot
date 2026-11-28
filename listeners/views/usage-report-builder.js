@@ -1,8 +1,10 @@
+import { percent } from '../../utils/helpers.js';
 import { billedLine, compact, money } from '../../utils/usage-report.js';
 
 /** @typedef {import('@slack/types').KnownBlock} Block */
 
 /** Display names for runs that use no Fenix AI tokens. */
+/** @type {Record<string, string>} */
 const ANALYSIS_LABELS = { grafana: 'Grafana alerts', teamcity: 'TeamCity builds', mcp: 'Claude Code (MCP) calls' };
 
 /** @param {string} text */
@@ -51,7 +53,7 @@ export function buildUsageReportBlocks(s) {
       `:speech_balloon: *Agent replies*\n${s.runs}${outcomes ? ` (${outcomes})` : ''}`,
       `:dollar: *Cost*\n${money(s.costUsd)}`,
       `:coin: *Tokens*\n${compact(s.tokens.total)} · ${compact(s.tokens.input)} in · ${compact(s.tokens.output)} out`,
-      `:recycle: *From cache*\n${compact(s.tokens.cached)} tokens · ${Math.round(s.cacheShare * 100)}% of input`,
+      `:recycle: *From cache*\n${compact(s.tokens.cached)} tokens · ${percent(s.cacheShare)} of input`,
       `:receipt: *Per reply*\n${money(s.perReply.avgCostUsd)} · ${compact(s.perReply.avgTokens)} tokens · ${s.perReply.avgTurns.toFixed(1)} steps`,
       `:stopwatch: *Reply time*\np50 ${secs(s.perReply.p50Ms)} · p95 ${secs(s.perReply.p95Ms)}`,
     ].map((text) => ({ type: 'mrkdwn', text })),

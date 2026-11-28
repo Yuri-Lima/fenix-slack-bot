@@ -1,3 +1,4 @@
+import { errorText } from '../../utils/helpers.js';
 import { fitMetadata, resolveUserName } from '../../utils/slack.js';
 import { settingsOf, translateUserIds } from '../../utils/translate-prefs.js';
 import { translateFor } from '../events/translate-watch.js';
@@ -78,7 +79,7 @@ export async function handleTranslateShortcut({ ack, shortcut, client, logger })
     const source = modalSource(sc.message.user || sc.message.bot_id || 'unknown', text);
     await showTranslation(client, /** @type {string} */ (opened.view?.id), source, settingsOf(userId).language, userId);
   } catch (e) {
-    logger.error(`Translate shortcut failed: ${e instanceof Error ? e.message : e}`);
+    logger.error(`Translate shortcut failed: ${errorText(e)}`);
   }
 }
 
@@ -96,6 +97,6 @@ export async function handleTranslateModalLanguage({ ack, body, client, logger }
     await client.views.update({ view_id: b.view.id, view: noticeModal(':hourglass_flowing_sand: Translating…') });
     await showTranslation(client, b.view.id, JSON.parse(b.view.private_metadata), language, b.user.id);
   } catch (e) {
-    logger.error(`Translating the modal again failed: ${e instanceof Error ? e.message : e}`);
+    logger.error(`Translating the modal again failed: ${errorText(e)}`);
   }
 }

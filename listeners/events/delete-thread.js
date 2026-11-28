@@ -1,4 +1,5 @@
 import { sessionStore } from '../../thread-context/index.js';
+import { errorText } from '../../utils/helpers.js';
 
 /**
  * True when the mention text (bot mention already stripped) is the delete command.
@@ -46,7 +47,7 @@ export async function deleteBotMessagesInThread({ client, channelId, threadTs, b
       deleted++;
     } catch (e) {
       failed++;
-      logger.error(`Failed to delete bot message ${channelId}/${ts}: ${e}`);
+      logger.error(`Failed to delete bot message ${channelId}/${ts}: ${errorText(e)}`);
     }
   }
 
@@ -105,6 +106,6 @@ export async function handleDeleteCommand({ client, event, botUserId, botId, log
     await client.chat.postEphemeral({ channel: channelId, user, thread_ts: event.thread_ts, text });
   } catch (e) {
     // The thread may be gone entirely once its parent is deleted
-    logger.warn(`Could not confirm thread delete to ${user}: ${e}`);
+    logger.warn(`Could not confirm thread delete to ${user}: ${errorText(e)}`);
   }
 }

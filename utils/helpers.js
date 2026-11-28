@@ -1,3 +1,6 @@
+// The one home of small, pure helpers for text people and the model read: tool results, error text, cutting,
+// masking secrets, and numbers, money, percentages, sizes and durations. Use these instead of formatting by hand.
+
 /**
  * Wrap a message string in the standard MCP tool result shape.
  * @param {string} text
@@ -5,9 +8,59 @@
  * @returns {{ content: Array<{type: 'text', text: string}>, isError?: boolean }}
  */
 export function textResult(text, isError = false) {
+  /** @type {{ content: Array<{type: 'text', text: string}>, isError?: boolean }} */
   const result = { content: [{ type: 'text', text }] };
   if (isError) result.isError = true;
   return result;
+}
+
+/**
+ * The text of a thrown value, for logs, replies and tool errors: a Slack API error's code (`channel_not_found`),
+ * else the Error's message, else the value as text. Never `${e}`, which adds "Error: " and differs per site.
+ * @param {unknown} e
+ * @returns {string}
+ */
+export function errorText(e) {
+  const slackCode = /** @type {{ data?: { error?: unknown } } | null} */ (e)?.data?.error;
+  if (typeof slackCode === 'string' && slackCode) return slackCode;
+  return e instanceof Error ? e.message : String(e);
+}
+
+/**
+ * A tool's error result: "<what failed>: <error text>", flagged as an error so the agent sees it as one.
+ * @param {string} what - e.g. 'TeamCity error', 'Failed to read file'
+ * @param {unknown} e
+ */
+export const toolError = (what, e) => textResult(`${what}: ${errorText(e)}`, true);
+
+/**
+ * Text with its secrets replaced by "[redacted]": key=value and "key":"value" pairs (passwords, tokens, API keys,
+ * authorization), bearer tokens, and passwords in URLs. Used for log lines and for text files read from Slack.
+ * @param {string} text
+ * @returns {string}
+ */
+export function maskSecrets(text) {
+  return text
+    .replace(
+      /\b(password|passwd|pwd|secret|token|api[_-]?key|authorization)(["']?\s*[:=]\s*["']?)(?:Bearer\s+)?[^\s"',;&]+/gi,
+      '$1$2[redacted]',
+    )
+    .replace(/\bBearer\s+[\w.~+/-]+=*/g, 'Bearer [redacted]')
+    .replace(/(\b[a-z][\w+.-]*:\/\/[^:/\s@]+:)[^@/\s]+@/gi, '$1[redacted]@');
+}
+
+/**
+ * Shorten text for display at a word boundary, marking the cut with "…", so a reader (or the model) can tell
+ * text is missing. Never cut text with a bare `slice()`.
+ * @param {string} text
+ * @param {number} max
+ * @returns {string}
+ */
+export function clip(text, max) {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${space > max * 0.6 ? cut.slice(0, space) : cut}…`;
 }
 
 /**
@@ -17,7 +70,7 @@ export function textResult(text, isError = false) {
  * @returns {string}
  */
 export function shortTestName(name) {
-  return (name || '').split(':').pop().trim();
+  return ((name || '').split(':').pop() ?? '').trim();
 }
 
 /**
@@ -63,9 +116,30 @@ export function money(usd) {
 }
 
 /**
- * A byte count for people: "24.0 MB", "380 KB".
+ * A share for people: 0.256 -> "26%".
+ * @param {number} share - 0 to 1
+ * @returns {string}
+ */
+export const percent = (share) => `${Math.round(share * 100)}%`;
+
+/**
+ * A byte count for people: "1.25 GB", "24.0 MB", "380 KB".
  * @param {number} bytes
  * @returns {string}
  */
-export const formatBytes = (bytes) =>
-  bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+export function formatBytes(bytes) {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+/**
+ * A duration for people: "45 s", "12 min", "1.5 h".
+ * @param {number} sec
+ * @returns {string}
+ */
+export function formatDuration(sec) {
+  if (sec < 90) return `${Math.round(sec)} s`;
+  if (sec < 90 * 60) return `${Math.round(sec / 60)} min`;
+  return `${(sec / 3600).toFixed(1)} h`;
+}

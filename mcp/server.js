@@ -1,4 +1,3 @@
-import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -7,6 +6,8 @@ import { createSlackMcpTools, READ_ONLY_TOOLS } from '../agent/tools/index.js';
 import { config } from '../config.js';
 import { buildApprovalBlocks } from '../listeners/views/mcp-oauth-approval-builder.js';
 import packageJson from '../package.json' with { type: 'json' };
+import { errorText } from '../utils/helpers.js';
+import { safeEqual } from '../utils/random-token.js';
 import { createTokenReader } from '../utils/tokens.js';
 import { recordUsage, ruleBasedRun } from '../utils/usage-store.js';
 import { clientForToken, STATIC_CLIENT_NAME } from './clients.js';
@@ -69,9 +70,7 @@ const OWNER_INSTRUCTIONS =
  * @returns {boolean}
  */
 export function isAuthorized(header, token) {
-  const expected = Buffer.from(`Bearer ${token}`);
-  const given = Buffer.from(header || '');
-  return given.length === expected.length && timingSafeEqual(given, expected);
+  return safeEqual(header || '', `Bearer ${token}`);
 }
 
 /**
@@ -420,7 +419,7 @@ export function startMcpServer(logger, slack) {
       await server.connect(transport);
       await transport.handleRequest(req, res);
     } catch (e) {
-      logger.error(`MCP request ${req.method} ${pathname} failed: ${e}`);
+      logger.error(`MCP request ${req.method} ${pathname} failed: ${errorText(e)}`);
       if (!res.headersSent) sendJson(res, 400, { error: 'invalid_request' });
     }
   });

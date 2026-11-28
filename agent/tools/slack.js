@@ -1,8 +1,9 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { config } from '../../config.js';
-import { textResult } from '../../utils/helpers.js';
+import { errorText, textResult, toolError } from '../../utils/helpers.js';
 import { uploadFileToSlack } from '../../utils/slack.js';
+import { clock, dayLabel, nowSec } from '../../utils/time.js';
 
 /** Longest message accepted; Slack truncates the display of longer text. */
 export const MAX_MESSAGE_CHARS = 4000;
@@ -245,7 +246,7 @@ export function createSlackChannelsTool(directory) {
         });
         return textResult(`${list.length} channel${list.length === 1 ? '' : 's'}:\n${lines.join('\n')}${footer}`);
       } catch (e) {
-        return textResult(`Could not list Slack channels: ${e}`, true);
+        return toolError('Could not list Slack channels', e);
       }
     },
   );
@@ -298,11 +299,8 @@ export function createSlackUsersTool(client, directory = createSlackDirectory(cl
               ),
             )
           : [];
-        const now = new Date();
         const lines = people.map((m, i) => {
-          const local = m.tz
-            ? `${now.toLocaleTimeString('en-GB', { timeZone: m.tz, hour: '2-digit', minute: '2-digit' })} local (${m.tz})`
-            : '';
+          const local = m.tz ? `${clock(nowSec(), { timeZone: m.tz })} local (${m.tz})` : '';
           const facts = [
             presence[i],
             describeStatus(m),
@@ -318,7 +316,7 @@ export function createSlackUsersTool(client, directory = createSlackDirectory(cl
           : `\nActive/away is shown only for ${MAX_PRESENCE_LOOKUPS} people or fewer; narrow the query.`;
         return textResult(`${people.length} ${people.length === 1 ? 'person' : 'people'}:\n${lines.join('\n')}${note}`);
       } catch (e) {
-        return textResult(`Could not list Slack users: ${e}`, true);
+        return toolError('Could not list Slack users', e);
       }
     },
   );
@@ -338,14 +336,7 @@ export function describeStatus(member) {
   const parts = [];
   if (p.status_text || p.status_emoji) {
     const until = p.status_expiration
-      ? ` until ${new Date(p.status_expiration * 1000).toLocaleString('en-GB', {
-          timeZone: member.tz || config.timeZone,
-          weekday: 'short',
-          day: 'numeric',
-          month: 'short',
-          hour: '2-digit',
-          minute: '2-digit',
-        })}`
+      ? ` until ${dayLabel(p.status_expiration, { timeZone: member.tz || config.timeZone })}, ${clock(p.status_expiration, { timeZone: member.tz || config.timeZone })}`
       : '';
     parts.push(`status ${[p.status_emoji, p.status_text].filter(Boolean).join(' ')}${until}`);
   }
@@ -498,7 +489,10 @@ export async function deliverMessage(client, directory, target, text, attachment
   } catch (e) {
     const code = /** @type {any} */ (e).data?.error;
     const bot = await directory.bot();
-    return textResult(code ? explainSlackError(code, target.where, bot) : `Could not send the message: ${e}`, true);
+    return textResult(
+      code ? explainSlackError(code, target.where, bot) : `Could not send the message: ${errorText(e)}`,
+      true,
+    );
   }
 }
 

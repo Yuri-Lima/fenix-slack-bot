@@ -3,7 +3,6 @@ import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod';
 import { baseUrl, config, resolvePath } from '../config.js';
 import { BLOCKED_PATHS_DESCRIPTION } from '../integrations/gitlab.js';
-import { clock, dayLabel } from '../integrations/host-health.js';
 import { BROKEN_MIN_RATE, FLAKY_MIN_RATE, MIN_RUNS } from '../integrations/test-history.js';
 import { attachSlackFiles } from '../integrations/youtrack.js';
 import { threadKey } from '../thread-context/index.js';
@@ -14,9 +13,10 @@ import {
   feedbackStats,
   listFeedback,
 } from '../utils/feedback-store.js';
-import { money, textResult } from '../utils/helpers.js';
+import { money, percent, textResult, toolError } from '../utils/helpers.js';
 import { isOwner } from '../utils/input-guard.js';
-import { resolveUserName } from '../utils/slack.js';
+import { resolveUserName, slackFileRef } from '../utils/slack.js';
+import { clock, dayLabel } from '../utils/time.js';
 import {
   apiLimitMessage,
   apiLimitReached,
@@ -42,7 +42,6 @@ let activeAgents = 0;
 const threadLocks = new Set();
 
 /** @param {number} rate */
-const pct = (rate) => `${Math.round(rate * 100)}%`;
 const YT_PROJECT = config.youtrack.project;
 /** Most files youtrack_attach_files copies in one call. */
 const MAX_ATTACH_FILES = 10;
@@ -99,8 +98,8 @@ build notifications, used to find candidates and to match partial test names.
 - \`teamcity_test_timeline\` — pass/fail timeline for a specific test (supports partial name search)
 
 **Key concepts:**
-- A test is "flaky" if it fails in ${pct(FLAKY_MIN_RATE)}–${pct(BROKEN_MIN_RATE)} of its recent runs (at least ${MIN_RUNS} runs)
-- A test failing in ${pct(BROKEN_MIN_RATE)} or more of its runs is "broken", not flaky
+- A test is "flaky" if it fails in ${percent(FLAKY_MIN_RATE)}–${percent(BROKEN_MIN_RATE)} of its recent runs (at least ${MIN_RUNS} runs)
+- A test failing in ${percent(BROKEN_MIN_RATE)} or more of its runs is "broken", not flaky
 - Trends compare the last N days vs the N days before that to detect deterioration
 
 **When someone asks about flaky tests:**
@@ -474,7 +473,7 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
         return textResult(`Reacted with :${emoji_name}:`);
       } catch (e) {
         const err = /** @type {any} */ (e);
-        return textResult(`Could not add reaction: ${err.data?.error || err.message}`, true);
+        return toolError('Could not add reaction', err);
       }
     },
   );
@@ -494,7 +493,7 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
         return textResult('Thread marked as resolved.');
       } catch (e) {
         const err = /** @type {any} */ (e);
-        return textResult(`Could not mark resolved: ${err.data?.error || err.message}`, true);
+        return toolError('Could not mark resolved', err);
       }
     },
   );
@@ -522,10 +521,9 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
         const shared = new Map();
         for (const m of replies.messages || []) {
           if (m.bot_id) continue;
-          for (const f of /** @type {any[]} */ (m.files || [])) {
-            const url = f.url_private_download || f.url_private;
-            if (url && !shared.has(f.id))
-              shared.set(f.id, { name: f.name || f.title || f.id, mimetype: f.mimetype, url, size: f.size });
+          for (const f of /** @type {import('../utils/slack.js').SlackFileInfo[]} */ (m.files || [])) {
+            const ref = slackFileRef(f);
+            if (ref.url && !shared.has(f.id)) shared.set(f.id, ref);
           }
         }
         if (!shared.size)
@@ -554,7 +552,7 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
         return textResult(notes.filter(Boolean).join(' '), !attached.length);
       } catch (e) {
         const err = /** @type {any} */ (e);
-        return textResult(`Could not attach the files: ${err.data?.error || err.message}`, true);
+        return toolError('Could not attach the files', err);
       }
     },
   );
@@ -584,7 +582,7 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
         });
         return textResult(`Feedback saved (${entry.id}). Thank the user.`);
       } catch (e) {
-        return textResult(`Failed to save feedback: ${/** @type {any} */ (e).message}`, true);
+        return toolError('Failed to save feedback', e);
       }
     },
   );
@@ -618,7 +616,7 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
           });
           return textResult(`**${entries.length} feedback entries:**\n\n${lines.join('\n\n')}`);
         } catch (e) {
-          return textResult(`Failed to list feedback: ${/** @type {any} */ (e).message}`, true);
+          return toolError('Failed to list feedback', e);
         }
       },
     );
@@ -645,7 +643,7 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
           }
           return textResult(text);
         } catch (e) {
-          return textResult(`Failed to get stats: ${/** @type {any} */ (e).message}`, true);
+          return toolError('Failed to get stats', e);
         }
       },
     );

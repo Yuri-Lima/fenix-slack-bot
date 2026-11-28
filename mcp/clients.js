@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
 import { writeJsonFile } from '../utils/json-file.js';
-import { randomToken } from '../utils/random-token.js';
+import { hashSecret, randomToken } from '../utils/random-token.js';
+import { nowSec } from '../utils/time.js';
 
 // Named MCP clients (Cursor, Grok, ...), each with its own bearer token and
 // scopes, so connections can be told apart, limited and revoked one by one.
@@ -36,9 +36,6 @@ const STORE_FILE = join(resolvePath(config.dataDir), 'mcp-clients.json');
  * Who is calling the MCP endpoint, and what it may do.
  * @typedef {{ name: string, scopes: string[], sendApproval: string }} McpCaller
  */
-
-/** @param {string} value */
-export const hashToken = (value) => createHash('sha256').update(value).digest('base64url');
 
 /** @type {{ mtimeMs: number, clients: Record<string, McpClient> }} */
 let cache = { mtimeMs: -1, clients: {} };
@@ -73,7 +70,7 @@ function writeStore(clients) {
  */
 export function clientForToken(token) {
   if (!token.startsWith(TOKEN_PREFIX)) return null;
-  const hash = hashToken(token);
+  const hash = hashSecret(token);
   const client = Object.values(readStore()).find((c) => c.tokenHash === hash);
   return client ? { name: client.name, scopes: client.scopes, sendApproval: client.sendApproval } : null;
 }
@@ -92,10 +89,10 @@ export function createClient(name, { send = false, sendApproval = 'slack' } = {}
   /** @type {McpClient} */
   const client = {
     name,
-    tokenHash: hashToken(token),
+    tokenHash: hashSecret(token),
     scopes: send ? ['read', 'send'] : ['read'],
     sendApproval,
-    createdAt: Math.floor(Date.now() / 1000),
+    createdAt: nowSec(),
   };
   writeStore({ ...readStore(), [name]: client });
   return { token, client };

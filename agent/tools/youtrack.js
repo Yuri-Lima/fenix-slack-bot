@@ -12,7 +12,7 @@ import {
   YT_PROJECT,
   ytApi,
 } from '../../integrations/youtrack.js';
-import { textResult, ytField } from '../../utils/helpers.js';
+import { clip, textResult, toolError, ytField } from '../../utils/helpers.js';
 
 export const searchIssuesTool = tool(
   'youtrack_search',
@@ -48,7 +48,7 @@ export const searchIssuesTool = tool(
 
       return textResult(`**${issues.length} issue(s):**\n\n${lines.join('\n\n')}`);
     } catch (e) {
-      return textResult(`YouTrack error: ${e.message}`, true);
+      return toolError('YouTrack error', e);
     }
   },
 );
@@ -71,11 +71,11 @@ export const getIssueTool = tool(
       const type = ytField(issue, 'Type')?.name || '?';
       const priority = ytField(issue, 'Priority')?.name || '?';
       const tags = (issue.tags || []).map((t) => t.name).join(', ') || 'none';
-      const desc = issue.description ? issue.description.slice(0, 1000) : 'No description';
+      const desc = issue.description ? clip(issue.description, 1000) : 'No description';
 
       const comments = (issue.comments || []).slice(-3).map((c) => {
         const author = c.author?.fullName || '?';
-        const text = (c.text || '').slice(0, 200);
+        const text = clip(c.text || '', 200);
         return `> **${author}:** ${text}`;
       });
 
@@ -96,7 +96,7 @@ export const getIssueTool = tool(
 
       return textResult(text);
     } catch (e) {
-      return textResult(`YouTrack error: ${e.message}`, true);
+      return toolError('YouTrack error', e);
     }
   },
 );
@@ -120,7 +120,7 @@ export const createIssueTool = tool(
       const issue = await createIssue({ summary, description, project, type, priority, assignee });
       return textResult(`Issue created: **${issue.idReadable}** — ${issue.summary}\n${issueUrl(issue.idReadable)}`);
     } catch (e) {
-      return textResult(`YouTrack error: ${e.message}`, true);
+      return toolError('YouTrack error', e);
     }
   },
 );
@@ -174,7 +174,7 @@ export const updateIssueTool = tool(
 
       return textResult(`**${issue_id}** updated: ${updates.join(', ')}\n${issueUrl(issue_id)}`);
     } catch (e) {
-      return textResult(`YouTrack error: ${e.message}`, true);
+      return toolError('YouTrack error', e);
     }
   },
 );
@@ -213,7 +213,7 @@ export const myIssuesTool = tool(
 
       return textResult(`**${issues.length} open issue(s):**\n\n${lines.join('\n')}`);
     } catch (e) {
-      return textResult(`YouTrack error: ${e.message}`, true);
+      return toolError('YouTrack error', e);
     }
   },
 );

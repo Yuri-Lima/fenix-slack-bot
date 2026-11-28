@@ -101,7 +101,15 @@ The store uses a `Map` keyed by `${channelId}:${threadTs}` with TTL-based cleanu
 
 Tool handlers return `textResult(message, true)` from every `catch`, so the agent sees failures as errors.
 
-Random IDs (feedback, uploads, drafts, OAuth clients) and secrets (OAuth codes and tokens, MCP client tokens) come from `randomToken()` in `utils/random-token.js`; never build an ID from the clock, since two records made in the same millisecond would share it.
+### Shared helpers
+
+Each of these is the one place its job is done; import it instead of writing it again, and give anything new that repeats a module of its own with a header comment ("The one way Fenix …") and a JSDoc line per export.
+
+- `utils/time.js`: `DAY_SEC`, `DAY_MS`, `HOUR_MS`, `nowSec()`, UTC keys (`utcDay`, `monthKey`, `utcMidnight`, `monthStart`), `localDay()` in `config.timeZone`, and the times shown to people or parsed from them (`clock`, `dayLabel`, `endLabel`, `dateLabel`, `parseLocalTime`). Formatters are cached; never call `toLocale*String` or `toISOString().slice()` for these.
+- `utils/helpers.js`: `textResult`, `errorText(e)` (the text of any thrown value; never `${e}` or `e.message`), `toolError(what, e)` for a tool's `catch`, `clip()` (never cut text with a bare `slice()`), `maskSecrets()`, `percent`, `money`, `compact`, `formatBytes`, `formatDuration`.
+- `utils/file-type.js`: what a file is from its bytes (`sniffFile`, `textChecker`, `textType`), for MCP uploads and Slack files.
+- `utils/random-token.js`: `randomToken()` for IDs and secrets (never build an ID from the clock, since two records made in the same millisecond would share it), `hashSecret()` for storing a secret, `safeEqual()` for comparing one.
+- `utils/slack.js`: besides names and files, `slackFileRef()` (a Slack file's name and download link) and `fitMetadata()` (text kept in a modal's `private_metadata`).
 
 ### Usage Tracking
 

@@ -5,6 +5,7 @@ import {
   DEFAULT_PRIORITY,
   DEFAULT_TYPE,
 } from '../../integrations/youtrack.js';
+import { errorText } from '../../utils/helpers.js';
 import { isAllowed } from '../../utils/input-guard.js';
 import { ticketContext } from '../shortcuts/youtrack-ticket.js';
 
@@ -21,7 +22,7 @@ export async function handleYouTrackTicketModal({ ack, body, client, context, lo
 
   try {
     const values = body.view.state.values;
-    const summary = values.summary_block.summary_input.value;
+    const summary = values.summary_block.summary_input.value || '';
     const type = values.type_block.type_select.selected_option?.value || DEFAULT_TYPE;
     const priority = values.priority_block.priority_select.selected_option?.value || DEFAULT_PRIORITY;
     const extra = values.extra_block?.extra_input?.value || '';
@@ -76,13 +77,13 @@ export async function handleYouTrackTicketModal({ ack, body, client, context, lo
       }
     }
   } catch (e) {
-    logger.error(`Failed to create YouTrack ticket from modal: ${e}`);
+    logger.error(`Failed to create YouTrack ticket from modal: ${errorText(e)}`);
     try {
       const dm = await client.conversations.open({ users: body.user.id });
       if (dm.channel?.id) {
         await client.chat.postMessage({
           channel: dm.channel.id,
-          text: `:warning: Failed to create YouTrack ticket: ${e.message || e}`,
+          text: `:warning: Failed to create YouTrack ticket: ${errorText(e)}`,
         });
       }
     } catch {

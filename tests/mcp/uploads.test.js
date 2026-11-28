@@ -3,14 +3,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { config, resolvePath } from '../../config.js';
-import {
-  deleteUploadFile,
-  sniffFile,
-  storeUploadStream,
-  takeUpload,
-  textChecker,
-  textType,
-} from '../../mcp/uploads.js';
+import { deleteUploadFile, storeUploadStream, takeUpload } from '../../mcp/uploads.js';
+import { sniffFile, textChecker, textType } from '../../utils/file-type.js';
 import { MP4, PNG, WEBM, ZIP } from '../fixtures/media.js';
 
 /** A request-like body that yields the buffer in chunks. */

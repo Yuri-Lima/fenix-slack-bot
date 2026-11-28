@@ -2,6 +2,8 @@ import { mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
+import { errorText } from './helpers.js';
+import { localDay, monthKey } from './time.js';
 
 // Usage log: one JSON line per Fenix run (agent replies, Grafana and TeamCity
 // analyses), in one file per calendar month (UTC): data/usage/2026-11.jsonl.
@@ -38,15 +40,6 @@ mkdirSync(USAGE_DIR, { recursive: true });
  * @property {string} [error] - Short error label, e.g. error_max_turns
  * @property {string} [subject] - Non-content label for analyses, e.g. the alert rule
  */
-
-/**
- * `2026-11` for a date, in UTC.
- * @param {Date} date
- * @returns {string}
- */
-export function monthKey(date) {
-  return date.toISOString().slice(0, 7);
-}
 
 /** @param {string} month */
 const fileFor = (month) => join(USAGE_DIR, `${month}.jsonl`);
@@ -95,15 +88,6 @@ export function ruleBasedRun(kind, subject, startedAt) {
 /** Sum of tokens across all models of a record. */
 export function totalTokens(/** @type {UsageRecord} */ r) {
   return Object.values(r.models).reduce((sum, t) => sum + t.input + t.output + t.cacheRead + t.cacheWrite, 0);
-}
-
-/**
- * `2026-11-18` for a date, in config.timeZone: the day daily budgets and report days use.
- * @param {Date} date
- * @returns {string}
- */
-export function localDay(date) {
-  return date.toLocaleDateString('en-CA', { timeZone: config.timeZone });
 }
 
 /** A local day starts at most this long before now, whatever the time zone. */
@@ -183,7 +167,7 @@ export function recordUsage(record) {
   }
   writeChain = writeChain
     .then(() => appendFile(fileFor(monthKey(at)), `${JSON.stringify(full)}\n`, 'utf-8'))
-    .catch((e) => console.error(`Usage log write failed: ${e}`));
+    .catch((e) => console.error(`Usage log write failed: ${errorText(e)}`));
   return writeChain;
 }
 

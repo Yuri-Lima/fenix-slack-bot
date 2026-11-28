@@ -2,8 +2,11 @@ import { once } from 'node:events';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
+import { SNIFF_BYTES, sniffFile, textChecker, textType } from '../utils/file-type.js';
+import { errorText } from '../utils/helpers.js';
 import { readJsonFile, writeJsonFile } from '../utils/json-file.js';
 import { randomToken } from '../utils/random-token.js';
+import { nowSec } from '../utils/time.js';
 
 // Files MCP clients upload (POST or PUT /uploads) to attach to slack_send_message:
 // images, videos, PDFs and plain-text files such as logs. The bytes stream from the
@@ -22,8 +25,6 @@ const INDEX_FILE = join(resolvePath(config.dataDir), 'mcp-uploads.json');
 export const UPLOAD_TTL_SEC = 60 * 60;
 /** Files older than this are removed whatever holds them (upload TTL + the 30-minute approval window, with margin). */
 const ORPHAN_AGE_MS = 2 * 60 * 60 * 1000;
-/** Bytes needed to recognise a format. */
-const SNIFF_BYTES = 64;
 
 /** Per-file and total limits, from config (mcp.maxUploadMb, mcp.maxUploadTotalMb). */
 export const maxUploadBytes = () => config.mcp.maxUploadMb * 1024 * 1024;
@@ -41,10 +42,8 @@ const maxTotalBytes = () => config.mcp.maxUploadTotalMb * 1024 * 1024;
  * @property {number} expiresAt - epoch seconds
  */
 
-/** @typedef {'image' | 'video' | 'pdf' | 'text'} FileKind */
-/** @typedef {{ mimeType: string, ext: string, kind: FileKind }} FileType */
-
-const nowSec = () => Math.floor(Date.now() / 1000);
+/** @typedef {import('../utils/file-type.js').FileKind} FileKind */
+/** @typedef {import('../utils/file-type.js').FileType} FileType */
 
 mkdirSync(UPLOAD_DIR, { recursive: true, mode: 0o700 });
 /** @type {Map<string, Upload>} waiting uploads from before a restart, if their files are still there */
@@ -56,83 +55,6 @@ const uploads = new Map(
 
 function saveIndex() {
   writeJsonFile(INDEX_FILE, { uploads: [...uploads.values()] }, { mode: 0o600 });
-}
-
-/** Brands of ISO media files that are still images (AVIF, HEIC), not video. */
-const IMAGE_BRANDS = new Set(['avif', 'avis', 'heic', 'heix', 'mif1', 'msf1']);
-
-/**
- * The type of a binary file from its first bytes: a supported image, video or PDF, else null. Text files have
- * no signature; check them with textChecker().
- * @param {Buffer} data - at least the first SNIFF_BYTES bytes when available
- * @returns {FileType | null}
- */
-export function sniffFile(data) {
-  const hex = data.subarray(0, 12).toString('hex');
-  if (data.subarray(0, 5).toString('latin1') === '%PDF-')
-    return { mimeType: 'application/pdf', ext: 'pdf', kind: 'pdf' };
-  if (hex.startsWith('89504e470d0a1a0a')) return { mimeType: 'image/png', ext: 'png', kind: 'image' };
-  if (hex.startsWith('ffd8ff')) return { mimeType: 'image/jpeg', ext: 'jpg', kind: 'image' };
-  if (hex.startsWith('474946383761') || hex.startsWith('474946383961')) {
-    return { mimeType: 'image/gif', ext: 'gif', kind: 'image' };
-  }
-  if (hex.startsWith('52494646') && hex.slice(16, 24) === '57454250') {
-    return { mimeType: 'image/webp', ext: 'webp', kind: 'image' };
-  }
-  // MP4 and QuickTime: an 'ftyp' box at offset 4, then the major brand
-  if (data.subarray(4, 8).toString('latin1') === 'ftyp') {
-    const brand = data.subarray(8, 12).toString('latin1');
-    if (IMAGE_BRANDS.has(brand)) return null;
-    return brand === 'qt  '
-      ? { mimeType: 'video/quicktime', ext: 'mov', kind: 'video' }
-      : { mimeType: 'video/mp4', ext: 'mp4', kind: 'video' };
-  }
-  // WebM: an EBML header whose DocType is "webm" (Matroska .mkv is not played inline by Slack)
-  if (hex.startsWith('1a45dfa3') && data.subarray(0, SNIFF_BYTES).includes('webm', 0, 'latin1')) {
-    return { mimeType: 'video/webm', ext: 'webm', kind: 'video' };
-  }
-  return null;
-}
-
-/** Extensions a text file keeps; any other becomes .txt (so nothing arrives as .html or .svg). */
-const TEXT_EXTS = new Set(['txt', 'log', 'csv', 'json', 'ndjson', 'md', 'yaml', 'yml']);
-
-/**
- * The type for a text file named `filename`.
- * @param {string | null} filename
- * @returns {FileType}
- */
-export function textType(filename) {
-  const ext = /\.([A-Za-z0-9]+)$/.exec(filename || '')?.[1]?.toLowerCase() ?? '';
-  return { mimeType: 'text/plain', ext: TEXT_EXTS.has(ext) ? ext : 'txt', kind: 'text' };
-}
-
-/**
- * Checks, chunk by chunk, that a file is plain text: valid UTF-8 (split characters across chunks are fine)
- * and no NUL bytes, which binary files have and text never does.
- * @returns {{ feed: (chunk: Buffer) => boolean, end: () => boolean }} each returns false once it is not text
- */
-export function textChecker() {
-  const decoder = new TextDecoder('utf-8', { fatal: true });
-  let ok = true;
-  /** @param {() => void} check */
-  const run = (check) => {
-    if (!ok) return false;
-    try {
-      check();
-    } catch {
-      ok = false;
-    }
-    return ok;
-  };
-  return {
-    feed: (chunk) =>
-      run(() => {
-        if (chunk.includes(0)) throw new Error('NUL byte');
-        decoder.decode(chunk, { stream: true });
-      }),
-    end: () => run(() => decoder.decode()),
-  };
 }
 
 /** Remove expired uploads and their files, and any file older than ORPHAN_AGE_MS. */
@@ -258,7 +180,7 @@ export async function storeUploadStream(owner, body, filename) {
     if (!rejected && !type && head.length) type = recognise(Buffer.concat(head)); // short files
     if (type?.kind === 'text' && !text.end()) type = null; // ends inside a character
   } catch (e) {
-    failure = { status: 400, error: `Upload interrupted (${e instanceof Error ? e.message : e}).` };
+    failure = { status: 400, error: `Upload interrupted (${errorText(e)}).` };
   }
   file.end();
   await once(file, 'close');

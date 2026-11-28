@@ -1,9 +1,10 @@
 import { config } from '../config.js';
 import { calibration } from './billing.js';
 import { budgetOverrides } from './budget-overrides-store.js';
-import { money } from './helpers.js';
+import { errorText, money } from './helpers.js';
 import { isOwner } from './input-guard.js';
-import { localDay, monthKey, spendByUser } from './usage-store.js';
+import { dateLabel, localDay, monthKey, monthStart } from './time.js';
+import { spendByUser } from './usage-store.js';
 
 // Spending limits checked before each agent reply (config.usage.budgets). Spend comes from the usage log's
 // in-memory totals, so a check costs no tokens and no file read. Owners are never blocked; everyone else
@@ -69,12 +70,8 @@ export function limitsFor(userId, now = new Date()) {
  * @returns {string}
  */
 export function nextMonthLabel(now) {
-  return dayMonth(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)));
+  return dateLabel(monthStart(now, 1), { month: 'long' });
 }
-
-/** `1 December` for a date (UTC). */
-const dayMonth = (/** @type {Date} */ date) =>
-  date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
 
 /**
  * The budget decision for one reply, from spend figures (pure, so it can be tested without a log).
@@ -227,7 +224,7 @@ async function noticeOnce(client, key, text) {
     await client.chat.postMessage({ channel: config.adminDmChannel, text });
     return true;
   } catch (e) {
-    console.error(`Owner notice failed: ${e instanceof Error ? e.message : e}`);
+    console.error(`Owner notice failed: ${errorText(e)}`);
     return false;
   }
 }
@@ -273,7 +270,7 @@ const API_LIMIT_UNTIL_RE = /regain access on (\d{4}-\d{2}-\d{2})/i;
 export function apiLimitReached(text) {
   if (!text || !API_LIMIT_RE.test(text)) return null;
   const date = API_LIMIT_UNTIL_RE.exec(text)?.[1];
-  return { until: date ? dayMonth(new Date(`${date}T00:00:00Z`)) : null };
+  return { until: date ? dateLabel(new Date(`${date}T00:00:00Z`), { month: 'long' }) : null };
 }
 
 /**

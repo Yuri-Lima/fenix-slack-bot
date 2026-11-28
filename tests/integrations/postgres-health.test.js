@@ -14,7 +14,7 @@ mock.module('../../integrations/grafana.js', {
     lokiLabelValues: async () => [],
   },
 });
-const { collectPostgresEvidence, duration, postgresLine, postgresVerdicts, size } = await import(
+const { collectPostgresEvidence, postgresLine, postgresVerdicts } = await import(
   '../../integrations/postgres-health.js'
 );
 
@@ -192,7 +192,7 @@ describe('postgresLine', () => {
     assert.strictEqual(
       postgresLine(healthy()),
       'Postgres 17.5: 6 of 497 connections at the peak, longest transaction 0 s, 0 deadlocks, cache hits 100%, ' +
-        '`app` 2.20 GB (+50 MB in 24 h).',
+        '`app` 2.20 GB (+50.0 MB in 24 h).',
     );
   });
 
@@ -216,12 +216,5 @@ describe('postgresLine', () => {
   it('says when there are no database metrics', () => {
     assert.match(postgresLine({ ...healthy(), state: 'exporter-down' }), /exporter is not answering/);
     assert.strictEqual(postgresLine({ ...healthy(), state: 'down' }), 'Postgres: not answering.');
-  });
-});
-
-describe('duration and size', () => {
-  it('pick a readable unit', () => {
-    assert.deepStrictEqual([duration(45), duration(600), duration(9000)], ['45 s', '10 min', '2.5 h']);
-    assert.deepStrictEqual([size(300 * 1024 ** 2), size(2.2 * 1024 ** 3)], ['300 MB', '2.20 GB']);
   });
 });

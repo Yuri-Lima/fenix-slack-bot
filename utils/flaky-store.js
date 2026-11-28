@@ -3,7 +3,9 @@ import { rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
 import { isInfraKill } from '../integrations/test-history.js';
+import { errorText } from './helpers.js';
 import { readJsonFile } from './json-file.js';
+import { DAY_MS } from './time.js';
 
 // Failure log per build configuration. TeamCity only notifies Slack about
 // failed builds, so this records which tests failed and when -- it is not a
@@ -23,6 +25,7 @@ mkdirSync(DATA_DIR, { recursive: true });
 /** @type {Map<string, StoreData>} */
 const cache = new Map();
 
+/** @param {string} configId */
 function filePath(configId) {
   const safe = configId.replace(/[^a-zA-Z0-9_-]/g, '_');
   return join(DATA_DIR, `${safe}.json`);
@@ -65,7 +68,7 @@ function save(configId) {
       await writeFile(tmp, JSON.stringify(data), 'utf-8');
       await rename(tmp, target);
     })
-    .catch((e) => console.error(`Failure log write failed for ${configId}: ${e}`));
+    .catch((e) => console.error(`Failure log write failed for ${configId}: ${errorText(e)}`));
   pendingWrites.set(configId, write);
   return write;
 }
@@ -78,6 +81,7 @@ export async function flushFailureLog() {
   await Promise.all(pendingWrites.values());
 }
 
+/** @param {string} name */
 function testKey(name) {
   let h = 0;
   for (let i = 0; i < name.length; i++) {
@@ -156,7 +160,7 @@ export function recordBuildResults(configId, buildId, buildNumber, testResults, 
  */
 export function getRecentFailures(configId, days) {
   const data = load(configId);
-  const cutoff = Date.now() - days * 86_400_000;
+  const cutoff = Date.now() - days * DAY_MS;
   const results = [];
   for (const entry of Object.values(data.tests)) {
     const failures = entry.runs.filter((r) => r.status === 'FAILURE' && r.ts >= cutoff).length;

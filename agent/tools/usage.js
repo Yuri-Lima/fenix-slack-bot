@@ -1,7 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { findPerson, listLimits, notFoundText, resetLimits, setLimits } from '../../utils/budget-limits.js';
-import { textResult } from '../../utils/helpers.js';
+import { textResult, toolError } from '../../utils/helpers.js';
 import { formatUsageSummary, usageStatsFor } from '../../utils/usage-report.js';
 
 /** Fenix's own AI usage, pre-aggregated in code so the model reads a short summary, never the raw log. */
@@ -55,7 +55,7 @@ export function createBudgetLimitsTool(actor, nameOf) {
           action === 'reset' ? resetLimits(found) : setLimits(found, { dailyUsd, monthlyUsd, until }, actor());
         return textResult(result.text, !result.ok);
       } catch (e) {
-        return textResult(`Could not change the limits: ${e instanceof Error ? e.message : e}`, true);
+        return toolError('Could not change the limits', e);
       }
     },
   );

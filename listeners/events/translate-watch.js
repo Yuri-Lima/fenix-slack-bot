@@ -1,6 +1,7 @@
 import { mightBeGerman, TRANSLATE_MODEL, translateMessages } from '../../agent/translate.js';
 import { config } from '../../config.js';
 import { threadKey } from '../../thread-context/index.js';
+import { errorText } from '../../utils/helpers.js';
 import { resolveUserName } from '../../utils/slack.js';
 import { languageFor, translateUserIds } from '../../utils/translate-prefs.js';
 import { recordUsage } from '../../utils/usage-store.js';
@@ -197,7 +198,7 @@ async function flush(client, logger, batch) {
       ...buildTranslation({ c: channel, t: threadTs, ts, o: personId }, language, shown),
     });
   } catch (e) {
-    logger.error(`Translation failed in ${channel}/${threadTs}: ${e instanceof Error ? e.message : e}`);
+    logger.error(`Translation failed in ${channel}/${threadTs}: ${errorText(e)}`);
   }
 }
 
@@ -256,7 +257,7 @@ export async function handleTranslateWatch({ client, event, logger }) {
       enqueue(client, logger, { channel: e.channel, threadTs, personId }, { ts: e.ts, user: e.user, text });
     }
   } catch (err) {
-    logger.error(`Translation check failed in ${e.channel}: ${err instanceof Error ? err.message : err}`);
+    logger.error(`Translation check failed in ${e.channel}: ${errorText(err)}`);
   }
 }
 

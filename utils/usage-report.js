@@ -1,6 +1,7 @@
 import { billedBetween, billingState, calibration } from './billing.js';
-import { compact, money } from './helpers.js';
-import { localDay, readRange, totalTokens } from './usage-store.js';
+import { compact, money, percent } from './helpers.js';
+import { DAY_MS, HOUR_MS, localDay, monthKey, monthStart, utcDay, utcMidnight } from './time.js';
+import { readRange, totalTokens } from './usage-store.js';
 
 export { compact, money };
 
@@ -66,21 +67,16 @@ export function formatUsageFooter(usage, monthToDate) {
  */
 export function parsePeriod(arg, now = new Date()) {
   const a = arg.trim().toLowerCase();
-  const startOfMonth = (/** @type {number} */ y, /** @type {number} */ m) => new Date(Date.UTC(y, m, 1));
   if (a === '' || a === 'month' || a === 'this-month') {
-    return { from: startOfMonth(now.getUTCFullYear(), now.getUTCMonth()), to: now, label: 'this month' };
+    return { from: monthStart(now), to: now, label: 'this month' };
   }
   if (a === 'last-month') {
-    const from = startOfMonth(now.getUTCFullYear(), now.getUTCMonth() - 1);
-    return {
-      from,
-      to: new Date(startOfMonth(now.getUTCFullYear(), now.getUTCMonth()).getTime() - 1),
-      label: from.toISOString().slice(0, 7),
-    };
+    const from = monthStart(now, -1);
+    return { from, to: new Date(monthStart(now).getTime() - 1), label: monthKey(from) };
   }
   const rel = /^(\d{1,3})([dh])$/.exec(a);
   if (rel) {
-    const ms = Number(rel[1]) * (rel[2] === 'd' ? 86_400_000 : 3_600_000);
+    const ms = Number(rel[1]) * (rel[2] === 'd' ? DAY_MS : HOUR_MS);
     return {
       from: new Date(now.getTime() - ms),
       to: now,
@@ -89,8 +85,8 @@ export function parsePeriod(arg, now = new Date()) {
   }
   const month = /^(\d{4})-(\d{2})$/.exec(a);
   if (month) {
-    const from = startOfMonth(Number(month[1]), Number(month[2]) - 1);
-    const to = new Date(startOfMonth(Number(month[1]), Number(month[2])).getTime() - 1);
+    const from = new Date(Date.UTC(Number(month[1]), Number(month[2]) - 1, 1));
+    const to = new Date(monthStart(from, 1).getTime() - 1);
     return { from, to: to < now ? to : now, label: a };
   }
   return null;
@@ -265,12 +261,12 @@ export function compareWithBill(records, from, to) {
   const { refreshedAt } = billingState();
   if (!refreshedAt) return null;
   // Whole UTC days only: the first full day of the period up to the last day the bill has complete
-  const firstDay = new Date(Math.ceil(from.getTime() / 86_400_000) * 86_400_000);
-  const end = new Date(Math.min(to.getTime(), Math.floor(Date.parse(refreshedAt) / 86_400_000) * 86_400_000));
+  const firstDay = new Date(Math.ceil(from.getTime() / DAY_MS) * DAY_MS);
+  const end = new Date(Math.min(to.getTime(), utcMidnight(new Date(refreshedAt)).getTime()));
   if (end <= firstDay) return null;
-  const lastDay = new Date(end.getTime() - 86_400_000).toISOString().slice(0, 10);
+  const lastDay = utcDay(new Date(end.getTime() - DAY_MS));
   return {
-    billedUsd: billedBetween(firstDay.toISOString().slice(0, 10), lastDay),
+    billedUsd: billedBetween(utcDay(firstDay), lastDay),
     estimatedUsd: records
       .filter((r) => r.kind !== 'mcp' && r.ts >= firstDay.toISOString() && r.ts < end.toISOString())
       .reduce((sum, r) => sum + r.costUsd, 0),
@@ -300,7 +296,7 @@ export function billedLine(b) {
  */
 export function formatUsageSummary(s) {
   const lines = [
-    `Usage ${s.label}: ${s.runs} agent replies, ${compact(s.tokens.total)} tokens (${compact(s.tokens.input)} in, ${compact(s.tokens.output)} out, ${compact(s.tokens.cached)} cached, ${Math.round(s.cacheShare * 100)}% of input from cache), cost ${money(s.costUsd)}.`,
+    `Usage ${s.label}: ${s.runs} agent replies, ${compact(s.tokens.total)} tokens (${compact(s.tokens.input)} in, ${compact(s.tokens.output)} out, ${compact(s.tokens.cached)} cached, ${percent(s.cacheShare)} of input from cache), cost ${money(s.costUsd)}.`,
     `Outcomes: ${
       Object.entries(s.outcomes)
         .map(([k, v]) => `${k} ${v}`)

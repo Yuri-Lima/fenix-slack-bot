@@ -10,7 +10,7 @@ import {
   shortSha,
   tcApi,
 } from '../../integrations/teamcity.js';
-import { textResult } from '../../utils/helpers.js';
+import { clip, textResult, toolError } from '../../utils/helpers.js';
 
 /** Example config ID for tool descriptions, from the deployment's key configs. */
 export const EXAMPLE_CONFIG = config.teamcity.keyConfigs[0]?.id || 'Project_Build';
@@ -60,7 +60,7 @@ export const listRecentBuildsTool = tool(
 
       return textResult(lines.join('\n'));
     } catch (e) {
-      return textResult(`TeamCity error: ${e.message}`, true);
+      return toolError('TeamCity error', e);
     }
   },
 );
@@ -93,7 +93,7 @@ export const getBuildDetailsTool = tool(
 
       return textResult(text);
     } catch (e) {
-      return textResult(`TeamCity error: ${e.message}`, true);
+      return toolError('TeamCity error', e);
     }
   },
 );
@@ -129,7 +129,7 @@ export const getBuildFailuresTool = tool(
       const summary = `**${total} failed tests** (${tests.filter((t) => t.newFailure).length} new):\n\n`;
       return textResult(summary + lines.join('\n'));
     } catch (e) {
-      return textResult(`TeamCity error: ${e.message}`, true);
+      return toolError('TeamCity error', e);
     }
   },
 );
@@ -157,7 +157,7 @@ export const getBuildChangesTool = tool(
 
       return textResult(`**${changes.length} change(s):**\n\n${lines.join('\n')}`);
     } catch (e) {
-      return textResult(`TeamCity error: ${e.message}`, true);
+      return toolError('TeamCity error', e);
     }
   },
 );
@@ -202,13 +202,13 @@ export const getTestDetailTool = tool(
       }
 
       const lines = tests.map((t) => {
-        const details = t.details ? t.details.slice(0, 1500) : 'No details available';
+        const details = t.details ? clip(t.details, 1500) : 'No details available';
         return `**${t.name}**\nNew failure: ${t.newFailure ? 'Yes' : 'No'}\n\`\`\`\n${details}\n\`\`\``;
       });
 
       return textResult(lines.join('\n\n'));
     } catch (e) {
-      return textResult(`TeamCity error: ${e.message}`, true);
+      return toolError('TeamCity error', e);
     }
   },
 );
@@ -241,7 +241,7 @@ export const listBuildConfigsTool = tool(
       const lines = configs.map((c) => `\`${c.id}\` — ${c.name} (${c.projectName})`);
       return textResult(lines.join('\n'));
     } catch (e) {
-      return textResult(`TeamCity error: ${e.message}`, true);
+      return toolError('TeamCity error', e);
     }
   },
 );

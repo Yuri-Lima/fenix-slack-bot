@@ -9,7 +9,8 @@ const { config } = await import('../../config.js');
 const { startMcpServer } = await import('../../mcp/server.js');
 const { clientForToken, createClient, listClients, revokeClient } = await import('../../mcp/clients.js');
 const { handleMcpSendDecision } = await import('../../listeners/actions/mcp-send-approval.js');
-const { flushUsage, monthKey, readMonth } = await import('../../utils/usage-store.js');
+const { flushUsage, readMonth } = await import('../../utils/usage-store.js');
+const { monthKey } = await import('../../utils/time.js');
 const { DISCARD_ACTION, SEND_ACTION } = await import('../../listeners/views/mcp-send-approval-builder.js');
 
 const OWNER = 'U0OWNER';

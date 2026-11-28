@@ -23,7 +23,8 @@ mock.module('../../../integrations/grafana.js', {
 });
 const { config, resolvePath } = await import('../../../config.js');
 const { createIgnoreHostsTool, hostLogsTool, ignoreEnd } = await import('../../../agent/tools/grafana.js');
-const { endLabel, ignoredBy } = await import('../../../integrations/host-health.js');
+const { ignoredBy } = await import('../../../integrations/host-health.js');
+const { endLabel } = await import('../../../utils/time.js');
 const { addIgnorePart, addedIgnoreParts, removeIgnorePart } = await import('../../../utils/ignore-hosts-store.js');
 
 const STORE = join(resolvePath(config.dataDir), 'grafana-ignore-hosts.json');

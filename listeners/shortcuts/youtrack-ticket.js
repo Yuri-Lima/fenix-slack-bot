@@ -1,133 +1,109 @@
 import { DEFAULT_PRIORITY, DEFAULT_TYPE, ISSUE_TYPES, PRIORITIES } from '../../integrations/youtrack.js';
+import { clip, errorText } from '../../utils/helpers.js';
 import { ACCESS_DENIED_MESSAGE, isAllowed } from '../../utils/input-guard.js';
-import { fitMetadata, resolveUserName } from '../../utils/slack.js';
+import { fitMetadata, resolveUserName, slackFileRef } from '../../utils/slack.js';
 import { createTokenReader } from '../../utils/tokens.js';
 
 /** @param {string} value */
-const selectOption = (value) => ({ text: { type: 'plain_text', text: value }, value });
+const selectOption = (value) => ({ text: { type: /** @type {const} */ ('plain_text'), text: value }, value });
 
 const getSlackUserToken = createTokenReader('SLACK_USER_TOKEN', '.slack_user_token');
 
+/** Slack errors that mean the bot cannot read a conversation that a person's token may read. */
+const NO_BOT_ACCESS = new Set(['channel_not_found', 'not_in_channel']);
+
 /**
- * Fetch channel history, trying the bot token first, then a user token as fallback.
+ * Run a Slack read with the bot token, and once more with the user token (SLACK_USER_TOKEN) when the bot cannot
+ * see the conversation.
+ * @template T
+ * @param {(token?: string) => Promise<T>} read - the call, given the token to use (none means the bot's)
+ * @param {import('@slack/bolt').Logger} logger
+ * @returns {Promise<T>}
  */
-async function fetchHistory(client, opts, logger) {
+async function withUserTokenFallback(read, logger) {
   try {
-    return await client.conversations.history(opts);
+    return await read();
   } catch (err) {
-    if (err.data?.error === 'channel_not_found' || err.data?.error === 'not_in_channel') {
-      const userToken = getSlackUserToken();
-      if (userToken) {
-        logger?.info('Bot token failed for history, retrying with user token');
-        return await client.conversations.history({ ...opts, token: userToken });
-      }
-    }
-    throw err;
+    const userToken = getSlackUserToken();
+    if (!userToken || !NO_BOT_ACCESS.has(errorText(err))) throw err;
+    logger.info('Bot token cannot read the conversation, retrying with the user token');
+    return await read(userToken);
   }
 }
 
+/** @typedef {{ user?: string, text?: string, ts?: string, subtype?: string, files?: import('../../utils/slack.js').SlackFileInfo[] }} SlackMessage */
+/** @typedef {{ user: string | undefined, text: string, ts: string | undefined, files: import('../../utils/slack.js').SlackFileRef[] }} TicketMessage */
+
 /**
- * Fetch thread replies, trying the bot token first, then a user token as fallback.
+ * A Slack message as the ticket keeps it: files without a download link are left out.
+ * @param {SlackMessage} msg
+ * @returns {TicketMessage}
  */
-async function fetchReplies(client, opts, logger) {
-  try {
-    return await client.conversations.replies(opts);
-  } catch (err) {
-    if (err.data?.error === 'channel_not_found' || err.data?.error === 'not_in_channel') {
-      const userToken = getSlackUserToken();
-      if (userToken) {
-        logger?.info('Bot token failed for replies, retrying with user token');
-        return await client.conversations.replies({ ...opts, token: userToken });
-      }
-    }
-    throw err;
-  }
-}
+const ticketMessage = (msg) => ({
+  user: msg.user,
+  text: msg.text || '',
+  ts: msg.ts,
+  files: (msg.files || []).map(slackFileRef).filter((f) => f.url),
+});
 
 /**
  * Gather context around the clicked message.
  * - If it's in a thread, fetch the whole thread.
  * - Otherwise, fetch recent consecutive messages from the same author.
+ * @param {import('@slack/web-api').WebClient} client
+ * @param {string} channelId
+ * @param {string} messageTs
+ * @param {string} threadTs
+ * @param {string} messageUser
+ * @param {import('@slack/bolt').Logger} logger
+ * @returns {Promise<TicketMessage[]>}
  */
 async function gatherContext(client, channelId, messageTs, threadTs, messageUser, logger) {
-  const messages = [];
-
   if (threadTs) {
     try {
-      const result = await fetchReplies(
-        client,
-        {
-          channel: channelId,
-          ts: threadTs,
-          limit: 50,
-        },
+      const result = await withUserTokenFallback(
+        (token) => client.conversations.replies({ channel: channelId, ts: threadTs, limit: 50, token }),
         logger,
       );
-      for (const msg of result.messages || []) {
-        if (msg.subtype) continue;
-        const files = (msg.files || []).map((f) => ({
-          name: f.name,
-          mimetype: f.mimetype,
-          url: f.url_private,
-          size: f.size,
-        }));
-        messages.push({ user: msg.user, text: msg.text || '', ts: msg.ts, files });
-      }
+      const messages = /** @type {SlackMessage[]} */ (result.messages || [])
+        .filter((m) => !m.subtype)
+        .map(ticketMessage);
+      if (messages.length) return messages;
     } catch (err) {
-      logger?.warn(`Failed to fetch thread replies: ${err.data?.error || err.message}`);
+      logger.warn(`Failed to fetch thread replies: ${errorText(err)}`);
     }
   }
 
-  if (messages.length === 0) {
-    try {
-      const [before, after] = await Promise.all([
-        fetchHistory(client, { channel: channelId, latest: messageTs, inclusive: true, limit: 50 }, logger),
-        fetchHistory(client, { channel: channelId, oldest: messageTs, inclusive: false, limit: 50 }, logger),
-      ]);
+  try {
+    /** @param {{ latest?: string, oldest?: string, inclusive: boolean }} range */
+    const history = (range) =>
+      withUserTokenFallback(
+        (token) => client.conversations.history({ channel: channelId, limit: 50, token, ...range }),
+        logger,
+      );
+    const [before, after] = await Promise.all([
+      history({ latest: messageTs, inclusive: true }),
+      history({ oldest: messageTs, inclusive: false }),
+    ]);
+    /** @type {SlackMessage[]} */
+    const all = [...(before.messages || []).reverse(), ...(after.messages || []).reverse()];
 
-      const allMessages = [...(before.messages || []).reverse(), ...(after.messages || []).reverse()];
-
-      const clickedIdx = allMessages.findIndex((m) => m.ts === messageTs);
-      if (clickedIdx === -1) return messages;
-
-      let start = clickedIdx;
-      for (let i = clickedIdx - 1; i >= 0; i--) {
-        if (allMessages[i].subtype) break;
-        if (allMessages[i].user === messageUser) {
-          start = i;
-        } else {
-          break;
-        }
-      }
-
-      let end = clickedIdx;
-      for (let i = clickedIdx + 1; i < allMessages.length; i++) {
-        if (allMessages[i].subtype) break;
-        if (allMessages[i].user === messageUser) {
-          end = i;
-        } else {
-          break;
-        }
-      }
-
-      for (let i = start; i <= end; i++) {
-        const msg = allMessages[i];
-        if (!msg.subtype) {
-          const files = (msg.files || []).map((f) => ({
-            name: f.name,
-            mimetype: f.mimetype,
-            url: f.url_private,
-            size: f.size,
-          }));
-          messages.push({ user: msg.user, text: msg.text || '', ts: msg.ts, files });
-        }
-      }
-    } catch (err) {
-      logger?.warn(`Failed to fetch channel history: ${err.data?.error || err.message}`);
-    }
+    const clicked = all.findIndex((m) => m.ts === messageTs);
+    if (clicked === -1) return [];
+    // The author's consecutive messages around the clicked one, stopping at anyone else or a system message
+    const sameAuthor = (/** @type {number} */ i) => !all[i].subtype && all[i].user === messageUser;
+    let start = clicked;
+    while (start > 0 && sameAuthor(start - 1)) start--;
+    let end = clicked;
+    while (end < all.length - 1 && sameAuthor(end + 1)) end++;
+    return all
+      .slice(start, end + 1)
+      .filter((m) => !m.subtype)
+      .map(ticketMessage);
+  } catch (err) {
+    logger.warn(`Failed to fetch channel history: ${errorText(err)}`);
+    return [];
   }
-
-  return messages;
 }
 
 /** Characters Slack allows in a section's text. */
@@ -171,7 +147,7 @@ export async function ticketContext(client, source, logger) {
       (m, i) => `**${names[i]}:** ${m.text}${m.files.length ? `\n  [attachments: ${fileNames(m.files)}]` : ''}`,
     );
     fullText = lines.join('\n\n');
-    previewText = lines.map((l) => (l.length > 120 ? `${l.slice(0, 120)}...` : l)).join('\n');
+    previewText = lines.map((l) => clip(l, 120)).join('\n');
   } else {
     const text = messages[0]?.text ?? source.messageText;
     const cutNote = !messages.length && source.cut ? '\n\n_(message cut to fit Slack)_' : '';
@@ -234,7 +210,7 @@ export async function handleYouTrackShortcut({ ack, shortcut, client, logger }) 
 
     // Update the loading modal with the real form
     await client.views.update({
-      view_id: modalRes.view?.id,
+      view_id: /** @type {string} */ (modalRes.view?.id),
       view: {
         type: 'modal',
         callback_id: 'youtrack_ticket_modal',
@@ -293,6 +269,6 @@ export async function handleYouTrackShortcut({ ack, shortcut, client, logger }) 
       },
     });
   } catch (e) {
-    logger.error(`Failed to open YouTrack shortcut modal: ${e}`);
+    logger.error(`Failed to open YouTrack shortcut modal: ${errorText(e)}`);
   }
 }

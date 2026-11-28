@@ -2,12 +2,8 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { config } from '../../config.js';
 import {
-  clip,
-  clock,
   collectHostEvidence,
-  dayLabel,
   diagnose,
-  endLabel,
   evidenceFields,
   ignoredBy,
   ignoredHostMessage,
@@ -16,14 +12,14 @@ import {
   lastSeenWithin,
   logHosts,
   notableKinds,
-  parseLocalTime,
   serverOf,
   VERDICT_STATUS,
 } from '../../integrations/host-health.js';
 import { formatHostLogs, MAX_LOG_MINUTES, readHostLogs, resolveLogHost } from '../../integrations/host-logs.js';
 import { collectPostgresEvidence, postgresLine, postgresVerdicts } from '../../integrations/postgres-health.js';
-import { textResult } from '../../utils/helpers.js';
+import { clip, textResult, toolError } from '../../utils/helpers.js';
 import { addedIgnoreParts, addIgnorePart, removeIgnorePart } from '../../utils/ignore-hosts-store.js';
+import { clock, DAY_MS, dayLabel, endLabel, HOUR_MS, nowSec, parseLocalTime, utcDay } from '../../utils/time.js';
 
 const STATUS_ORDER = ['down', 'action', 'watch', 'false-alarm'];
 /** How far back to look for a server that sent nothing in the requested window. */
@@ -46,7 +42,7 @@ const endParam = z
  * @returns {{ sec: number } | { error: string }}
  */
 function windowEnd(end) {
-  const now = Math.floor(Date.now() / 1000);
+  const now = nowSec();
   if (!end) return { sec: now };
   const sec = parseLocalTime(end);
   if (sec === null) return { error: `"${end}" is not a time like "2026-11-16 11:25" (${config.timeZone}).` };
@@ -81,7 +77,7 @@ export const hostHealthTool = tool(
         const lastSeen = await lastSeenWithin(host, LOOKBACK_DAYS);
         return lastSeen
           ? textResult(
-              `${host} is unreachable: no host metrics since ${new Date(lastSeen * 1000).toISOString().replace('T', ' ').slice(0, 16)} UTC. ` +
+              `${host} is unreachable: no host metrics since ${dayLabel(lastSeen)} ${clock(lastSeen)} (${config.timeZone}). ` +
                 'Check the server in the Hetzner console (power, network, disk full).',
             )
           : textResult(`No metrics for "${host}" in the last ${LOOKBACK_DAYS} days. Check the server name.`, true);
@@ -110,7 +106,7 @@ export const hostHealthTool = tool(
         lines.push(`Error ${t.count}× (${t.service}): ${clip(t.sample, MAX_ERROR_CHARS)}`);
       return textResult(lines.join('\n'));
     } catch (e) {
-      return textResult(`Host health failed: ${/** @type {Error} */ (e).message}`, true);
+      return toolError('Host health failed', e);
     }
   },
 );
@@ -160,7 +156,7 @@ export const hostLogsTool = tool(
         : '';
       return textResult(formatHostLogs(logs, { service, search, problemsOnly }) + similar);
     } catch (e) {
-      return textResult(`Reading logs failed: ${/** @type {Error} */ (e).message}`, true);
+      return toolError('Reading logs failed', e);
     }
   },
 );
@@ -210,7 +206,7 @@ const matchSummary = (found, exact) => {
 
 const DURATION = /^(\d{1,3})\s*(h|d|w|mo)$/;
 /** @type {Record<string, number>} */
-const UNIT_MS = { h: 3600_000, d: 86_400_000, w: 7 * 86_400_000 };
+const UNIT_MS = { h: HOUR_MS, d: DAY_MS, w: 7 * DAY_MS };
 const DAY = /^(\d{4})-(\d\d)-(\d\d)$/;
 
 /**
@@ -236,7 +232,7 @@ export function ignoreEnd({ duration, until }, now = new Date()) {
   } else {
     const day = DAY.exec(u);
     // A day alone runs to the start of the next one
-    const next = day && new Date(Date.UTC(+day[1], +day[2] - 1, +day[3] + 1)).toISOString().slice(0, 10);
+    const next = day && utcDay(new Date(Date.UTC(+day[1], +day[2] - 1, +day[3] + 1)));
     const sec = parseLocalTime(next ? `${next} 00:00` : u);
     if (sec === null) {
       return {
@@ -362,7 +358,7 @@ export function createIgnoreHostsTool(actor) {
             `${servers}, ${ends}. ${matchSummary(found, exact)}`,
         );
       } catch (e) {
-        return textResult(`Could not update the excluded servers: ${e instanceof Error ? e.message : e}`, true);
+        return toolError('Could not update the excluded servers', e);
       }
     },
   );

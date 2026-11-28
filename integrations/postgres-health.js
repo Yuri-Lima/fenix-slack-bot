@@ -1,6 +1,8 @@
 import { config } from '../config.js';
+import { clip, formatBytes, formatDuration, percent } from '../utils/helpers.js';
+import { DAY_SEC } from '../utils/time.js';
 import { promQuery } from './grafana.js';
-import { clip, q } from './host-health.js';
+import { q } from './host-health.js';
 
 // Postgres evidence for one server from postgres_exporter metrics in Grafana (read-only), for host_health. The
 // exporter's `instance` label is the server name, the same as node_exporter's. Servers without the exporter have
@@ -101,7 +103,7 @@ export async function collectPostgresEvidence(host, { start, end }) {
       ),
     ),
     settle(promQuery(`pg_database_size_bytes{${H},datname!~"${SYSTEM_DATABASES}"}`, end)),
-    settle(promQuery(`pg_database_size_bytes{${H},datname!~"${SYSTEM_DATABASES}"}`, end - 86400)),
+    settle(promQuery(`pg_database_size_bytes{${H},datname!~"${SYSTEM_DATABASES}"}`, end - DAY_SEC)),
     settle(promQuery(`topk(1, pg_stat_user_tables_n_dead_tup{${H}})`, end)),
     settle(promQuery(`max(pg_replication_is_replica{${H}})`, end)),
     settle(promQuery(`max(pg_replication_lag_seconds{${H}})`, end)),
@@ -189,19 +191,6 @@ function empty(state) {
   };
 }
 
-/** @param {number} sec */
-export function duration(sec) {
-  if (sec < 90) return `${Math.round(sec)} s`;
-  if (sec < 90 * 60) return `${Math.round(sec / 60)} min`;
-  return `${(sec / 3600).toFixed(1)} h`;
-}
-
-/** @param {number} bytes */
-export function size(bytes) {
-  const gb = bytes / 1024 ** 3;
-  return gb >= 1 ? `${gb.toFixed(2)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
-}
-
 /**
  * Verdicts for the Postgres values that cross a threshold (none when all is well).
  * @param {string} host
@@ -242,7 +231,7 @@ export function postgresVerdicts(host, pg, now) {
     verdicts.push({
       status: pg.longestTx.seconds >= PG_NOTABLE.longTxActionSec ? 'action' : 'watch',
       title: idle ? 'Transaction left open' : 'Long-running query',
-      detail: `A transaction in \`${pg.longestTx.database}\` was open for ${duration(pg.longestTx.seconds)} (${pg.longestTx.state}).${
+      detail: `A transaction in \`${pg.longestTx.database}\` was open for ${formatDuration(pg.longestTx.seconds)} (${pg.longestTx.state}).${
         idle ? ' It holds its locks and keeps vacuum from cleaning up while it waits.' : ''
       }`,
       nextStep: idle
@@ -261,12 +250,12 @@ export function postgresVerdicts(host, pg, now) {
   const d = pg.deadRows;
   if (d && d.dead >= PG_NOTABLE.deadRows && d.dead / Math.max(1, d.dead + d.live) >= PG_NOTABLE.deadShare) {
     const vacuumed = d.lastAutovacuum
-      ? `last autovacuum ${duration(now - d.lastAutovacuum)} ago`
+      ? `last autovacuum ${formatDuration(now - d.lastAutovacuum)} ago`
       : 'never autovacuumed';
     verdicts.push({
       status: 'watch',
       title: 'Vacuum falling behind',
-      detail: `\`${d.table}\` has ${d.dead.toLocaleString('en')} dead rows (${Math.round((d.dead / (d.dead + d.live)) * 100)}% of its rows), ${vacuumed}.`,
+      detail: `\`${d.table}\` has ${d.dead.toLocaleString('en')} dead rows (${percent(d.dead / (d.dead + d.live))} of its rows), ${vacuumed}.`,
       nextStep:
         'Check for long-open transactions (they block cleanup) and the autovacuum settings for that table; a manual VACUUM ANALYZE clears it.',
     });
@@ -275,7 +264,7 @@ export function postgresVerdicts(host, pg, now) {
     verdicts.push({
       status: 'watch',
       title: 'Replica behind',
-      detail: `This replica is ${duration(pg.replicaLagSec)} behind its primary.`,
+      detail: `This replica is ${formatDuration(pg.replicaLagSec)} behind its primary.`,
       nextStep: 'Check the network to the primary and heavy writes there.',
     });
   }
@@ -295,22 +284,22 @@ export function postgresLine(pg) {
       `${pg.connectionsMax}${pg.connectionLimit ? ` of ${pg.connectionLimit}` : ''} connections at the peak${
         pg.idleInTxMax ? ` (${pg.idleInTxMax} idle in a transaction)` : ''
       }`,
-    pg.longestTx && `longest transaction ${duration(pg.longestTx.seconds)}`,
+    pg.longestTx && `longest transaction ${formatDuration(pg.longestTx.seconds)}`,
     pg.deadlocks !== null && `${pg.deadlocks} deadlocks`,
     pg.exclusiveLocksMax ? `${pg.exclusiveLocksMax} exclusive table locks at the peak` : null,
     pg.cacheHitPct !== null && `cache hits ${pg.cacheHitPct >= 99.95 ? '100' : pg.cacheHitPct.toFixed(1)}%`,
     ...pg.databases.map(
       (db) =>
-        `\`${db.name}\` ${size(db.bytes)}${
+        `\`${db.name}\` ${formatBytes(db.bytes)}${
           db.growthBytes !== null
-            ? ` (${db.growthBytes >= 0 ? '+' : '-'}${size(Math.abs(db.growthBytes))} in 24 h)`
+            ? ` (${db.growthBytes >= 0 ? '+' : '-'}${formatBytes(Math.abs(db.growthBytes))} in 24 h)`
             : ''
         }`,
     ),
     pg.deadRows &&
       pg.deadRows.dead >= 10_000 &&
       `most dead rows: \`${pg.deadRows.table}\` ${pg.deadRows.dead.toLocaleString('en')}`,
-    pg.replicaLagSec !== null && `replica lag ${duration(pg.replicaLagSec)}`,
+    pg.replicaLagSec !== null && `replica lag ${formatDuration(pg.replicaLagSec)}`,
   ].filter(Boolean);
   return clip(`Postgres${pg.version ? ` ${pg.version}` : ''}: ${parts.join(', ')}.`, 600);
 }

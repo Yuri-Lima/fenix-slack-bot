@@ -1,4 +1,5 @@
 import { addFeedback } from '../../utils/feedback-store.js';
+import { errorText } from '../../utils/helpers.js';
 import { resolveUserName } from '../../utils/slack.js';
 
 /**
@@ -57,6 +58,6 @@ export async function handleFeedbackButton({ ack, body, client, context, logger 
 
     logger.debug(`Feedback saved: value=${feedbackValue}, user=${userName}, message_ts=${messageTs}`);
   } catch (e) {
-    logger.error(`Failed to handle feedback: ${e}`);
+    logger.error(`Failed to handle feedback: ${errorText(e)}`);
   }
 }

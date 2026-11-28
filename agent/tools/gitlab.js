@@ -1,7 +1,8 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { DEFAULT_BRANCH, glProjectApi, glRawFile, isBlockedPath } from '../../integrations/gitlab.js';
-import { andMore, textResult } from '../../utils/helpers.js';
+import { andMore, clip, textResult, toolError } from '../../utils/helpers.js';
+import { utcDay } from '../../utils/time.js';
 
 const MAX_FILE_CHARS = 25_000;
 const RESTRICTED = 'This path is restricted for security reasons.';
@@ -33,13 +34,13 @@ export const searchCodeTool = tool(
 
       const lines = results.map((r) => {
         const snippet = (r.data || '').trim();
-        const truncated = snippet.length > 300 ? `${snippet.slice(0, 300)}...` : snippet;
+        const truncated = clip(snippet, 300);
         return `**${r.filename}** (line ${r.startline})\n\`${r.path}\`\n\`\`\`\n${truncated}\n\`\`\``;
       });
 
       return textResult(`Found ${results.length} results for "${query}"${hiddenNote}:\n\n${lines.join('\n\n')}`);
     } catch (e) {
-      return textResult(`Search failed: ${e.message}`, true);
+      return toolError('Search failed', e);
     }
   },
 );
@@ -80,7 +81,7 @@ export const readFileTool = tool(
       const ext = path.split('.').pop() || '';
       return textResult(`**${path}**\n\`\`\`${ext}\n${content}\n\`\`\`${suffix}`);
     } catch (e) {
-      return textResult(`Failed to read file: ${e.message}`, true);
+      return toolError('Failed to read file', e);
     }
   },
 );
@@ -123,7 +124,7 @@ export const listFilesTool = tool(
 
       return textResult(parts.join('\n\n'));
     } catch (e) {
-      return textResult(`Failed to list files: ${e.message}`, true);
+      return toolError('Failed to list files', e);
     }
   },
 );
@@ -153,15 +154,15 @@ export const recentCommitsTool = tool(
       if (!commits.length) return textResult(`No commits found${path ? ` for "${path}"` : ''}`);
 
       const lines = commits.map((c) => {
-        const date = new Date(c.created_at).toISOString().slice(0, 10);
-        const msg = c.title.length > 100 ? `${c.title.slice(0, 100)}...` : c.title;
+        const date = utcDay(new Date(c.created_at));
+        const msg = clip(c.title, 100);
         return `- \`${c.short_id}\` ${date} **${c.author_name}**: ${msg}`;
       });
 
       const header = path ? `Recent commits for **${path}**:` : 'Recent commits:';
       return textResult(`${header}\n\n${lines.join('\n')}`);
     } catch (e) {
-      return textResult(`Failed to get commits: ${e.message}`, true);
+      return toolError('Failed to get commits', e);
     }
   },
 );

@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { tcApi } from '../../integrations/teamcity.js';
 import { classifyTest, compareWindows, getTestHistory, MAX_HISTORY_RUNS } from '../../integrations/test-history.js';
 import { getRecentFailures, searchTests } from '../../utils/flaky-store.js';
-import { andMore, shortTestName, textResult } from '../../utils/helpers.js';
+import { andMore, shortTestName, textResult, toolError } from '../../utils/helpers.js';
+import { utcDay } from '../../utils/time.js';
 import { EXAMPLE_CONFIG, KEY_CONFIGS_HINT } from './teamcity.js';
 
 /** Fail-rate increase between two windows that counts as getting worse. */
@@ -99,7 +100,7 @@ export const flakyTestsTool = tool(
       if (more) lines.push(more);
       return textResult(lines.join('\n'));
     } catch (e) {
-      return textResult(`Flaky tracker error: ${e.message}`, true);
+      return toolError('Flaky tracker error', e);
     }
   },
 );
@@ -146,7 +147,7 @@ export const flakyTrendsTool = tool(
       if (more) lines.push(more);
       return textResult(lines.join('\n'));
     } catch (e) {
-      return textResult(`Flaky trends error: ${e.message}`, true);
+      return toolError('Flaky trends error', e);
     }
   },
 );
@@ -178,7 +179,7 @@ export const testTimelineTool = tool(
 
     const pct = Math.round(hist.rate * 100);
     const lastFail = hist.runs.find((r) => r.status === 'FAILURE');
-    const lastFailDate = lastFail?.ts ? new Date(lastFail.ts).toISOString().slice(0, 10) : 'not in these runs';
+    const lastFailDate = lastFail?.ts ? utcDay(new Date(lastFail.ts)) : 'not in these runs';
     const chronological = [...hist.runs].reverse();
 
     const lines = [
