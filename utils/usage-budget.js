@@ -1,9 +1,10 @@
 import { config } from '../config.js';
 import { calibration } from './billing.js';
 import { budgetOverrides } from './budget-overrides-store.js';
+import { dropExpired, isActive } from './expiry.js';
 import { errorText, money } from './helpers.js';
 import { isOwner } from './input-guard.js';
-import { dateLabel, localDay, monthKey, monthStart } from './time.js';
+import { DAY_MS, dateLabel, localDay, monthKey, monthStart } from './time.js';
 import { spendByUser } from './usage-store.js';
 
 // Spending limits checked before each agent reply (config.usage.budgets). Spend comes from the usage log's
@@ -23,13 +24,13 @@ export const MIN_REPLY_USD = 0.1;
  */
 
 /**
- * An entry of perUser or of the overrides store while it applies (through its `until` day), else none.
+ * An entry of perUser or of the overrides store while it applies (see isActive), else none.
  * @template {{ until?: string }} T
  * @param {T | undefined} entry
  * @param {Date} now
  * @returns {T | undefined}
  */
-const activeEntry = (entry, now) => (entry && !(entry.until && localDay(now) > entry.until) ? entry : undefined);
+const activeEntry = (entry, now) => (isActive(entry, now) ? entry : undefined);
 
 /**
  * Where a person's limits come from right now: a limit an owner set by asking (overrides store), else their
@@ -207,8 +208,10 @@ export function budgetNote(userId, threadCostUsd = 0) {
   return notes.length ? `:hourglass: ${notes.join(' · ')}` : null;
 }
 
-/** Owner notices already sent, by limit and period, so each is sent once. */
-const notified = new Set();
+/** Owner notices already sent, by limit and period (key -> when), so each is sent once. */
+const notified = new Map();
+/** Longer than any limit period (a month), so a notice is never sent twice in one. */
+const NOTICE_KEEP_MS = 32 * DAY_MS;
 
 /**
  * Post a notice to the owners (adminDmChannel) unless one with this key was already sent.
@@ -218,8 +221,10 @@ const notified = new Set();
  * @returns {Promise<boolean>} whether a notice was sent
  */
 async function noticeOnce(client, key, text) {
+  const now = Date.now();
+  dropExpired(notified, (sentAt) => now - sentAt > NOTICE_KEEP_MS);
   if (!config.adminDmChannel || notified.has(key)) return false;
-  notified.add(key);
+  notified.set(key, now);
   try {
     await client.chat.postMessage({ channel: config.adminDmChannel, text });
     return true;

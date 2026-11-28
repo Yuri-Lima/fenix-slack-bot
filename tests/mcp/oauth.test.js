@@ -8,7 +8,7 @@ const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const { config } = await import('../../config.js');
 const { startMcpServer } = await import('../../mcp/server.js');
-const { flushOAuthStore, revokeAllTokens } = await import('../../mcp/oauth.js');
+const { revokeAllTokens } = await import('../../mcp/oauth.js');
 const { handleMcpOAuthDecision } = await import('../../listeners/actions/mcp-oauth-approval.js');
 
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
@@ -36,7 +36,6 @@ describe('MCP OAuth sign-in with Slack approval', () => {
   });
 
   after(async () => {
-    await flushOAuthStore();
     await new Promise((resolve) => http.close(resolve));
   });
 

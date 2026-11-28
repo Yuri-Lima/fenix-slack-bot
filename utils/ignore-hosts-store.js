@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
-import { readJsonFile, writeJsonFile } from './json-file.js';
+import { isActive } from './expiry.js';
+import { jsonStore } from './json-file.js';
 
 // Server name parts excluded from Grafana analysis that owners added by asking
 // Fenix (the grafana_ignore_hosts tool). They live in data/, which deploys never
@@ -8,8 +9,6 @@ import { readJsonFile, writeJsonFile } from './json-file.js';
 // integrations/host-health.js ignoreHostParts() combines both lists.
 // A part with `until` stops applying at that moment on its own; expired parts are dropped on the next save.
 // An `exact` entry excludes only the server with exactly that name, not every name containing it.
-
-const STORE_FILE = join(resolvePath(config.dataDir), 'grafana-ignore-hosts.json');
 
 /**
  * @typedef {Object} AddedIgnorePart
@@ -20,11 +19,11 @@ const STORE_FILE = join(resolvePath(config.dataDir), 'grafana-ignore-hosts.json'
  * @property {string | null} [until] - ISO time it stops applying; absent or null means until removed
  */
 
-/** @type {AddedIgnorePart[] | null} */
-let cache = null;
-
-/** @param {AddedIgnorePart} a @param {Date} now */
-const active = (a, now) => !a.until || Date.parse(a.until) > now.getTime();
+const store = jsonStore(
+  join(resolvePath(config.dataDir), 'grafana-ignore-hosts.json'),
+  () => /** @type {AddedIgnorePart[]} */ ([]),
+  { key: 'added' },
+);
 
 /**
  * The added parts that apply at `now` (expired ones are left out).
@@ -32,14 +31,7 @@ const active = (a, now) => !a.until || Date.parse(a.until) > now.getTime();
  * @returns {AddedIgnorePart[]}
  */
 export function addedIgnoreParts(now = new Date()) {
-  cache ??= readJsonFile(STORE_FILE, { added: [] }).added || []; // nothing added yet: []
-  return /** @type {AddedIgnorePart[]} */ (cache).filter((a) => active(a, now));
-}
-
-/** @param {AddedIgnorePart[]} added */
-function save(added) {
-  writeJsonFile(STORE_FILE, { added });
-  cache = added;
+  return store.get().filter((a) => isActive(a, now));
 }
 
 /**
@@ -54,7 +46,7 @@ export function addIgnorePart(part, addedBy, { until = null, exact = false, now 
   const added = addedIgnoreParts(now);
   const entry = { part, exact, addedBy, addedAt: now.toISOString(), until: until ? until.toISOString() : null };
   const existed = added.some((a) => a.part === part);
-  save([...added.filter((a) => a.part !== part), entry]);
+  store.set([...added.filter((a) => a.part !== part), entry]);
   return existed ? 'changed' : 'added';
 }
 
@@ -67,6 +59,6 @@ export function addIgnorePart(part, addedBy, { until = null, exact = false, now 
 export function removeIgnorePart(part, now = new Date()) {
   const added = addedIgnoreParts(now);
   if (!added.some((a) => a.part === part)) return false;
-  save(added.filter((a) => a.part !== part));
+  store.set(added.filter((a) => a.part !== part));
   return true;
 }

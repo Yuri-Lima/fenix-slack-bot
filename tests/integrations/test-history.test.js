@@ -11,7 +11,8 @@ import {
   MIN_RUNS,
   parseTcDate,
 } from '../../integrations/test-history.js';
-import { flushFailureLog, recordBuildResults } from '../../utils/flaky-store.js';
+import { recordBuildResults } from '../../utils/flaky-store.js';
+import { flushJsonWrites } from '../../utils/json-file.js';
 
 const DAY = 86_400_000;
 
@@ -109,7 +110,7 @@ describe('getTestHistory', () => {
   });
 
   after(async () => {
-    await flushFailureLog();
+    await flushJsonWrites();
   });
 
   it('takes fail rates from TeamCity even when the failure log has many failures', async () => {

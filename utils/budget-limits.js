@@ -1,8 +1,9 @@
 import { config } from '../config.js';
 import { budgetOverrides, removeBudgetOverride, setBudgetOverride } from './budget-overrides-store.js';
+import { isActive, parseEnd, untilEnd } from './expiry.js';
 import { money } from './helpers.js';
 import { isAllowed, isOwner } from './input-guard.js';
-import { DAY_MS, dateLabel, localDay, utcDay } from './time.js';
+import { dateLabel, endLabel } from './time.js';
 import { billedSpend, limitSource, limitsFor, teamSpend } from './usage-budget.js';
 
 // Owners change a person's spending limits by asking: the budget_limits agent tool and the `limit` command
@@ -14,29 +15,6 @@ export const MAX_LIMIT_USD = 1000;
 
 /** @typedef {(userId: string) => Promise<string>} NameOf - Slack display name for a user ID */
 /** @typedef {{ id: string, name: string }} Person */
-
-/**
- * The last day a limit applies, as "YYYY-MM-DD": a date, or "end of month" / "this month" (the last day of
- * the current month in config.timeZone). Null when the text is neither or the day has already passed.
- * @param {string} text
- * @param {Date} [now]
- * @returns {string | null}
- */
-export function parseUntil(text, now = new Date()) {
-  const today = localDay(now);
-  const t = text.trim().toLowerCase();
-  let day = null;
-  if (/^(?:the\s+)?(?:end\s+of\s+(?:the\s+|this\s+)?month|this\s+month)$/.test(t)) {
-    const [y, m] = today.split('-').map(Number);
-    day = utcDay(new Date(Date.UTC(y, m, 0)));
-  } else if (/^\d{4}-\d{2}-\d{2}$/.test(t) && utcDay(new Date(`${t}T00:00:00Z`)) === t) {
-    day = t;
-  }
-  return day && day >= today ? day : null;
-}
-
-/** `30 Nov` for "2026-11-30". */
-const shortDay = (/** @type {string} */ day) => dateLabel(new Date(`${day}T12:00:00Z`));
 
 /** People whose limits matter: the access list, plus anyone who already has their own limits. Never owners. */
 function limitablePeople() {
@@ -94,13 +72,10 @@ export function describeLimits({ id, name }, now = new Date()) {
   const src = limitSource(id, now);
   const parts = [];
   if (src.source === 'asked')
-    parts.push(`set by ${src.setBy}${src.setAt ? ` on ${shortDay(src.setAt.slice(0, 10))}` : ''}`);
+    parts.push(`set by ${src.setBy}${src.setAt ? ` on ${dateLabel(new Date(src.setAt))}` : ''}`);
   if (src.source === 'config') parts.push('from fenix.config.json');
-  if (src.until) {
-    // The day after `until`, at noon UTC so it is that day in any European time zone
-    const after = new Date(Date.parse(`${src.until}T12:00:00Z`) + DAY_MS);
-    parts.push(`until ${shortDay(src.until)}, then ${limitsText(limitsFor(id, after))}`);
-  }
+  const end = untilEnd(src.until);
+  if (end) parts.push(`until ${endLabel(end)}, then ${limitsText(limitsFor(id, end))}`);
   const spent = billedSpend().spend.get(id) || { dayUsd: 0, monthUsd: 0 };
   const access = isAllowed(id) ? '' : ' Not on the access list, so they cannot ask Fenix yet.';
   return (
@@ -113,7 +88,7 @@ export function describeLimits({ id, name }, now = new Date()) {
  * Set a person's daily and/or monthly limit. Fields not given keep the limit an owner set before (while it
  * applies). Returns the reply, or an error text.
  * @param {Person} person
- * @param {{ dailyUsd?: number, monthlyUsd?: number, until?: string }} change - until: text for parseUntil()
+ * @param {{ dailyUsd?: number, monthlyUsd?: number, until?: string }} change - until: what the owner wrote, for parseEnd()
  * @param {string} setBy
  * @param {Date} [now]
  * @returns {{ ok: boolean, text: string }}
@@ -128,19 +103,17 @@ export function setLimits(person, { dailyUsd, monthlyUsd, until }, setBy, now = 
       return { ok: false, text: `A limit must be more than $0 and at most ${money(MAX_LIMIT_USD)}.` };
     }
   }
-  const lastDay = until === undefined ? undefined : parseUntil(until, now);
-  if (lastDay === null) {
-    return { ok: false, text: `"${until}" is not a day from today on, like "2026-11-30" or "end of month".` };
-  }
+  const end = until === undefined ? undefined : parseEnd(until, now);
+  if (end && 'error' in end) return { ok: false, text: end.error };
 
   const before = budgetOverrides()[person.id];
-  const kept = before && !(before.until && localDay(now) > before.until) ? before : undefined;
+  const kept = isActive(before, now) ? before : undefined;
   setBudgetOverride(person.id, {
     ...(kept?.dailyUsd !== undefined && { dailyUsd: kept.dailyUsd }),
     ...(kept?.monthlyUsd !== undefined && { monthlyUsd: kept.monthlyUsd }),
     ...(dailyUsd !== undefined && { dailyUsd }),
     ...(monthlyUsd !== undefined && { monthlyUsd }),
-    ...((lastDay ?? kept?.until) && { until: lastDay ?? kept?.until }),
+    ...(end ? { until: end.until.toISOString() } : kept?.until && { until: kept.until }),
     setBy,
     setAt: now.toISOString(),
   });

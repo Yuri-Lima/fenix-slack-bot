@@ -114,8 +114,8 @@ describe('ignoreEnd', () => {
       return 'error' in r ? r.error : '';
     };
     assert.match(error({ duration: '1d', until: '2026-11-24' }), /not both/);
-    assert.match(error({ duration: '0h' }), /not a duration/);
-    assert.match(error({ duration: 'a week' }), /not a duration/);
+    assert.match(error({ duration: '0h' }), /is not a day like .* or a duration like/);
+    assert.match(error({ duration: 'a week' }), /is not a day like .* or a duration like/);
     assert.match(error({ until: 'tomorrow' }), /not a day/);
     assert.match(error({ until: '2026-11-22' }), /the end of Sun 22 Nov \(UTC\) has already passed/);
   });

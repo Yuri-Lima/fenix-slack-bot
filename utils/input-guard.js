@@ -1,4 +1,5 @@
 import { config } from '../config.js';
+import { dropExpired } from './expiry.js';
 
 /**
  * Owners bypass all guards (access gate, input filter, strikes) and alone get admin tools,
@@ -67,6 +68,7 @@ function classifyInput(text) {
   return { verdict: 'clean', matched: null };
 }
 
+/** @type {Map<string, { count: number, ts: number }>} strikes of the last STRIKE_TTL, by user */
 const strikes = new Map();
 const STRIKE_TTL_HOURS = 24;
 const STRIKE_TTL = STRIKE_TTL_HOURS * 60 * 60_000;
@@ -80,6 +82,8 @@ const MAX_STRIKES = 2;
  */
 function addStrike(userId) {
   const now = Date.now();
+  // Forget strikes past the window, so people who never come back do not stay in memory
+  dropExpired(strikes, (e) => now - e.ts >= STRIKE_TTL);
   const entry = strikes.get(userId);
   if (entry && now - entry.ts < STRIKE_TTL) {
     entry.count++;

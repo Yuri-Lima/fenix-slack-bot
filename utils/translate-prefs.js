@@ -1,14 +1,14 @@
 import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
+import { dropExpired } from './expiry.js';
 import { isOwner } from './input-guard.js';
-import { readJsonFile, writeJsonFile } from './json-file.js';
+import { jsonStore } from './json-file.js';
 import { DAY_MS } from './time.js';
 
 // What each person chose for translations (listeners/events/translate-watch.js): their language and whether
 // translations are on, plus per-thread choices made in a thread (its language, or off). Kept in data/ so a
 // restart keeps them; thread choices are forgotten after THREAD_KEEP_DAYS.
 
-const STORE_FILE = join(resolvePath(config.dataDir), 'translate-prefs.json');
 const THREAD_KEEP_DAYS = 60;
 
 /** @typedef {'en' | 'pt-BR'} TranslateLanguage */
@@ -33,23 +33,17 @@ export const LANGUAGES = /** @type {const} */ ({
  * @property {Record<string, ThreadChoice>} [threads] - threadKey -> choice made in that thread
  */
 
-/** @type {Record<string, PersonPrefs> | null} */
-let cache = null;
-
-/** @returns {Record<string, PersonPrefs>} */
-function all() {
-  cache ??= readJsonFile(STORE_FILE, {});
-  return /** @type {Record<string, PersonPrefs>} */ (cache);
-}
+const store = jsonStore(
+  join(resolvePath(config.dataDir), 'translate-prefs.json'),
+  () => /** @type {Record<string, PersonPrefs>} */ ({}),
+);
+const all = () => store.get();
 
 /** Save, dropping thread choices older than THREAD_KEEP_DAYS. */
 function save() {
   const oldest = new Date(Date.now() - THREAD_KEEP_DAYS * DAY_MS).toISOString();
-  for (const p of Object.values(all())) {
-    if (!p.threads) continue;
-    for (const [key, t] of Object.entries(p.threads)) if (t.at < oldest) delete p.threads[key];
-  }
-  writeJsonFile(STORE_FILE, all());
+  for (const p of Object.values(all())) if (p.threads) dropExpired(p.threads, (t) => t.at < oldest);
+  store.save();
 }
 
 /** @param {string} userId @returns {PersonPrefs} */
@@ -128,6 +122,5 @@ export function setPrefs(userId, change, key) {
 
 /** Forget every choice (tests). */
 export function resetTranslatePrefs() {
-  cache = {};
-  save();
+  store.set({});
 }

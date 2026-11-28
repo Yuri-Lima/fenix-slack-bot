@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
 import { billedCostByDay, billingConfigured } from '../integrations/anthropic-billing.js';
 import { errorText } from './helpers.js';
-import { readJsonFile, writeJsonFile } from './json-file.js';
+import { jsonStore } from './json-file.js';
 import { DAY_MS, monthStart, utcDay, utcMidnight } from './time.js';
 import { readRange } from './usage-store.js';
 
@@ -11,7 +11,10 @@ import { readRange } from './usage-store.js';
 // So the bill is fetched every few hours (data/usage/billed.json) and compared with Fenix's own estimates for the
 // same recent days; that ratio, the calibration factor, turns every estimate into billed dollars.
 
-const STORE_FILE = join(resolvePath(config.dataDir), 'usage', 'billed.json');
+const store = jsonStore(
+  join(resolvePath(config.dataDir), 'usage', 'billed.json'),
+  () => /** @type {BillingState} */ ({ days: {}, refreshedAt: null, fetchedAt: null }),
+);
 /** Complete billed days the factor compares. */
 export const CALIBRATION_DAYS = 7;
 /** Below this many estimated dollars in the window, the factor is 1: too little data to compare. */
@@ -28,14 +31,8 @@ const KEEP_DAYS = 62;
  * @property {string | null} fetchedAt - when Fenix last asked
  */
 
-/** @type {BillingState | null} */
-let cache = null;
-
 /** @returns {BillingState} */
-export function billingState() {
-  cache ??= readJsonFile(STORE_FILE, { days: {}, refreshedAt: null, fetchedAt: null });
-  return /** @type {BillingState} */ (cache);
-}
+export const billingState = () => store.get();
 
 /**
  * Fetch the bill for this month so far and the calibration window, and save it.
@@ -51,10 +48,9 @@ export async function syncBilling(now = new Date()) {
   const days = Object.fromEntries(
     Object.entries({ ...billingState().days, ...billed.days }).filter(([day]) => day >= oldest),
   );
-  cache = { days, refreshedAt: billed.refreshedAt ?? billingState().refreshedAt, fetchedAt: now.toISOString() };
-  writeJsonFile(STORE_FILE, cache);
+  store.set({ days, refreshedAt: billed.refreshedAt ?? billingState().refreshedAt, fetchedAt: now.toISOString() });
   factorCache = null;
-  return cache;
+  return billingState();
 }
 
 /**

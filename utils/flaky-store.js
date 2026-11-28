@@ -1,10 +1,8 @@
 import { mkdirSync } from 'node:fs';
-import { rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
 import { isInfraKill } from '../integrations/test-history.js';
-import { errorText } from './helpers.js';
-import { readJsonFile } from './json-file.js';
+import { readJsonFile, writeJsonFileQueued } from './json-file.js';
 import { DAY_MS } from './time.js';
 
 // Failure log per build configuration. TeamCity only notifies Slack about
@@ -47,38 +45,14 @@ function load(configId) {
   return data;
 }
 
-/** @type {Map<string, Promise<void>>} last pending write per config */
-const pendingWrites = new Map();
-
 /**
- * Persist a config's log without blocking the event loop. Writes for the same
- * config are chained so they land in order, and each goes to a temp file that
- * is renamed into place, so a crash never leaves a half-written file.
+ * Save a config's log without blocking the event loop (it holds up to MAX_BUILDS builds and is saved on every
+ * TeamCity notification).
  * @param {string} configId
- * @returns {Promise<void>}
  */
 function save(configId) {
   const data = cache.get(configId);
-  if (!data) return Promise.resolve();
-  const target = filePath(configId);
-  const previous = pendingWrites.get(configId) || Promise.resolve();
-  const write = previous
-    .then(async () => {
-      const tmp = `${target}.tmp`;
-      await writeFile(tmp, JSON.stringify(data), 'utf-8');
-      await rename(tmp, target);
-    })
-    .catch((e) => console.error(`Failure log write failed for ${configId}: ${errorText(e)}`));
-  pendingWrites.set(configId, write);
-  return write;
-}
-
-/**
- * Resolves once every write started so far has finished (for shutdown and tests).
- * @returns {Promise<void>}
- */
-export async function flushFailureLog() {
-  await Promise.all(pendingWrites.values());
+  if (data) void writeJsonFileQueued(filePath(configId), data);
 }
 
 /** @param {string} name */
@@ -149,7 +123,7 @@ export function recordBuildResults(configId, buildId, buildNumber, testResults, 
 
   data.builds[bidStr] = { ts, failedTests: failedKeys };
   pruneBuilds(data);
-  void save(configId);
+  save(configId);
 }
 
 /**

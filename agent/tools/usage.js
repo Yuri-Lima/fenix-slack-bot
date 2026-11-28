@@ -1,6 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { findPerson, listLimits, notFoundText, resetLimits, setLimits } from '../../utils/budget-limits.js';
+import { END_FORMS } from '../../utils/expiry.js';
 import { textResult, toolError } from '../../utils/helpers.js';
 import { formatUsageSummary, usageStatsFor } from '../../utils/usage-report.js';
 
@@ -40,10 +41,7 @@ export function createBudgetLimitsTool(actor, nameOf) {
         .describe('Name (or part of it), Slack mention or user ID of the person. Required for set and reset.'),
       daily_usd: z.number().optional().describe('New daily limit in USD'),
       monthly_usd: z.number().optional().describe('New monthly limit in USD'),
-      until: z
-        .string()
-        .optional()
-        .describe('Last day the new limits apply: "YYYY-MM-DD" or "end of month". Omit to keep them until reset.'),
+      until: z.string().optional().describe(`When the new limits stop: ${END_FORMS}. Omit to keep them until reset.`),
     },
     async ({ action, person, daily_usd: dailyUsd, monthly_usd: monthlyUsd, until }) => {
       try {

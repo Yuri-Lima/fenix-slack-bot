@@ -4,7 +4,7 @@ import { resolveUserName } from '../../utils/slack.js';
 // Owner commands to change a person's spending limits, run in code (no AI tokens, so they work even while
 // the API credits are used up):
 //   limits                                     everyone's limits and spend
-//   limit @Dana 5/day [50/month] [until 2026-11-30 | until end of month]
+//   limit @Dana 5/day [50/month] [until 2026-11-30 | until end of month | until 2w]  (see parseEnd)
 //   limit @Dana reset                        back to fenix.config.json or the defaults
 // A bare amount is a daily limit. Anything else starting with "limit" goes to the agent as usual.
 

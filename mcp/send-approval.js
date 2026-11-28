@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { conversationFor } from '../agent/tools/slack.js';
 import { config, resolvePath } from '../config.js';
 import { buildSendApprovalBlocks } from '../listeners/views/mcp-send-approval-builder.js';
+import { dropExpired } from '../utils/expiry.js';
 import { errorText, textResult } from '../utils/helpers.js';
 import { readJsonFile, writeJsonFile } from '../utils/json-file.js';
 import { randomToken } from '../utils/random-token.js';
@@ -60,15 +61,14 @@ function saveDrafts() {
 
 function pruneExpired() {
   const now = nowSec();
-  let changed = false;
-  for (const [id, d] of drafts) {
-    if (d.expiresAt <= now) {
-      drafts.delete(id);
-      d.attachment?.release();
-      changed = true;
-    }
-  }
-  if (changed) saveDrafts();
+  if (
+    dropExpired(
+      drafts,
+      (d) => d.expiresAt <= now,
+      (d) => d.attachment?.release(),
+    )
+  )
+    saveDrafts();
 }
 
 /**

@@ -1,7 +1,7 @@
-import { readFileSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
-import { writeJsonFile } from '../utils/json-file.js';
+import { readJsonFile, writeJsonFile } from '../utils/json-file.js';
 import { hashSecret, randomToken } from '../utils/random-token.js';
 import { nowSec } from '../utils/time.js';
 
@@ -49,11 +49,8 @@ function readStore() {
     return {}; // no clients yet
   }
   if (mtimeMs !== cache.mtimeMs) {
-    try {
-      cache = { mtimeMs, clients: JSON.parse(readFileSync(STORE_FILE, 'utf-8')).clients || {} };
-    } catch {
-      cache = { mtimeMs, clients: {} }; // unreadable: nobody gets in through the registry
-    }
+    // An unreadable file lets nobody in through the registry
+    cache = { mtimeMs, clients: readJsonFile(STORE_FILE, { clients: {} }).clients || {} };
   }
   return cache.clients;
 }

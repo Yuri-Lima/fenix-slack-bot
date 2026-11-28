@@ -1,8 +1,7 @@
-import { mkdirSync, readFileSync } from 'node:fs';
-import { rename, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
-import { errorText } from '../utils/helpers.js';
+import { dropExpired } from '../utils/expiry.js';
+import { jsonStore } from '../utils/json-file.js';
 import { hashSecret, randomToken, safeEqual } from '../utils/random-token.js';
 import { nowSec } from '../utils/time.js';
 
@@ -45,40 +44,21 @@ const STORE_FILE = join(resolvePath(config.dataDir), 'mcp-oauth.json');
  * @property {string} approvedBy - Slack user who approved the sign-in
  */
 
-/** @type {{ clients: Record<string, OAuthClient>, accessTokens: Record<string, TokenRecord>, refreshTokens: Record<string, TokenRecord> }} */
-let store = { clients: {}, accessTokens: {}, refreshTokens: {} };
-let loaded = false;
-let writeChain = Promise.resolve();
+/** @typedef {{ clients: Record<string, OAuthClient>, accessTokens: Record<string, TokenRecord>, refreshTokens: Record<string, TokenRecord> }} OAuthStore */
 
-function load() {
-  if (loaded) return;
-  loaded = true;
-  try {
-    store = { ...store, ...JSON.parse(readFileSync(STORE_FILE, 'utf-8')) };
-  } catch {
-    // first start, or an unreadable file: start empty (clients re-register)
-  }
-}
-
-/** Persist atomically (temp file + rename); writes are chained so they land in order. */
-function save() {
-  const snapshot = JSON.stringify(store);
-  writeChain = writeChain
-    .then(async () => {
-      mkdirSync(dirname(STORE_FILE), { recursive: true });
-      await writeFile(`${STORE_FILE}.tmp`, snapshot, { encoding: 'utf-8', mode: 0o600 });
-      await rename(`${STORE_FILE}.tmp`, STORE_FILE);
-    })
-    .catch((e) => console.error(`MCP OAuth store write failed: ${errorText(e)}`));
-  return writeChain;
-}
+/** Registered clients and token hashes; empty on first start or when the file cannot be read (clients re-register) */
+const file = jsonStore(
+  STORE_FILE,
+  () => /** @type {OAuthStore} */ ({ clients: {}, accessTokens: {}, refreshTokens: {} }),
+  { mode: 0o600 },
+);
+/** Registered clients and token hashes, read from data/ once. */
+const db = () => file.get();
 
 /** Drop expired tokens so the store does not grow without bound. */
 function pruneExpired() {
   const now = nowSec();
-  for (const table of [store.accessTokens, store.refreshTokens]) {
-    for (const [hash, t] of Object.entries(table)) if (t.expiresAt <= now) delete table[hash];
-  }
+  for (const table of [db().accessTokens, db().refreshTokens]) dropExpired(table, (t) => t.expiresAt <= now);
 }
 
 /**
@@ -170,12 +150,12 @@ async function resolveCimdClient(clientId, fetchImpl = fetch) {
     secretHash: null,
     name: String(doc.client_name || origin).slice(0, 80),
     redirectUris,
-    createdAt: store.clients[clientId]?.createdAt ?? nowSec(),
+    createdAt: db().clients[clientId]?.createdAt ?? nowSec(),
     origin,
     fetchedAt: nowSec(),
   };
-  store.clients[clientId] = client;
-  void save();
+  db().clients[clientId] = client;
+  file.save();
   return client;
 }
 
@@ -197,7 +177,7 @@ function isLoopback(uri) {
  * @returns {Promise<OAuthClient | null>}
  */
 async function resolveClient(clientId, fetchImpl) {
-  const known = store.clients[clientId];
+  const known = db().clients[clientId];
   if (!isCimdClientId(clientId)) return known || null;
   if (known?.fetchedAt && nowSec() - known.fetchedAt < CIMD_MAX_AGE_SEC) return known;
   try {
@@ -245,7 +225,6 @@ export function authorizationServerMetadata() {
  * @returns {{ status: number, body: Record<string, unknown> }}
  */
 export function registerClient(body) {
-  load();
   const redirectUris = Array.isArray(body?.redirect_uris) ? body.redirect_uris.map(String) : [];
   if (redirectUris.length === 0 || !redirectUris.every(isAllowedRedirect)) {
     return {
@@ -253,29 +232,29 @@ export function registerClient(body) {
       body: { error: 'invalid_redirect_uri', error_description: 'redirect_uris must be allowed Claude callback URLs' },
     };
   }
-  if (Object.keys(store.clients).length >= MAX_CLIENTS) {
+  if (Object.keys(db().clients).length >= MAX_CLIENTS) {
     // Oldest registration goes first; a real client re-registers if it needs to
-    const oldest = Object.values(store.clients).sort((a, b) => a.createdAt - b.createdAt)[0];
-    delete store.clients[oldest.clientId];
+    const oldest = Object.values(db().clients).sort((a, b) => a.createdAt - b.createdAt)[0];
+    delete db().clients[oldest.clientId];
   }
   const method = body?.token_endpoint_auth_method === 'none' ? 'none' : (body?.token_endpoint_auth_method ?? 'none');
   const clientId = `fenix-${randomToken(12)}`;
   const secret = method === 'none' ? null : randomToken();
-  store.clients[clientId] = {
+  db().clients[clientId] = {
     clientId,
     secretHash: secret ? hashSecret(secret) : null,
     name: String(body?.client_name || 'MCP client').slice(0, 80),
     redirectUris,
     createdAt: nowSec(),
   };
-  void save();
+  file.save();
   return {
     status: 201,
     body: {
       client_id: clientId,
       ...(secret && { client_secret: secret, client_secret_expires_at: 0 }),
-      client_id_issued_at: store.clients[clientId].createdAt,
-      client_name: store.clients[clientId].name,
+      client_id_issued_at: db().clients[clientId].createdAt,
+      client_name: db().clients[clientId].name,
       redirect_uris: redirectUris,
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
@@ -307,8 +286,8 @@ const authCodes = new Map();
 
 function prunePending() {
   const now = nowSec();
-  for (const [id, p] of pending) if (p.expiresAt <= now) pending.delete(id);
-  for (const [code, c] of authCodes) if (c.expiresAt <= now) authCodes.delete(code);
+  dropExpired(pending, (p) => p.expiresAt <= now);
+  dropExpired(authCodes, (c) => c.expiresAt <= now);
 }
 
 /**
@@ -318,7 +297,6 @@ function prunePending() {
  * @returns {Promise<{ ok: true, request: PendingRequest } | { ok: false, status: number, error: string, redirect?: string }>}
  */
 export async function startAuthorization(params, fetchImpl) {
-  load();
   prunePending();
   const client = await resolveClient(params.get('client_id') || '', fetchImpl);
   const redirectUri = params.get('redirect_uri') || '';
@@ -422,7 +400,7 @@ function authenticateClient(form, authorization) {
     clientId = decodeURIComponent(id || '');
     secret = decodeURIComponent(s || '');
   }
-  const client = store.clients[clientId];
+  const client = db().clients[clientId];
   if (!client) return null;
   if (client.secretHash === null) return client;
   return secret && safeEqual(hashSecret(secret), client.secretHash) ? client : null;
@@ -437,9 +415,9 @@ function issueTokens(clientId, approvedBy) {
   pruneExpired();
   const accessToken = randomToken();
   const refreshToken = randomToken();
-  store.accessTokens[hashSecret(accessToken)] = { clientId, approvedBy, expiresAt: nowSec() + ACCESS_TOKEN_TTL_SEC };
-  store.refreshTokens[hashSecret(refreshToken)] = { clientId, approvedBy, expiresAt: nowSec() + REFRESH_TOKEN_TTL_SEC };
-  void save();
+  db().accessTokens[hashSecret(accessToken)] = { clientId, approvedBy, expiresAt: nowSec() + ACCESS_TOKEN_TTL_SEC };
+  db().refreshTokens[hashSecret(refreshToken)] = { clientId, approvedBy, expiresAt: nowSec() + REFRESH_TOKEN_TTL_SEC };
+  file.save();
   return {
     access_token: accessToken,
     token_type: 'Bearer',
@@ -455,7 +433,6 @@ function issueTokens(clientId, approvedBy) {
  * @returns {{ status: number, body: Record<string, unknown> }}
  */
 export function exchangeToken(form, authorization) {
-  load();
   prunePending();
   const client = authenticateClient(form, authorization);
   if (!client) return { status: 401, body: { error: 'invalid_client' } };
@@ -477,11 +454,11 @@ export function exchangeToken(form, authorization) {
 
   if (grant === 'refresh_token') {
     const hash = hashSecret(form.get('refresh_token') || '');
-    const entry = store.refreshTokens[hash];
+    const entry = db().refreshTokens[hash];
     if (!entry || entry.clientId !== client.clientId || entry.expiresAt <= nowSec()) {
       return { status: 400, body: { error: 'invalid_grant' } };
     }
-    delete store.refreshTokens[hash]; // rotation: every refresh token works once
+    delete db().refreshTokens[hash]; // rotation: every refresh token works once
     return { status: 200, body: issueTokens(client.clientId, entry.approvedBy) };
   }
 
@@ -494,8 +471,7 @@ export function exchangeToken(form, authorization) {
  * @returns {boolean}
  */
 export function isValidAccessToken(token) {
-  load();
-  const entry = store.accessTokens[hashSecret(token)];
+  const entry = db().accessTokens[hashSecret(token)];
   return Boolean(entry && entry.expiresAt > nowSec());
 }
 
@@ -505,10 +481,9 @@ export function isValidAccessToken(token) {
  * @returns {string | null}
  */
 export function accessTokenClientName(token) {
-  load();
-  const entry = store.accessTokens[hashSecret(token)];
+  const entry = db().accessTokens[hashSecret(token)];
   if (!entry || entry.expiresAt <= nowSec()) return null;
-  return store.clients[entry.clientId]?.name || entry.clientId;
+  return db().clients[entry.clientId]?.name || entry.clientId;
 }
 
 /**
@@ -516,18 +491,9 @@ export function accessTokenClientName(token) {
  * @returns {number} tokens removed
  */
 export function revokeAllTokens() {
-  load();
-  const removed = Object.keys(store.accessTokens).length + Object.keys(store.refreshTokens).length;
-  store.accessTokens = {};
-  store.refreshTokens = {};
-  void save();
+  const removed = Object.keys(db().accessTokens).length + Object.keys(db().refreshTokens).length;
+  db().accessTokens = {};
+  db().refreshTokens = {};
+  file.save();
   return removed;
-}
-
-/**
- * Resolves once every store write started so far has finished (for tests).
- * @returns {Promise<void>}
- */
-export function flushOAuthStore() {
-  return writeChain;
 }

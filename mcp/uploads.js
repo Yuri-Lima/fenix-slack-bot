@@ -2,6 +2,7 @@ import { once } from 'node:events';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
+import { dropExpired } from '../utils/expiry.js';
 import { SNIFF_BYTES, sniffFile, textChecker, textType } from '../utils/file-type.js';
 import { errorText } from '../utils/helpers.js';
 import { readJsonFile, writeJsonFile } from '../utils/json-file.js';
@@ -60,15 +61,14 @@ function saveIndex() {
 /** Remove expired uploads and their files, and any file older than ORPHAN_AGE_MS. */
 function sweep() {
   const now = nowSec();
-  let changed = false;
-  for (const [id, u] of uploads) {
-    if (u.expiresAt <= now) {
-      uploads.delete(id);
-      deleteUploadFile(u.path);
-      changed = true;
-    }
-  }
-  if (changed) saveIndex();
+  if (
+    dropExpired(
+      uploads,
+      (u) => u.expiresAt <= now,
+      (u) => deleteUploadFile(u.path),
+    )
+  )
+    saveIndex();
   for (const name of readdirSync(UPLOAD_DIR)) {
     const path = join(UPLOAD_DIR, name);
     try {

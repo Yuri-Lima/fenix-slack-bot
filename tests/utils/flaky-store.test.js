@@ -2,10 +2,11 @@ import assert from 'node:assert';
 import { rmSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
 
-import { flushFailureLog, getRecentFailures, recordBuildResults } from '../../utils/flaky-store.js';
+import { getRecentFailures, recordBuildResults } from '../../utils/flaky-store.js';
+import { flushJsonWrites } from '../../utils/json-file.js';
 
 describe('failure log pruning', () => {
-  after(flushFailureLog);
+  after(flushJsonWrites);
 
   it('drops tests that no longer appear in any kept build', () => {
     const config = 'Test_Pruning';
@@ -22,7 +23,7 @@ describe('failure log pruning', () => {
 describe('infra kills stay out of the failure log', () => {
   // Fresh store file per run; the module caches per config after first load.
   before(() => rmSync(new URL('../.data/flaky/Test_InfraKills.json', import.meta.url), { force: true }));
-  after(flushFailureLog);
+  after(flushJsonWrites);
 
   it('skips OOM-killed workers (real incident strings), keeps real failures', () => {
     const config = 'Test_InfraKills';
@@ -51,7 +52,7 @@ describe('infra kills stay out of the failure log', () => {
 describe('configs with no log yet', () => {
   const config = `Test_Unknown_${process.hrtime.bigint().toString(36)}`;
   after(async () => {
-    await flushFailureLog();
+    await flushJsonWrites();
     rmSync(new URL(`../.data/flaky/${config}.json`, import.meta.url), { force: true });
   });
 

@@ -1,9 +1,9 @@
 import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
-import { readJsonFile, writeJsonFile } from './json-file.js';
+import { jsonStore } from './json-file.js';
 import { randomToken } from './random-token.js';
 
-const FEEDBACK_FILE = join(resolvePath(config.dataDir), 'feedback.json');
+const store = jsonStore(join(resolvePath(config.dataDir), 'feedback.json'), () => /** @type {FeedbackEntry[]} */ ([]));
 const MAX_ENTRIES = 500;
 
 /** Feedback categories, used by the agent's feedback tools and their schemas. */
@@ -12,9 +12,6 @@ export const FEEDBACK_CATEGORIES = /** @type {const} */ (['bug', 'feature', 'ux'
 export const FEEDBACK_SENTIMENTS = /** @type {const} */ (['positive', 'negative', 'neutral']);
 /** @typedef {(typeof FEEDBACK_CATEGORIES)[number]} FeedbackCategory */
 /** @typedef {(typeof FEEDBACK_SENTIMENTS)[number]} FeedbackSentiment */
-
-/** @returns {FeedbackEntry[]} */
-const load = () => readJsonFile(FEEDBACK_FILE, []);
 
 /**
  * @typedef {Object} FeedbackEntry
@@ -36,15 +33,8 @@ const load = () => readJsonFile(FEEDBACK_FILE, []);
  * @returns {FeedbackEntry}
  */
 export function addFeedback(entry) {
-  const entries = load();
-  const record = {
-    id: `fb_${randomToken(12)}`,
-    ts: new Date().toISOString(),
-    ...entry,
-  };
-  entries.push(record);
-  if (entries.length > MAX_ENTRIES) entries.splice(0, entries.length - MAX_ENTRIES);
-  writeJsonFile(FEEDBACK_FILE, entries);
+  const record = { id: `fb_${randomToken(12)}`, ts: new Date().toISOString(), ...entry };
+  store.set([...store.get(), record].slice(-MAX_ENTRIES));
   return record;
 }
 
@@ -54,12 +44,11 @@ export function addFeedback(entry) {
  * @returns {FeedbackEntry[]}
  */
 export function listFeedback(filters = {}) {
-  let entries = load();
+  let entries = store.get();
   if (filters.category) entries = entries.filter((e) => e.category === filters.category);
   if (filters.sentiment) entries = entries.filter((e) => e.sentiment === filters.sentiment);
   if (filters.userId) entries = entries.filter((e) => e.userId === filters.userId);
-  entries.reverse();
-  return entries.slice(0, filters.limit || 50);
+  return entries.toReversed().slice(0, filters.limit || 50);
 }
 
 /**
@@ -67,7 +56,7 @@ export function listFeedback(filters = {}) {
  * @returns {{ total: number, byCategory: Record<string, number>, bySentiment: Record<string, number>, recent: FeedbackEntry[] }}
  */
 export function feedbackStats() {
-  const entries = load();
+  const entries = store.get();
   /** @type {Record<string, number>} */
   const byCategory = {};
   /** @type {Record<string, number>} */

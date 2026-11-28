@@ -1,3 +1,4 @@
+import { dropExpired } from '../utils/expiry.js';
 import { DAY_SEC } from '../utils/time.js';
 /**
  * What a thread's agent session has cost so far. The SDK reports a resumed session's usage as the running
@@ -107,11 +108,7 @@ export class SessionStore {
    */
   _cleanup() {
     const now = Date.now();
-    for (const [key, entry] of this._store) {
-      if (now - entry.timestamp > this._ttlSeconds * 1000) {
-        this._store.delete(key);
-      }
-    }
+    dropExpired(this._store, (entry) => now - entry.timestamp > this._ttlSeconds * 1000);
     if (this._store.size > this._maxEntries) {
       const sorted = [...this._store.entries()].sort((a, b) => a[1].timestamp - b[1].timestamp);
       const toRemove = sorted.slice(0, this._store.size - this._maxEntries);

@@ -24,7 +24,18 @@ const { threadKey } = await import('../../../thread-context/index.js');
 const { languageFor, resetTranslatePrefs, setPrefs } = await import('../../../utils/translate-prefs.js');
 
 const OWNER = 'U0OWNER';
-const BATCH_WAIT_MS = 150; // fixture batchSeconds is 0.05
+const BATCH_WAIT_MS = 150; // fixture batchSeconds is 0.05: enough to be sure nothing is posted
+
+/**
+ * Wait until a batch was posted. A fixed sleep is not enough when the whole suite runs in parallel and a
+ * batch takes longer than its 50 ms timer.
+ * @param {{ chat: { postMessage: { mock: { callCount: () => number } } } }} client
+ * @param {number} [count] - posts expected so far
+ */
+async function posted(client, count = 1) {
+  const end = Date.now() + 5000;
+  while (client.chat.postMessage.mock.callCount() < count && Date.now() < end) await sleep(10);
+}
 
 /** @param {any[]} thread - messages conversations.replies returns */
 function fakeClient(thread = []) {
@@ -63,7 +74,7 @@ describe('handleTranslateWatch', () => {
       logger,
       event: msg({ ts: '3.0', thread_ts: '1.0', user: 'U0BEN', text: 'Wichtig, <@U0CARL>!' }),
     });
-    await sleep(BATCH_WAIT_MS);
+    await posted(client);
 
     assert.strictEqual(client.conversations.replies.mock.callCount(), 1, 'participants are looked up once');
     assert.strictEqual(translateMessages.mock.callCount(), 1, 'one model call for the batch');
@@ -101,7 +112,7 @@ describe('handleTranslateWatch', () => {
       logger,
       event: msg({ ts: '7.0', user: 'U0ANNA', text: '<@U0OWNER> kannst du schauen?' }),
     });
-    await sleep(BATCH_WAIT_MS);
+    await posted(client);
     assert.strictEqual(client.conversations.replies.mock.callCount(), 0);
     assert.strictEqual(client.chat.postMessage.mock.calls[0].arguments[0].thread_ts, '7.0');
     assert.deepStrictEqual(translateMessages.mock.calls[0].arguments[0][0].text, '@Name-U0OWNER kannst du schauen?');
@@ -125,7 +136,7 @@ describe('handleTranslateWatch', () => {
       logger,
       event: msg({ ts: '4.0', thread_ts: '1.0', user: 'U0ANNA', text: 'Zweite' }),
     });
-    await sleep(BATCH_WAIT_MS);
+    await posted(client);
     assert.strictEqual(translateMessages.mock.callCount(), 1);
     assert.deepStrictEqual(translateMessages.mock.calls[0].arguments, [
       [{ author: 'Name-U0ANNA', text: 'Zweite' }],

@@ -17,9 +17,10 @@ import {
 } from '../../integrations/host-health.js';
 import { formatHostLogs, MAX_LOG_MINUTES, readHostLogs, resolveLogHost } from '../../integrations/host-logs.js';
 import { collectPostgresEvidence, postgresLine, postgresVerdicts } from '../../integrations/postgres-health.js';
+import { END_FORMS, parseEnd } from '../../utils/expiry.js';
 import { clip, textResult, toolError } from '../../utils/helpers.js';
 import { addedIgnoreParts, addIgnorePart, removeIgnorePart } from '../../utils/ignore-hosts-store.js';
-import { clock, DAY_MS, dayLabel, endLabel, HOUR_MS, nowSec, parseLocalTime, utcDay } from '../../utils/time.js';
+import { clock, dayLabel, endLabel, nowSec, parseLocalTime, utcDay } from '../../utils/time.js';
 
 const STATUS_ORDER = ['down', 'action', 'watch', 'false-alarm'];
 /** How far back to look for a server that sent nothing in the requested window. */
@@ -204,45 +205,20 @@ const matchSummary = (found, exact) => {
     : 'No server sending logs right now matches it; it applies to matching servers from now on.';
 };
 
-const DURATION = /^(\d{1,3})\s*(h|d|w|mo)$/;
-/** @type {Record<string, number>} */
-const UNIT_MS = { h: HOUR_MS, d: DAY_MS, w: 7 * DAY_MS };
-const DAY = /^(\d{4})-(\d\d)-(\d\d)$/;
-
 /**
  * When an exclusion ends, from a duration ("4h", "1d", "2w", "1mo", "always") or an end ("2026-11-23" means
- * through the end of that day, or "2026-11-23 18:00"), in config.timeZone. Neither means until removed.
+ * through the end of that day, or "2026-11-23 18:00"), in config.timeZone (see parseEnd). Neither means until
+ * removed.
  * @param {{ duration?: string, until?: string }} spec
  * @param {Date} [now]
  * @returns {{ until: Date | null } | { error: string }}
  */
 export function ignoreEnd({ duration, until }, now = new Date()) {
-  const d = (duration || '').trim().toLowerCase();
+  const d = (duration || '').trim();
   const u = (until || '').trim();
   if (d && u) return { error: 'Give `duration` or `until`, not both.' };
-  if (!u && (!d || d === 'always')) return { until: null };
-  let end;
-  if (d) {
-    const m = DURATION.exec(d);
-    if (!m || +m[1] < 1) return { error: `"${duration}" is not a duration like "4h", "1d", "2w", "1mo" or "always".` };
-    end = new Date(now);
-    const n = +m[1];
-    if (m[2] === 'mo') end.setUTCMonth(end.getUTCMonth() + n);
-    else end.setTime(now.getTime() + n * UNIT_MS[m[2]]);
-  } else {
-    const day = DAY.exec(u);
-    // A day alone runs to the start of the next one
-    const next = day && utcDay(new Date(Date.UTC(+day[1], +day[2] - 1, +day[3] + 1)));
-    const sec = parseLocalTime(next ? `${next} 00:00` : u);
-    if (sec === null) {
-      return {
-        error: `"${until}" is not a day like "2026-11-24" or a time like "2026-11-24 18:00" (${config.timeZone}).`,
-      };
-    }
-    end = new Date(sec * 1000);
-  }
-  if (end <= now) return { error: `${endLabel(end)} has already passed.` };
-  return { until: end };
+  if (!u && (!d || d.toLowerCase() === 'always')) return { until: null };
+  return parseEnd(d || u, now);
 }
 
 /**
@@ -278,13 +254,7 @@ export function createIgnoreHostsTool(actor) {
         .string()
         .optional()
         .describe('add only: how long, "4h", "1d", "2w", "1mo", or "always" (the default)'),
-      until: z
-        .string()
-        .optional()
-        .describe(
-          `add only: when it ends, a day "YYYY-MM-DD" (through the end of that day) or "YYYY-MM-DD HH:MM", ` +
-            `in ${config.timeZone}`,
-        ),
+      until: z.string().optional().describe(`add only: when it ends, ${END_FORMS}; a day lasts through its end`),
     },
     async ({ action, part, exact = false, duration, until }) => {
       try {
@@ -297,7 +267,7 @@ export function createIgnoreHostsTool(actor) {
           for (const a of added) {
             const ends = a.until ? `until ${endLabel(new Date(a.until))}` : 'until removed';
             const kind = a.exact ? 'exact name; ' : '';
-            lines.push(`• "${a.part}" (${kind}added by ${a.addedBy}, ${a.addedAt.slice(0, 10)}; ${ends})`);
+            lines.push(`• "${a.part}" (${kind}added by ${a.addedBy}, ${utcDay(new Date(a.addedAt))}; ${ends})`);
           }
           const known = await logHosts().catch(() => null);
           const excluded = known ? known.filter((h) => ignoredBy(h)).sort() : null;
