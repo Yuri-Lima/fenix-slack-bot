@@ -1,5 +1,7 @@
 import { sessionStore } from '../../thread-context/index.js';
 import { errorText } from '../../utils/helpers.js';
+import { threadMessages } from '../../utils/slack.js';
+import { commandText } from './command-text.js';
 
 /**
  * True when the mention text (bot mention already stripped) is the delete command.
@@ -7,7 +9,7 @@ import { errorText } from '../../utils/helpers.js';
  * @returns {boolean}
  */
 export function isDeleteCommand(text) {
-  return /^delete[.!]?$/i.test(text.trim());
+  return /^delete$/i.test(commandText(text));
 }
 
 /**
@@ -26,16 +28,11 @@ export function isDeleteCommand(text) {
 export async function deleteBotMessagesInThread({ client, channelId, threadTs, botUserId, botId, logger }) {
   /** @type {string[]} */
   const botMessageTs = [];
-  /** @type {string | undefined} */
-  let cursor;
-  do {
-    const page = await client.conversations.replies({ channel: channelId, ts: threadTs, limit: 200, cursor });
-    for (const m of page.messages || []) {
-      const isBot = (botUserId && m.user === botUserId) || (botId && m.bot_id === botId);
-      if (isBot && m.ts) botMessageTs.push(m.ts);
-    }
-    cursor = page.response_metadata?.next_cursor || undefined;
-  } while (cursor);
+  // Every page: a reply Fenix left on page 11 must go too
+  for await (const m of threadMessages(client, channelId, threadTs, { maxPages: Number.POSITIVE_INFINITY })) {
+    const isBot = (botUserId && m.user === botUserId) || (botId && m.bot_id === botId);
+    if (isBot && m.ts) botMessageTs.push(m.ts);
+  }
 
   let deleted = 0;
   let failed = 0;
@@ -60,7 +57,7 @@ export async function deleteBotMessagesInThread({ client, channelId, threadTs, b
  * the requester (ephemerally) how it went.
  * @param {object} args
  * @param {import('@slack/web-api').WebClient} args.client
- * @param {import('@slack/types').AppMentionEvent} args.event
+ * @param {import('./owner-commands.js').CommandMessage} args.event - a mention or a DM
  * @param {string} [args.botUserId]
  * @param {string} [args.botId]
  * @param {import('@slack/bolt').Logger} args.logger

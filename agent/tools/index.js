@@ -1,12 +1,7 @@
 import { flakyTestsTool, flakyTrendsTool, testTimelineTool } from './flaky-tracker.js';
 import { listFilesTool, readFileTool, recentCommitsTool, searchCodeTool } from './gitlab.js';
 import { hostHealthTool, hostLogsTool } from './grafana.js';
-import {
-  createSlackChannelsTool,
-  createSlackDirectory,
-  createSlackSendMessageTool,
-  createSlackUsersTool,
-} from './slack.js';
+import { createSlackChannelsTool, createSlackSendMessageTool, createSlackUsersTool, slackDirectory } from './slack.js';
 import {
   getBuildChangesTool,
   getBuildDetailsTool,
@@ -77,7 +72,7 @@ export const READ_ONLY_TOOLS = [
  * @param {import('@slack/web-api').WebClient} client
  */
 export function createSlackMcpTools(client) {
-  const directory = createSlackDirectory(client);
+  const directory = slackDirectory(client);
   return {
     readOnly: [createSlackChannelsTool(directory), createSlackUsersTool(client, directory)],
     /** @param {import('./slack.js').SendToolOptions} [options] */

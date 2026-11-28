@@ -1,5 +1,6 @@
 import { findPerson, listLimits, notFoundText, resetLimits, setLimits } from '../../utils/budget-limits.js';
 import { resolveUserName } from '../../utils/slack.js';
+import { commandText } from './command-text.js';
 
 // Owner commands to change a person's spending limits, run in code (no AI tokens, so they work even while
 // the API credits are used up):
@@ -25,7 +26,7 @@ const AMOUNT_AT_END = /\s+\$?(\d+(?:\.\d+)?)\s*(?:\/\s*|\s+(?:a|per)\s+)?(day|da
  * @returns {LimitCommand | null}
  */
 export function parseLimitCommand(text) {
-  const t = text.trim().replace(/[.!]$/, '');
+  const t = commandText(text);
   if (/^limits$/i.test(t)) return { action: 'list' };
   const m = /^limit\s+(.+)$/i.exec(t);
   if (!m) return null;

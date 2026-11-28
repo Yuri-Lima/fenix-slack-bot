@@ -1,30 +1,10 @@
 import { formatBytes } from '../../utils/helpers.js';
+import { context, decisionButtons, expiresContext, quote, section, sectionChunks } from './blocks.js';
 
 /** @typedef {import('@slack/types').KnownBlock} Block */
 
 export const SEND_ACTION = 'mcp_send_approve';
 export const DISCARD_ACTION = 'mcp_send_discard';
-/** Slack's limit for a section's text. */
-const SECTION_CHARS = 3000;
-
-/**
- * Text as a Slack quote, split into section blocks that fit Slack's limit.
- * @param {string} text
- * @returns {Block[]}
- */
-function quotedSections(text) {
-  const quoted = text
-    .split('\n')
-    .map((line) => `>${line}`)
-    .join('\n');
-  /** @type {Block[]} */
-  const blocks = [];
-  for (let i = 0; i < quoted.length; i += SECTION_CHARS) {
-    blocks.push({ type: 'section', text: { type: 'mrkdwn', text: quoted.slice(i, i + SECTION_CHARS) } });
-  }
-  return blocks;
-}
-
 /**
  * The draft's body: its text quoted, and its attachment named (the file itself is previewed just above).
  * @param {import('../../mcp/send-approval.js').Draft} draft
@@ -32,17 +12,14 @@ function quotedSections(text) {
  */
 function draftBody(draft) {
   /** @type {Block[]} */
-  const blocks = draft.text ? quotedSections(draft.text) : [];
+  const blocks = draft.text ? sectionChunks(quote(draft.text)) : [];
   if (draft.attachment) {
     const { kind, filename, size } = draft.attachment;
     const icon = { image: ':frame_with_picture:', video: ':film_frames:', pdf: ':page_facing_up:', text: ':scroll:' }[
       kind
     ];
     const preview = draft.previewFailed ? 'the preview could not be shown' : 'preview above';
-    blocks.push({
-      type: 'context',
-      elements: [{ type: 'mrkdwn', text: `${icon} With ${kind} \`${filename}\` (${formatBytes(size)}) · ${preview}` }],
-    });
+    blocks.push(context(`${icon} With ${kind} \`${filename}\` (${formatBytes(size)}) · ${preview}`));
   }
   return blocks;
 }
@@ -54,42 +31,10 @@ function draftBody(draft) {
  */
 export function buildSendApprovalBlocks(draft) {
   return [
-    {
-      type: 'section',
-      text: {
-        type: 'mrkdwn',
-        text: `:outbox_tray: *${draft.caller}* wants to post as Fenix to *${draft.target.where}*:`,
-      },
-    },
+    section(`:outbox_tray: *${draft.caller}* wants to post as Fenix to *${draft.target.where}*:`),
     ...draftBody(draft),
-    {
-      type: 'context',
-      elements: [
-        {
-          type: 'mrkdwn',
-          text: `Nothing is posted until you click Send · expires <!date^${draft.expiresAt}^{time}|in 30 minutes>`,
-        },
-      ],
-    },
-    {
-      type: 'actions',
-      elements: [
-        {
-          type: 'button',
-          style: 'primary',
-          action_id: SEND_ACTION,
-          value: draft.id,
-          text: { type: 'plain_text', text: 'Send' },
-        },
-        {
-          type: 'button',
-          style: 'danger',
-          action_id: DISCARD_ACTION,
-          value: draft.id,
-          text: { type: 'plain_text', text: 'Discard' },
-        },
-      ],
-    },
+    expiresContext('Nothing is posted until you click Send', draft.expiresAt, 'in 30 minutes'),
+    decisionButtons(draft.id, { id: SEND_ACTION, text: 'Send' }, { id: DISCARD_ACTION, text: 'Discard' }),
   ];
 }
 
@@ -103,15 +48,7 @@ export function buildSendApprovalBlocks(draft) {
  */
 export function buildSendDecisionBlocks(draft, outcome, userId, result = '') {
   if (!draft) {
-    return [
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text: ':hourglass: This draft expired or was already decided. Nothing was posted.',
-        },
-      },
-    ];
+    return [section(':hourglass: This draft expired or was already decided. Nothing was posted.')];
   }
   const head =
     outcome === 'sent'
@@ -120,7 +57,7 @@ export function buildSendDecisionBlocks(draft, outcome, userId, result = '') {
         ? `:warning: <@${userId}> approved *${draft.caller}*'s message, but it could not be posted.`
         : `:wastebasket: <@${userId}> discarded *${draft.caller}*'s message to *${draft.target.where}*.`;
   /** @type {Block[]} */
-  const blocks = [{ type: 'section', text: { type: 'mrkdwn', text: head } }, ...draftBody(draft)];
-  if (result) blocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: result }] });
+  const blocks = [section(head), ...draftBody(draft)];
+  if (result) blocks.push(context(result));
   return blocks;
 }

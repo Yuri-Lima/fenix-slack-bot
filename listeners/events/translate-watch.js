@@ -2,11 +2,10 @@ import { mightBeGerman, TRANSLATE_MODEL, translateMessages } from '../../agent/t
 import { config } from '../../config.js';
 import { threadKey } from '../../thread-context/index.js';
 import { errorText } from '../../utils/helpers.js';
-import { resolveUserName } from '../../utils/slack.js';
+import { isUserMessage, plainMentions, resolveUserName, threadMessages } from '../../utils/slack.js';
 import { languageFor, translateUserIds } from '../../utils/translate-prefs.js';
 import { recordUsage } from '../../utils/usage-store.js';
 import { buildTranslation } from '../views/translation-builder.js';
-import { isUserMessage } from './message.js';
 
 // Translates German messages for owners who do not read German (config.translate.userIds). In the channels Fenix
 // is in, a message is translated for such a person when it is in a thread they wrote in or were mentioned in, or is
@@ -18,8 +17,6 @@ import { isUserMessage } from './message.js';
 const PARTICIPANTS_TTL_MS = 24 * 3600_000;
 /** Threads whose participants are remembered; the oldest are forgotten first. */
 const MAX_THREADS = 2000;
-/** Pages of 200 replies read to find participants in a long thread. */
-const MAX_REPLY_PAGES = 5;
 /** Messages in one translation reply; a fuller batch is translated at once. */
 export const MAX_BATCH = 10;
 
@@ -69,37 +66,12 @@ async function threadParticipants(client, channel, threadTs) {
   const people = translateUserIds();
   /** @type {Set<string>} */
   const ids = new Set();
-  /** @type {string | undefined} */
-  let cursor;
-  for (let page = 0; page < MAX_REPLY_PAGES && ids.size < people.length; page++) {
-    const res = await client.conversations.replies({ channel, ts: threadTs, limit: 200, cursor });
-    for (const m of res.messages || []) {
-      for (const id of people) if (m.user === id || m.text?.includes(`<@${id}>`)) ids.add(id);
-    }
-    cursor = res.response_metadata?.next_cursor;
-    if (!cursor) break;
+  for await (const m of threadMessages(client, channel, threadTs)) {
+    for (const id of people) if (m.user === id || m.text?.includes(`<@${id}>`)) ids.add(id);
+    if (ids.size === people.length) break;
   }
   remember(key, ids);
   return ids;
-}
-
-/**
- * Slack mentions as plain names, so a translation never notifies anyone and the model never sees user IDs:
- * people become "@Name", groups their handle, and @here / @channel / @everyone plain text.
- * @param {import('@slack/web-api').WebClient} client
- * @param {string} text
- * @returns {Promise<string>}
- */
-export async function plainMentions(client, text) {
-  const ids = [...new Set([...text.matchAll(/<@([UW][A-Z0-9]+)(?:\|[^>]*)?>/g)].map((m) => m[1]))];
-  const names = new Map(
-    await Promise.all(ids.map(async (id) => /** @type {[string, string]} */ ([id, await resolveUserName(client, id)]))),
-  );
-  return text
-    .replace(/<@([UW][A-Z0-9]+)(?:\|[^>]*)?>/g, (_, id) => `@${names.get(id)}`)
-    .replace(/<!subteam\^[A-Z0-9]+\|([^>]+)>/g, '$1')
-    .replace(/<!subteam\^[A-Z0-9]+>/g, '@group')
-    .replace(/<!(here|channel|everyone)(?:\|[^>]*)?>/g, '@$1');
 }
 
 /**

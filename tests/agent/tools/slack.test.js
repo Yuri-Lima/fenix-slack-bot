@@ -111,8 +111,8 @@ describe('slack_send_message', () => {
       slack.chat.postMessage.mock.calls.map((c) => c.arguments[0].channel),
       ['C0NEWS', 'C0NEWS', 'C0RANDOM'],
     );
-    // Two pages for the first tool, two for the second; its second call used the cache
-    assert.strictEqual(slack.conversations.list.mock.callCount(), 4);
+    // Two pages, once: both tools share the client's one directory (slackDirectory)
+    assert.strictEqual(slack.conversations.list.mock.callCount(), 2);
   });
 
   it('DMs a person by handle, and asks for an ID when a name is ambiguous', async () => {

@@ -1,5 +1,6 @@
 import { threadKey } from '../../thread-context/index.js';
 import { LANGUAGES, languageFor, setPrefs, settingsOf, translateUserIds } from '../../utils/translate-prefs.js';
+import { commandText } from './command-text.js';
 
 // Owner commands for translations, run in code (no AI tokens):
 //   translate                      the current settings
@@ -23,7 +24,7 @@ const LANGUAGE_WORDS = /** @type {const} */ ({
  * @returns {TranslateCommand | null}
  */
 export function parseTranslateCommand(text) {
-  const m = /^translate(?:\s+(\S+))?$/i.exec(text.trim().replace(/[.!]$/, ''));
+  const m = /^translate(?:\s+(\S+))?$/i.exec(commandText(text));
   if (!m) return null;
   const word = (m[1] || 'status').toLowerCase();
   if (word === 'status') return { action: 'status' };

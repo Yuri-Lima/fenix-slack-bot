@@ -1,5 +1,6 @@
 import { percent } from '../../utils/helpers.js';
 import { billedLine, compact, money } from '../../utils/usage-report.js';
+import { context, section } from './blocks.js';
 
 /** @typedef {import('@slack/types').KnownBlock} Block */
 
@@ -7,10 +8,6 @@ import { billedLine, compact, money } from '../../utils/usage-report.js';
 /** @type {Record<string, string>} */
 const ANALYSIS_LABELS = { grafana: 'Grafana alerts', teamcity: 'TeamCity builds', mcp: 'Claude Code (MCP) calls' };
 
-/** @param {string} text */
-const section = (text) => /** @type {Block} */ ({ type: 'section', text: { type: 'mrkdwn', text } });
-/** @param {string} text */
-const context = (text) => /** @type {Block} */ ({ type: 'context', elements: [{ type: 'mrkdwn', text }] });
 /** @param {number} ms */
 const secs = (ms) => `${(ms / 1000).toFixed(1)} s`;
 

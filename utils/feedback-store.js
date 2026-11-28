@@ -25,6 +25,9 @@ export const FEEDBACK_SENTIMENTS = /** @type {const} */ (['positive', 'negative'
  * @property {string} actionable
  * @property {string} ts
  * @property {'button' | 'conversation'} source
+ * @property {string} [channelId] - where the rated reply or the conversation is
+ * @property {string} [threadTs] - its thread
+ * @property {string} [messageTs] - the reply that was rated (buttons) or the message that gave the feedback
  */
 
 /**

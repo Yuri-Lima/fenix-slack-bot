@@ -1,12 +1,9 @@
 import { sessionStore } from '../../thread-context/index.js';
 import { errorText } from '../../utils/helpers.js';
-import { GENERIC_ERROR_MESSAGE, gateRequest, isOwner } from '../../utils/input-guard.js';
+import { GENERIC_ERROR_MESSAGE, screenRequest } from '../../utils/input-guard.js';
 import { resolveUserName } from '../../utils/slack.js';
 import { replyWithAgent } from '../reply-with-agent.js';
-import { handleLimitCommand, parseLimitCommand } from './budget-limit-command.js';
-import { handleDeleteCommand, isDeleteCommand } from './delete-thread.js';
-import { parseTranslateCommand, runTranslateCommand } from './translate-command.js';
-import { handleReportCommand, parseReportCommand } from './usage-report-command.js';
+import { runOwnerCommand } from './owner-commands.js';
 
 /**
  * Handle app_mention events and run the Fenix agent.
@@ -23,53 +20,22 @@ export async function handleAppMentioned({ client, context, event, logger, say, 
     // App mentions always come from a user; '' never matches an owner
     const userId = event.user ?? '';
 
-    // `@Fenix delete` removes the bot's messages from the thread. Owner-only;
-    // anyone else sending it is ignored without a reply.
-    if (isDeleteCommand(cleanedText)) {
-      if (!isOwner(userId)) return;
-      await handleDeleteCommand({ client, event, botUserId: context.botUserId, botId: context.botId, logger });
-      return;
-    }
+    // Owner commands run in code (owner-commands.js); for anyone else the text goes on to the agent
+    const ran = await runOwnerCommand({
+      client,
+      event: /** @type {import('./owner-commands.js').CommandMessage} */ (event),
+      botUserId: context.botUserId,
+      botId: context.botId,
+      logger,
+      translateScope: { channel: channelId, threadTs },
+      reply: (answer) =>
+        client.chat.postEphemeral({ channel: channelId, user: userId, thread_ts: threadTs, text: answer }),
+    });
+    if (ran) return;
 
-    // `@Fenix report [period]`: usage report built in code (no AI tokens). Owner-only.
-    const reportPeriod = parseReportCommand(cleanedText);
-    if (reportPeriod !== null) {
-      if (!isOwner(userId)) return;
-      await handleReportCommand({ client, channel: channelId, threadTs, periodArg: reportPeriod });
-      return;
-    }
-
-    // `@Fenix limit @name 5/day`: spending limits, changed in code (no AI tokens). Owner-only. Only Fenix's
-    // own mention is removed, so the person's mention stays in the command.
-    const limitCommand = parseLimitCommand(text.replaceAll(`<@${context.botUserId}>`, '').trim());
-    if (limitCommand && isOwner(userId)) {
-      const actor = await resolveUserName(client, userId);
-      await handleLimitCommand({ client, channel: channelId, threadTs, command: limitCommand, actor });
-      return;
-    }
-
-    // `@Fenix translate [pt|en|on|off]` in a thread: translation settings for that thread only, changed in code
-    // (no AI tokens). Owner-only; the answer is shown to them alone
-    const translateCommand = parseTranslateCommand(cleanedText);
-    if (translateCommand && isOwner(userId)) {
-      await client.chat.postEphemeral({
-        channel: channelId,
-        user: userId,
-        thread_ts: threadTs,
-        text: runTranslateCommand(userId, translateCommand, { channel: channelId, threadTs }),
-      });
-      return;
-    }
-
-    // Input guard + access gate: non-owners get a guard warning or the
-    // access-denied reply instead of the agent
-    const gate = gateRequest(userId, cleanedText);
+    // Input guard + access gate: non-owners get a guard warning or the access-denied reply instead of the agent
+    const gate = screenRequest(userId, cleanedText, logger);
     if (gate) {
-      if (gate.verdict !== 'clean') {
-        logger.warn(
-          `Input guard: user=${event.user} verdict=${gate.verdict} strikes=${gate.strikes} text="${cleanedText.slice(0, 80)}"`,
-        );
-      }
       await say({ text: gate.reply, thread_ts: threadTs });
       return;
     }
@@ -94,7 +60,7 @@ export async function handleAppMentioned({ client, context, event, logger, say, 
     }
 
     const existingSessionId = sessionStore.getSession(channelId, threadTs);
-    const userName = await resolveUserName(client, event.user);
+    const userName = await resolveUserName(client, userId);
 
     await replyWithAgent({
       text: cleanedText,
@@ -102,7 +68,7 @@ export async function handleAppMentioned({ client, context, event, logger, say, 
       channelId,
       threadTs,
       messageTs: event.ts,
-      userId: /** @type {string} */ (event.user),
+      userId,
       userName,
       existingSessionId,
       setStatus,

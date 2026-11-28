@@ -3,6 +3,7 @@ import { budgetOverrides, removeBudgetOverride, setBudgetOverride } from './budg
 import { isActive, parseEnd, untilEnd } from './expiry.js';
 import { money } from './helpers.js';
 import { isAllowed, isOwner } from './input-guard.js';
+import { userIdIn } from './slack.js';
 import { dateLabel, endLabel } from './time.js';
 import { billedSpend, limitSource, limitsFor, teamSpend } from './usage-budget.js';
 
@@ -35,7 +36,7 @@ function limitablePeople() {
  */
 export async function findPerson(query, nameOf) {
   const q = query.trim().replace(/^@/, '');
-  const id = /^<@([A-Z0-9]+)(?:\|[^>]*)?>$/.exec(q)?.[1] ?? (/^[UW][A-Z0-9]{6,}$/.test(q) ? q : null);
+  const id = userIdIn(q);
   if (id) return { id, name: await nameOf(id) };
   const people = await Promise.all(limitablePeople().map(async (p) => ({ id: p, name: await nameOf(p) })));
   const needle = q.toLowerCase();

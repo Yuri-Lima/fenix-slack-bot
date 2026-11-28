@@ -3,6 +3,10 @@ import { clip, errorText } from '../../utils/helpers.js';
 import { ACCESS_DENIED_MESSAGE, isAllowed } from '../../utils/input-guard.js';
 import { fitMetadata, resolveUserName, slackFileRef } from '../../utils/slack.js';
 import { createTokenReader } from '../../utils/tokens.js';
+import { section } from '../views/blocks.js';
+
+/** The ticket modal's callback_id, which the submit handler is registered for. */
+export const YOUTRACK_MODAL_CALLBACK = 'youtrack_ticket_modal';
 
 /** @param {string} value */
 const selectOption = (value) => ({ text: { type: /** @type {const} */ ('plain_text'), text: value }, value });
@@ -106,8 +110,6 @@ async function gatherContext(client, channelId, messageTs, threadTs, messageUser
   }
 }
 
-/** Characters Slack allows in a section's text. */
-const SECTION_MAX = 3000;
 /** Room kept for the "From:" line above the quoted preview. */
 const PREVIEW_MAX = 2800;
 
@@ -154,7 +156,7 @@ export async function ticketContext(client, source, logger) {
     fullText = `${text}${files.length ? `\n  [attachments: ${fileNames(files)}]` : ''}${cutNote}`;
     previewText = fullText;
   }
-  if (previewText.length > PREVIEW_MAX) previewText = `${previewText.slice(0, PREVIEW_MAX)}\n...`;
+  previewText = clip(previewText, PREVIEW_MAX);
   return { authorName, messageCount: messages.length, files, fullText, previewText };
 }
 
@@ -163,7 +165,7 @@ const notice = (text) => ({
   type: /** @type {const} */ ('modal'),
   title: { type: /** @type {const} */ ('plain_text'), text: 'Create YouTrack Ticket' },
   close: { type: /** @type {const} */ ('plain_text'), text: 'Close' },
-  blocks: [{ type: 'section', text: { type: 'mrkdwn', text } }],
+  blocks: [section(text)],
 });
 
 /**
@@ -205,21 +207,20 @@ export async function handleYouTrackShortcut({ ack, shortcut, client, logger }) 
     const { authorName, messageCount, files, previewText } = await ticketContext(client, source, logger);
     const msgCount = messageCount > 1 ? ` (${messageCount} messages)` : '';
     const fileCount = files.length ? ` + ${files.length} file${files.length > 1 ? 's' : ''}` : '';
-    let preview = `*From:* ${authorName}${msgCount}${fileCount}\n\n> ${previewText.split('\n').join('\n> ')}`;
-    if (preview.length > SECTION_MAX) preview = `${preview.slice(0, SECTION_MAX - 4)}\n...`;
+    const preview = `*From:* ${authorName}${msgCount}${fileCount}\n\n> ${previewText.split('\n').join('\n> ')}`;
 
     // Update the loading modal with the real form
     await client.views.update({
       view_id: /** @type {string} */ (modalRes.view?.id),
       view: {
         type: 'modal',
-        callback_id: 'youtrack_ticket_modal',
+        callback_id: YOUTRACK_MODAL_CALLBACK,
         private_metadata: JSON.stringify(source),
         title: { type: 'plain_text', text: 'Create YouTrack Ticket' },
         submit: { type: 'plain_text', text: 'Create Ticket' },
         close: { type: 'plain_text', text: 'Cancel' },
         blocks: [
-          { type: 'section', text: { type: 'mrkdwn', text: preview } },
+          section(preview),
           { type: 'divider' },
           {
             type: 'input',

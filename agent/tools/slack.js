@@ -1,8 +1,9 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { config } from '../../config.js';
+import { cachedFor } from '../../utils/cache.js';
 import { errorText, textResult, toolError } from '../../utils/helpers.js';
-import { uploadFileToSlack } from '../../utils/slack.js';
+import { displayName, slackList, USER_ID_RE, uploadFileToSlack } from '../../utils/slack.js';
 import { clock, dayLabel, nowSec } from '../../utils/time.js';
 
 /** Longest message accepted; Slack truncates the display of longer text. */
@@ -109,43 +110,44 @@ function explainSlackError(code, target, bot) {
  * @property {() => Promise<BotIdentity | null>} bot - Fenix's own Slack user
  */
 
+/** @type {WeakMap<object, SlackDirectory>} one directory per Slack client */
+const directories = new WeakMap();
+
 /**
- * Workspace channels and people, cached for DIRECTORY_TTL_MS. One directory is
- * shared by the Slack tools so they ask Slack once.
+ * The workspace directory for a Slack client, shared by everything in the process (the Slack tools, the MCP
+ * Send button), so channels and people are fetched once per DIRECTORY_TTL_MS.
+ * @param {import('@slack/web-api').WebClient} client
+ * @returns {SlackDirectory}
+ */
+export function slackDirectory(client) {
+  let directory = directories.get(client);
+  if (!directory) {
+    directory = createSlackDirectory(client);
+    directories.set(client, directory);
+  }
+  return directory;
+}
+
+/**
+ * Workspace channels and people, cached for DIRECTORY_TTL_MS. Use slackDirectory(); a new directory (tests)
+ * starts with nothing cached.
  * @param {import('@slack/web-api').WebClient} client
  * @returns {SlackDirectory}
  */
 export function createSlackDirectory(client) {
-  /** @type {{ at: number, list: ChannelInfo[] }} */
-  const channelCache = { at: 0, list: [] };
-  /** @type {{ at: number, members: any[] }} */
-  const people = { at: 0, members: [] };
-  /** @type {{ at: number, identity: Promise<BotIdentity | null> | null }} re-read so a rename in Slack shows up */
-  const botCache = { at: 0, identity: null };
-
-  async function channels() {
-    if (Date.now() - channelCache.at > DIRECTORY_TTL_MS) {
-      /** @type {ChannelInfo[]} */
-      const found = [];
-      let cursor;
-      do {
-        const page = await client.conversations.list({
-          types: 'public_channel,private_channel',
-          exclude_archived: true,
-          limit: 1000,
-          cursor,
-        });
-        for (const c of page.channels || []) {
-          if (c.name && c.id)
-            found.push({ id: c.id, name: c.name, isPrivate: !!c.is_private, isMember: !!c.is_member });
-        }
-        cursor = page.response_metadata?.next_cursor || undefined;
-      } while (cursor);
-      channelCache.list = found;
-      channelCache.at = Date.now();
+  const channels = cachedFor(DIRECTORY_TTL_MS, async () => {
+    /** @type {ChannelInfo[]} */
+    const found = [];
+    const list = slackList(
+      (a) => client.conversations.list(a),
+      { types: 'public_channel,private_channel', exclude_archived: true, limit: 1000 },
+      'channels',
+    );
+    for await (const c of list) {
+      if (c.name && c.id) found.push({ id: c.id, name: c.name, isPrivate: !!c.is_private, isMember: !!c.is_member });
     }
-    return channelCache.list;
-  }
+    return found;
+  });
 
   /** @param {string} name */
   async function channelByName(name) {
@@ -167,37 +169,24 @@ export function createSlackDirectory(client) {
       .map((c) => `#${c.name}`);
   }
 
-  function bot() {
-    if (!botCache.identity || Date.now() - botCache.at > DIRECTORY_TTL_MS) {
-      botCache.at = Date.now();
-      botCache.identity = (async () => {
-        const auth = await client.auth.test();
-        const info = await client.users.info({ user: /** @type {string} */ (auth.user_id) });
-        const handle = info.user?.name || auth.user || 'fenix';
-        return { userId: /** @type {string} */ (auth.user_id), handle, name: info.user?.real_name || handle };
-      })().catch(() => {
-        botCache.identity = null; // try again next time
-        return null;
-      });
-    }
-    return botCache.identity;
-  }
+  // Re-read every DIRECTORY_TTL_MS, so a rename in Slack shows up
+  const identity = cachedFor(DIRECTORY_TTL_MS, async () => {
+    const auth = await client.auth.test();
+    const info = await client.users.info({ user: /** @type {string} */ (auth.user_id) });
+    const handle = info.user?.name || auth.user || 'fenix';
+    return { userId: /** @type {string} */ (auth.user_id), handle, name: info.user?.real_name || handle };
+  });
+  /** @returns {Promise<BotIdentity | null>} */
+  const bot = () => identity().catch(() => null);
 
-  async function members() {
-    if (Date.now() - people.at > DIRECTORY_TTL_MS) {
-      /** @type {any[]} */
-      const found = [];
-      let cursor;
-      do {
-        const page = await client.users.list({ limit: 1000, cursor });
-        found.push(...(page.members || []).filter((m) => !m.deleted && !m.is_bot && m.id !== 'USLACKBOT'));
-        cursor = page.response_metadata?.next_cursor || undefined;
-      } while (cursor);
-      people.members = found;
-      people.at = Date.now();
+  const members = cachedFor(DIRECTORY_TTL_MS, async () => {
+    /** @type {any[]} */
+    const found = [];
+    for await (const m of slackList((a) => client.users.list(a), { limit: 1000 }, 'members')) {
+      if (!m.deleted && !m.is_bot && m.id !== 'USLACKBOT') found.push(m);
     }
-    return people.members;
-  }
+    return found;
+  });
 
   /** @param {string} name */
   async function findMembers(name) {
@@ -262,7 +251,7 @@ export const MAX_PRESENCE_LOOKUPS = 25;
  * @param {import('@slack/web-api').WebClient} client
  * @param {SlackDirectory} [directory] - shared with slack_send_message; a private one by default
  */
-export function createSlackUsersTool(client, directory = createSlackDirectory(client)) {
+export function createSlackUsersTool(client, directory = slackDirectory(client)) {
   return tool(
     'slack_users',
     'List the people in the Slack workspace that Fenix can message, with their handle, user ID, title, ' +
@@ -322,8 +311,8 @@ export function createSlackUsersTool(client, directory = createSlackDirectory(cl
   );
 }
 
-/** @param {any} member */
-const personName = (member) => member.real_name || member.profile?.real_name || member.name || member.id;
+/** @param {any} member @returns {string} */
+const personName = (member) => displayName(member) || '';
 
 /**
  * A person's Slack status in words: custom status (with when it clears) and huddle.
@@ -457,7 +446,7 @@ async function postAttachment(client, target, text, attachment) {
  * @returns {Promise<string>}
  */
 export async function conversationFor(client, channelOrUser) {
-  if (!/^[UW]/.test(channelOrUser)) return channelOrUser;
+  if (!USER_ID_RE.test(channelOrUser)) return channelOrUser;
   const dm = await client.conversations.open({ users: channelOrUser });
   return /** @type {string} */ (dm.channel?.id);
 }
@@ -481,7 +470,7 @@ export async function deliverMessage(client, directory, target, text, attachment
     const as = bot ? ` as "${bot.name}" (@${bot.handle})` : '';
     const sent = `Sent${as} to ${target.where}.${link ? ` ${link}` : ''}`;
     // For a DM, say if the person has a status (vacation, sick, focus...) so the user knows
-    const person = /^[UW]/.test(target.channel)
+    const person = USER_ID_RE.test(target.channel)
       ? (await directory.members().catch(() => [])).find((m) => m.id === target.channel)
       : null;
     const status = person ? describeStatus(person) : '';
@@ -515,7 +504,7 @@ export async function deliverMessage(client, directory, target, text, attachment
  */
 export function createSlackSendMessageTool(
   client,
-  directory = createSlackDirectory(client),
+  directory = slackDirectory(client),
   { approve, takeAttachment, uploadHint } = {},
 ) {
   return tool(

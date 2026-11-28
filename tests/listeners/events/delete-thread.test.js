@@ -125,11 +125,12 @@ describe('handleAppMentioned delete command', () => {
     assert.strictEqual(say.mock.callCount(), 0);
   });
 
-  it('ignores the command from anyone else without replying', async () => {
+  it('deletes nothing for anyone else: for them it is an ordinary message (here, the access reply)', async () => {
     await run({ channel: 'C1', user: OUTSIDER, text: `<@${BOT_USER}> delete`, ts: '5.0', thread_ts: '1.0' });
     assert.strictEqual(fakeClient.chat.delete.mock.callCount(), 0);
     assert.strictEqual(fakeClient.chat.postEphemeral.mock.callCount(), 0);
-    assert.strictEqual(say.mock.callCount(), 0);
+    assert.strictEqual(say.mock.callCount(), 1);
+    assert.match(say.mock.calls[0].arguments[0].text, /work in progress/);
   });
 
   it('explains the command when used outside a thread', async () => {

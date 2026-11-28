@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { pipeline } from 'node:stream/promises';
+import { config } from '../config.js';
 import { FETCH_TIMEOUT_MS } from '../integrations/http.js';
 import { sniffFile, textChecker } from './file-type.js';
 import { errorText, maskSecrets } from './helpers.js';
@@ -10,6 +11,138 @@ import { errorText, maskSecrets } from './helpers.js';
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
 /** How long a resolved display name is reused before asking Slack again. */
 const USER_NAME_TTL_MS = 30 * 60_000;
+
+/** A Slack user ID (U… or W…), as Slack writes it in fields and mentions. */
+export const USER_ID_RE = /^[UW][A-Z0-9]{6,}$/;
+/** A person's mention in message text, `<@U123>` or `<@U123|name>`; the first group is the ID. */
+const MENTION_SOURCE = '<@([UW][A-Z0-9]+)(?:\\|[^>]*)?>';
+const MENTIONS = () => new RegExp(MENTION_SOURCE, 'g');
+
+/**
+ * The people mentioned in a text, each once.
+ * @param {string} text
+ * @returns {string[]} user IDs
+ */
+export const mentionedIds = (text) => [...new Set([...text.matchAll(MENTIONS())].map((m) => m[1]))];
+
+/**
+ * The user a text names when it is nothing but one mention (`<@U123>`), or a bare user ID.
+ * @param {string} text
+ * @returns {string | null}
+ */
+export function userIdIn(text) {
+  const t = text.trim();
+  return new RegExp(`^${MENTION_SOURCE}$`).exec(t)?.[1] ?? (USER_ID_RE.test(t) ? t : null);
+}
+
+/**
+ * A text with each person's mention replaced.
+ * @param {string} text
+ * @param {(id: string) => string} replace
+ * @returns {string}
+ */
+export const replaceMentions = (text, replace) => text.replace(MENTIONS(), (_, id) => replace(id));
+
+/**
+ * A message a person wrote: no subtype, or `file_share` (a message with uploaded files).
+ * Edits, deletions, joins and other subtypes are not.
+ * @param {import('@slack/types').MessageEvent} event
+ * @returns {event is import('@slack/types').GenericMessageEvent}
+ */
+export function isUserMessage(event) {
+  return !('subtype' in event) || event.subtype === undefined || event.subtype === 'file_share';
+}
+
+/**
+ * The name people see for a Slack user: real name, then profile name, then handle, then the ID.
+ * @param {{ id?: string, name?: string, real_name?: string, profile?: { real_name?: string } } | undefined} user
+ * @returns {string | undefined}
+ */
+export const displayName = (user) => user?.real_name || user?.profile?.real_name || user?.name || user?.id;
+
+/** Messages per page for conversations.replies and conversations.history (Slack's most is 1000; 200 keeps pages quick). */
+const MESSAGES_PER_PAGE = 200;
+/** Pages a thread or history read stops at unless the caller asks for more: 2000 messages. */
+const DEFAULT_MAX_PAGES = 10;
+
+/**
+ * The one way Fenix reads a cursor-paginated Slack list: yields every item, page by page, until the list ends
+ * or `maxPages` pages were read. Callers stop early with `break`.
+ * @param {(args: any) => Promise<any>} call - e.g. `(a) => client.users.list(a)`
+ * @param {Record<string, unknown>} args - the call's arguments without `cursor`
+ * @param {string} key - the list in each page: 'messages', 'members' or 'channels'
+ * @param {{ maxPages?: number }} [options]
+ * @returns {AsyncGenerator<any>}
+ */
+export async function* slackList(call, args, key, { maxPages = Number.POSITIVE_INFINITY } = {}) {
+  /** @type {string | undefined} */
+  let cursor;
+  for (let page = 0; page < maxPages; page++) {
+    const res = await call({ ...args, cursor });
+    yield* res[key] || [];
+    cursor = res.response_metadata?.next_cursor || undefined;
+    if (!cursor) return;
+  }
+}
+
+/**
+ * Every message of a thread, oldest first (the parent first).
+ * @param {import('@slack/web-api').WebClient} client
+ * @param {string} channel
+ * @param {string} threadTs
+ * @param {{ maxPages?: number, token?: string }} [options] - token: read as someone else (a user token)
+ * @returns {AsyncGenerator<any>}
+ */
+export const threadMessages = (client, channel, threadTs, { maxPages = DEFAULT_MAX_PAGES, token } = {}) =>
+  slackList(
+    (a) => client.conversations.replies(a),
+    { channel, ts: threadTs, limit: MESSAGES_PER_PAGE, ...(token && { token }) },
+    'messages',
+    { maxPages },
+  );
+
+/**
+ * A channel's messages, newest first, within `latest`/`oldest` when given.
+ * @param {import('@slack/web-api').WebClient} client
+ * @param {{ channel: string, latest?: string, oldest?: string, inclusive?: boolean }} range
+ * @param {{ maxPages?: number, token?: string }} [options]
+ * @returns {AsyncGenerator<any>}
+ */
+export const channelHistory = (client, range, { maxPages = DEFAULT_MAX_PAGES, token } = {}) =>
+  slackList(
+    (a) => client.conversations.history(a),
+    { ...range, limit: MESSAGES_PER_PAGE, ...(token && { token }) },
+    'messages',
+    { maxPages },
+  );
+
+/**
+ * Send the same DM to every owner. Rejects when any of them could not be reached.
+ * @param {import('@slack/web-api').WebClient} client
+ * @param {{ text: string, blocks?: any[], unfurl_links?: boolean }} message
+ * @returns {Promise<void>}
+ */
+export async function dmOwners(client, message) {
+  await Promise.all(config.ownerIds.map((owner) => client.chat.postMessage({ channel: owner, ...message })));
+}
+
+/**
+ * Slack mentions as plain names, so a translation never notifies anyone and the model never sees user IDs:
+ * people become "@Name", groups their handle, and @here / @channel / @everyone plain text.
+ * @param {import('@slack/web-api').WebClient} client
+ * @param {string} text
+ * @returns {Promise<string>}
+ */
+export async function plainMentions(client, text) {
+  const ids = mentionedIds(text);
+  const names = new Map(
+    await Promise.all(ids.map(async (id) => /** @type {[string, string]} */ ([id, await resolveUserName(client, id)]))),
+  );
+  return replaceMentions(text, (id) => `@${names.get(id)}`)
+    .replace(/<!subteam\^[A-Z0-9]+\|([^>]+)>/g, '$1')
+    .replace(/<!subteam\^[A-Z0-9]+>/g, '@group')
+    .replace(/<!(here|channel|everyone)(?:\|[^>]*)?>/g, '@$1');
+}
 
 /** @type {Map<string, { name: string, ts: number }>} one entry per Slack user seen */
 const userNames = new Map();
@@ -27,7 +160,7 @@ export async function resolveUserName(client, userId) {
   if (cached && Date.now() - cached.ts < USER_NAME_TTL_MS) return cached.name;
   try {
     const info = await client.users.info({ user: userId });
-    const name = info.user?.real_name || info.user?.name || userId;
+    const name = displayName(info.user) || userId;
     userNames.set(userId, { name, ts: Date.now() });
     return name;
   } catch {

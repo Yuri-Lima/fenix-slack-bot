@@ -136,6 +136,24 @@ export const GENERIC_ERROR_MESSAGE = `:warning: Something went wrong. Please try
  */
 
 /**
+ * Screen a request before the agent (gateRequest) and log what the input guard caught, the same way for every
+ * entry point. Returns the reply to send instead of running the agent, or null.
+ * @param {string} userId
+ * @param {string} text
+ * @param {{ warn: (message: string) => void }} logger
+ * @returns {GateResult | null}
+ */
+export function screenRequest(userId, text, logger) {
+  const gate = gateRequest(userId, text);
+  if (gate && gate.verdict !== 'clean') {
+    logger.warn(
+      `Input guard: user=${userId} verdict=${gate.verdict} strikes=${gate.strikes} text="${text.slice(0, 80)}"`,
+    );
+  }
+  return gate;
+}
+
+/**
  * Single entry point for request screening, run before the agent. Owners pass
  * straight through. Everyone else is screened by the input guard first
  * (blocked users, credential/infra probes, prompt injection, with strikes),

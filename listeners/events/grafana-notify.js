@@ -9,8 +9,10 @@ import {
   VERDICT_STATUS,
 } from '../../integrations/host-health.js';
 import { andMore, clip, errorText } from '../../utils/helpers.js';
+import { channelHistory } from '../../utils/slack.js';
 import { DAY_SEC } from '../../utils/time.js';
 import { recordUsage, ruleBasedRun } from '../../utils/usage-store.js';
+import { context, section } from '../views/blocks.js';
 
 // Explains Grafana alerts posted by the Grafana Slack app. Each firing host gets
 // an evidence-based verdict; resolved hosts get their duration; many hosts at
@@ -132,18 +134,9 @@ export function targetHost(entry) {
 async function recentFirings(client, channel, rule, hosts, beforeTs) {
   const counts = new Map(hosts.map((h) => [h, { day: 0, week: 0 }]));
   const now = Number(beforeTs);
-  /** @type {string | undefined} */
-  let cursor;
-  let pages = 0;
-  do {
-    const page = await client.conversations.history({
-      channel,
-      latest: beforeTs,
-      oldest: String(now - HISTORY_DAYS * DAY_SEC),
-      limit: 200,
-      cursor,
-    });
-    for (const m of page.messages || []) {
+  const history = channelHistory(client, { channel, latest: beforeTs, oldest: String(now - HISTORY_DAYS * DAY_SEC) });
+  for await (const m of history) {
+    {
       if (m.bot_id !== config.grafana.botId) continue;
       const parsed = parseGrafanaAlert(/** @type {any} */ (m));
       if (parsed?.rule !== rule) continue;
@@ -157,8 +150,7 @@ async function recentFirings(client, channel, rule, hosts, beforeTs) {
         }
       }
     }
-    cursor = page.response_metadata?.next_cursor || undefined;
-  } while (cursor && ++pages < 10);
+  }
   return counts;
 }
 
@@ -169,11 +161,6 @@ const ordinal = (n) => {
   return `${n}${suffixes[(v - 20) % 10] || suffixes[v] || suffixes[0]}`;
 };
 /** @typedef {import('@slack/types').KnownBlock} Block */
-
-/** @param {string} text */
-const context = (text) => /** @type {Block} */ ({ type: 'context', elements: [{ type: 'mrkdwn', text }] });
-/** @param {string} text */
-const section = (text) => /** @type {Block} */ ({ type: 'section', text: { type: 'mrkdwn', text } });
 
 /** Bar colour for cards without a verdict (fleet-wide events, missing data). */
 const NEUTRAL_COLOR = '#6E7681';

@@ -1,5 +1,6 @@
 import { threadKey } from '../../thread-context/index.js';
 import { errorText } from '../../utils/helpers.js';
+import { threadMessages } from '../../utils/slack.js';
 import { setPrefs } from '../../utils/translate-prefs.js';
 import { translateFor } from '../events/translate-watch.js';
 import { buildTranslation, stoppedTranslation } from '../views/translation-builder.js';
@@ -7,9 +8,6 @@ import { buildTranslation, stoppedTranslation } from '../views/translation-build
 // Buttons under a translation reply. Only the person it was translated for may use them: "Português" / "English"
 // translates the same messages again into the other language (and keeps that language for the thread), and
 // "Stop in this thread" stops translations there.
-
-/** Pages of 200 replies read to find the translated messages again. */
-const MAX_REPLY_PAGES = 5;
 
 /**
  * @param {any} body
@@ -44,15 +42,9 @@ async function originals(client, ref) {
   const wanted = new Set(ref.ts);
   /** @type {import('../events/translate-watch.js').SourceMessage[]} */
   const found = [];
-  /** @type {string | undefined} */
-  let cursor;
-  for (let page = 0; page < MAX_REPLY_PAGES && found.length < wanted.size; page++) {
-    const res = await client.conversations.replies({ channel: ref.c, ts: ref.t, limit: 200, cursor });
-    for (const m of res.messages || []) {
-      if (m.ts && m.user && wanted.has(m.ts)) found.push({ ts: m.ts, user: m.user, text: m.text || '' });
-    }
-    cursor = res.response_metadata?.next_cursor;
-    if (!cursor) break;
+  for await (const m of threadMessages(client, ref.c, ref.t)) {
+    if (m.ts && m.user && wanted.has(m.ts)) found.push({ ts: m.ts, user: m.user, text: m.text || '' });
+    if (found.length === wanted.size) break;
   }
   return found.sort((a, b) => Number(a.ts) - Number(b.ts));
 }

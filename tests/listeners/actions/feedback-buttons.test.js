@@ -2,6 +2,7 @@ import assert from 'node:assert';
 import { beforeEach, describe, it, mock } from 'node:test';
 
 import { handleFeedbackButton } from '../../../listeners/actions/feedback-buttons.js';
+import { listFeedback } from '../../../utils/feedback-store.js';
 
 describe('handleFeedbackButton', () => {
   let fakeAck;
@@ -71,5 +72,21 @@ describe('handleFeedbackButton', () => {
       logger: fakeLogger,
     });
     assert.strictEqual(fakeLogger.error.mock.callCount(), 1);
+  });
+
+  it('records which reply was rated, so a thumbs down can be traced', async () => {
+    const userId = `U0RATE${process.hrtime.bigint().toString(36)}`;
+    await handleFeedbackButton({
+      ack: fakeAck,
+      body: { actions: [{ value: 'bad-feedback' }], channel: { id: 'C9' }, message: { ts: '9.2', thread_ts: '9.0' } },
+      client: fakeClient,
+      context: { userId },
+      logger: fakeLogger,
+    });
+    const [entry] = listFeedback({ userId });
+    assert.deepStrictEqual(
+      { channelId: entry.channelId, threadTs: entry.threadTs, messageTs: entry.messageTs, sentiment: entry.sentiment },
+      { channelId: 'C9', threadTs: '9.0', messageTs: '9.2', sentiment: 'negative' },
+    );
   });
 });

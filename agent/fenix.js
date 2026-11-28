@@ -15,7 +15,7 @@ import {
 } from '../utils/feedback-store.js';
 import { money, percent, textResult, toolError } from '../utils/helpers.js';
 import { isOwner } from '../utils/input-guard.js';
-import { resolveUserName, slackFileRef } from '../utils/slack.js';
+import { resolveUserName, slackFileRef, threadMessages } from '../utils/slack.js';
 import { clock, dayLabel } from '../utils/time.js';
 import {
   apiLimitMessage,
@@ -512,14 +512,9 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
     },
     async ({ issue_id, files }) => {
       try {
-        const replies = await deps.client.conversations.replies({
-          channel: deps.channelId,
-          ts: deps.threadTs,
-          limit: 200,
-        });
         // Files people shared (not Fenix's or other bots' posts), oldest first, each once
         const shared = new Map();
-        for (const m of replies.messages || []) {
+        for await (const m of threadMessages(deps.client, deps.channelId, deps.threadTs)) {
           if (m.bot_id) continue;
           for (const f of /** @type {import('../utils/slack.js').SlackFileInfo[]} */ (m.files || [])) {
             const ref = slackFileRef(f);
@@ -579,6 +574,9 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
           sentiment,
           actionable,
           source: 'conversation',
+          channelId: deps.channelId,
+          threadTs: deps.threadTs,
+          messageTs: deps.messageTs,
         });
         return textResult(`Feedback saved (${entry.id}). Thank the user.`);
       } catch (e) {

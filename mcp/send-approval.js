@@ -6,7 +6,7 @@ import { dropExpired } from '../utils/expiry.js';
 import { errorText, textResult } from '../utils/helpers.js';
 import { readJsonFile, writeJsonFile } from '../utils/json-file.js';
 import { randomToken } from '../utils/random-token.js';
-import { uploadFileToSlack } from '../utils/slack.js';
+import { dmOwners, uploadFileToSlack } from '../utils/slack.js';
 import { nowSec } from '../utils/time.js';
 import { deleteUploadFile } from './uploads.js';
 
@@ -112,16 +112,11 @@ export async function requestSendApproval(slack, caller, target, text, attachmen
     saveDrafts();
   }
   try {
-    await Promise.all(
-      config.ownerIds.map((owner) =>
-        slack.chat.postMessage({
-          channel: owner,
-          text: `${caller} wants to post as Fenix to ${target.where}. Send or discard it in Slack.`,
-          blocks: buildSendApprovalBlocks(draft),
-          unfurl_links: false,
-        }),
-      ),
-    );
+    await dmOwners(slack, {
+      text: `${caller} wants to post as Fenix to ${target.where}. Send or discard it in Slack.`,
+      blocks: buildSendApprovalBlocks(draft),
+      unfurl_links: false,
+    });
   } catch (e) {
     drafts.delete(draft.id);
     saveDrafts();

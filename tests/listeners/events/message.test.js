@@ -1,8 +1,8 @@
 import assert from 'node:assert';
 import { beforeEach, describe, it, mock } from 'node:test';
-
-import { handleMessage, isUserMessage } from '../../../listeners/events/message.js';
+import { handleMessage } from '../../../listeners/events/message.js';
 import { sessionStore } from '../../../thread-context/index.js';
+import { isUserMessage } from '../../../utils/slack.js';
 
 const OUTSIDER = 'U0OUTSIDER';
 const OWNER = 'U0OWNER';
@@ -111,5 +111,25 @@ describe('handleMessage owner commands', () => {
     assert.strictEqual(logger.error.mock.callCount(), 1);
     assert.strictEqual(say.mock.callCount(), 1);
     assert.match(say.mock.calls[0].arguments[0].text, /Something went wrong/);
+  });
+});
+
+describe('owner commands in a DM', () => {
+  it('runs delete in a DM thread, the same way as in a mention', async () => {
+    const say = mock.fn(async () => ({ ok: true }));
+    const client = {
+      users: { info: mock.fn(async () => ({ user: { real_name: 'Owner' } })) },
+      conversations: { replies: mock.fn(async () => ({ messages: [{ ts: '1.0', user: 'U0BOT' }] })) },
+      chat: { delete: mock.fn(async () => ({ ok: true })), postEphemeral: mock.fn(async () => ({ ok: true })) },
+    };
+    const event = { channel: 'D1', channel_type: 'im', user: OWNER, text: 'delete.', ts: '5.0', thread_ts: '1.0' };
+    await handleMessage(
+      /** @type {any} */ ({ client, context: { botUserId: 'U0BOT' }, event, logger: { error() {}, warn() {} }, say }),
+    );
+    assert.deepStrictEqual(
+      client.chat.delete.mock.calls.map((c) => c.arguments[0].ts),
+      ['1.0', '5.0'],
+    );
+    assert.match(client.chat.postEphemeral.mock.calls[0].arguments[0].text, /Deleted 1/);
   });
 });

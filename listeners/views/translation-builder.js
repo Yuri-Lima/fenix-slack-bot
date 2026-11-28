@@ -1,4 +1,5 @@
 import { LANGUAGES } from '../../utils/translate-prefs.js';
+import { context, section, sectionChunks } from './blocks.js';
 
 /** @typedef {import('@slack/types').KnownBlock} Block */
 /** @typedef {import('../../utils/translate-prefs.js').TranslateLanguage} TranslateLanguage */
@@ -9,8 +10,6 @@ export const TRANSLATE_SHORTCUT = 'translate_message';
 export const TRANSLATE_MODAL_LANGUAGE_ACTION = 'translate_modal_language';
 /** Characters of a message the shortcut's modal keeps (in its private_metadata, at most 3000) and translates. */
 export const MODAL_TEXT_CHARS = 2500;
-/** Slack's limit for a section's text, less room for the author's name. */
-const SECTION_CHARS = 2900;
 
 /**
  * What the buttons need to translate the same messages again: channel, thread, the messages' ts, and whose
@@ -62,14 +61,8 @@ export function buildTranslation(ref, language, messages) {
   const other = otherLanguage(language);
   /** @type {Block[]} */
   const blocks = [
-    { type: 'context', elements: [{ type: 'mrkdwn', text: `${flag} <@${ref.o}> · translated into ${label}` }] },
-    ...messages.map(
-      (m) =>
-        /** @type {Block} */ ({
-          type: 'section',
-          text: { type: 'mrkdwn', text: `*${m.author}:* ${noMentions(m.text).slice(0, SECTION_CHARS)}` },
-        }),
-    ),
+    context(`${flag} <@${ref.o}> · translated into ${label}`),
+    ...messages.map((m) => section(`*${m.author}:* ${noMentions(m.text)}`)),
     {
       type: 'actions',
       elements: [
@@ -94,15 +87,7 @@ export function buildTranslation(ref, language, messages) {
 export function stoppedTranslation(blocks) {
   return [
     ...blocks.filter((b) => b.type !== 'actions'),
-    {
-      type: 'context',
-      elements: [
-        {
-          type: 'mrkdwn',
-          text: 'Translations stopped in this thread. Mention Fenix here with `translate on` to resume.',
-        },
-      ],
-    },
+    context('Translations stopped in this thread. Mention Fenix here with `translate on` to resume.'),
   ];
 }
 
@@ -130,7 +115,7 @@ const modalView = (blocks, metadata = '') => ({
  * @param {string} text - mrkdwn
  */
 export function noticeModal(text) {
-  return modalView([{ type: 'section', text: { type: 'mrkdwn', text } }]);
+  return modalView([section(text)]);
 }
 
 /**
@@ -144,26 +129,14 @@ export function noticeModal(text) {
 export function translationModal(source, author, language, translation) {
   const { flag, label } = LANGUAGES[language];
   const note = source.cut ? ` · the first ${MODAL_TEXT_CHARS.toLocaleString('en')} characters` : '';
-  const body = translation ? chunks(noMentions(translation)) : [`_This message is already in ${label}._`];
   /** @type {Block[]} */
   const blocks = [
-    { type: 'context', elements: [{ type: 'mrkdwn', text: `${flag} ${label} · ${author}'s message${note}` }] },
-    ...body.map((text) => /** @type {Block} */ ({ type: 'section', text: { type: 'mrkdwn', text } })),
+    context(`${flag} ${label} · ${author}'s message${note}`),
+    ...(translation ? sectionChunks(noMentions(translation)) : [section(`_This message is already in ${label}._`)]),
     {
       type: 'actions',
       elements: [languageButton(TRANSLATE_MODAL_LANGUAGE_ACTION, otherLanguage(language), otherLanguage(language))],
     },
   ];
   return modalView(blocks, JSON.stringify(source));
-}
-
-/**
- * Text split into pieces that fit a section.
- * @param {string} text
- * @returns {string[]}
- */
-function chunks(text) {
-  const parts = [];
-  for (let i = 0; i < text.length; i += SECTION_CHARS) parts.push(text.slice(i, i + SECTION_CHARS));
-  return parts;
 }

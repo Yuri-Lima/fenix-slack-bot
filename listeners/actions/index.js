@@ -1,4 +1,5 @@
 import { handleTranslateModalLanguage } from '../shortcuts/translate-message.js';
+import { FEEDBACK_ACTION } from '../views/feedback-builder.js';
 import { APPROVE_ACTION, DENY_ACTION } from '../views/mcp-oauth-approval-builder.js';
 import { DISCARD_ACTION, SEND_ACTION } from '../views/mcp-send-approval-builder.js';
 import {
@@ -17,7 +18,7 @@ import { handleTranslateLanguage, handleTranslateStop } from './translate-button
  * @returns {void}
  */
 export function register(app) {
-  app.action('feedback', handleFeedbackButton);
+  app.action(FEEDBACK_ACTION, handleFeedbackButton);
   app.action(APPROVE_ACTION, handleMcpOAuthDecision);
   app.action(DENY_ACTION, handleMcpOAuthDecision);
   app.action(SEND_ACTION, handleMcpSendDecision);

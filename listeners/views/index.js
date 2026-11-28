@@ -1,3 +1,4 @@
+import { YOUTRACK_MODAL_CALLBACK } from '../shortcuts/youtrack-ticket.js';
 import { handleYouTrackTicketModal } from './youtrack-ticket-modal.js';
 
 /**
@@ -6,5 +7,5 @@ import { handleYouTrackTicketModal } from './youtrack-ticket-modal.js';
  * @returns {void}
  */
 export function register(app) {
-  app.view('youtrack_ticket_modal', handleYouTrackTicketModal);
+  app.view(YOUTRACK_MODAL_CALLBACK, handleYouTrackTicketModal);
 }

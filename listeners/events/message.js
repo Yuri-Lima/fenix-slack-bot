@@ -1,22 +1,10 @@
 import { config } from '../../config.js';
 import { sessionStore } from '../../thread-context/index.js';
 import { errorText } from '../../utils/helpers.js';
-import { GENERIC_ERROR_MESSAGE, gateRequest, isAllowed, isOwner } from '../../utils/input-guard.js';
-import { resolveUserName } from '../../utils/slack.js';
+import { GENERIC_ERROR_MESSAGE, isAllowed, screenRequest } from '../../utils/input-guard.js';
+import { isUserMessage, resolveUserName } from '../../utils/slack.js';
 import { replyWithAgent } from '../reply-with-agent.js';
-import { handleLimitCommand, parseLimitCommand } from './budget-limit-command.js';
-import { parseTranslateCommand, runTranslateCommand } from './translate-command.js';
-import { handleReportCommand, parseReportCommand } from './usage-report-command.js';
-
-/**
- * A message a person wrote: no subtype, or `file_share` (a message with uploaded files).
- * Edits, deletions, joins and other subtypes are not.
- * @param {import('@slack/types').MessageEvent} event
- * @returns {event is import('@slack/types').GenericMessageEvent}
- */
-export function isUserMessage(event) {
-  return !('subtype' in event) || event.subtype === undefined || event.subtype === 'file_share';
-}
+import { runOwnerCommand } from './owner-commands.js';
 
 /**
  * Forward a DM from someone without access to the admin DM channel, so an owner sees who is asking.
@@ -73,39 +61,22 @@ export async function handleMessage({ client, context, event, logger, say, saySt
 
   // Everything below runs inside one try, so a failing command gets the error reply too
   try {
-    // Input guard + access gate: non-owners get a guard warning or the
-    // access-denied reply instead of the agent
-    const gate = gateRequest(userId, text);
+    // Owner commands run in code (owner-commands.js); for anyone else the text goes on to the agent
+    const ran = await runOwnerCommand({
+      client,
+      event,
+      botUserId: context.botUserId,
+      botId: context.botId,
+      logger,
+      translateScope: null,
+      reply: (answer) => say({ text: answer, thread_ts: threadTs }),
+    });
+    if (ran) return;
+
+    // Input guard + access gate: non-owners get a guard warning or the access-denied reply instead of the agent
+    const gate = screenRequest(userId, text, logger);
     if (gate) {
-      if (gate.verdict !== 'clean') {
-        logger.warn(
-          `Input guard: user=${userId} verdict=${gate.verdict} strikes=${gate.strikes} text="${text.slice(0, 80)}"`,
-        );
-      }
       await say({ text: gate.reply, thread_ts: threadTs });
-      return;
-    }
-
-    // `report [period]`: usage report built in code (no AI tokens). Owner-only; for anyone else it is
-    // an ordinary message
-    const reportPeriod = parseReportCommand(text);
-    if (reportPeriod !== null && isOwner(userId)) {
-      await handleReportCommand({ client, channel: event.channel, threadTs, periodArg: reportPeriod });
-      return;
-    }
-
-    // `limits` / `limit @name 5/day`: spending limits, changed in code (no AI tokens). Owner-only
-    const limitCommand = parseLimitCommand(text);
-    if (limitCommand && isOwner(userId)) {
-      const actor = await resolveUserName(client, userId);
-      await handleLimitCommand({ client, channel: event.channel, threadTs, command: limitCommand, actor });
-      return;
-    }
-
-    // `translate [pt|en|on|off]`: translation settings, changed in code (no AI tokens). Owner-only
-    const translateCommand = parseTranslateCommand(text);
-    if (translateCommand && isOwner(userId)) {
-      await say({ text: runTranslateCommand(userId, translateCommand, null), thread_ts: threadTs });
       return;
     }
 

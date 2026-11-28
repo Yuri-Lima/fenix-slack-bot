@@ -1,4 +1,5 @@
 import { config } from '../config.js';
+import { cachedFor } from '../utils/cache.js';
 import { compact, maskSecrets, percent } from '../utils/helpers.js';
 import { addedIgnoreParts } from '../utils/ignore-hosts-store.js';
 import { clock, DAY_SEC, endLabel, nowSec } from '../utils/time.js';
@@ -124,20 +125,15 @@ export function ignoredHostMessage(host) {
 /** Hosts that sent logs within this window can be found by name. */
 const HOST_LOOKBACK_SEC = 24 * 60 * 60;
 const HOSTS_TTL_MS = 10 * 60 * 1000;
-/** @type {{ at: number, hosts: string[] } | null} */
-let hostsCache = null;
 
 /**
  * Every host that sent logs in the last day (Loki `host` label), cached for ten minutes.
  * @returns {Promise<string[]>}
  */
-export async function logHosts() {
-  if (hostsCache && Date.now() - hostsCache.at < HOSTS_TTL_MS) return hostsCache.hosts;
+export const logHosts = cachedFor(HOSTS_TTL_MS, () => {
   const now = nowSec();
-  const hosts = await lokiLabelValues('host', now - HOST_LOOKBACK_SEC, now);
-  hostsCache = { at: Date.now(), hosts };
-  return hosts;
-}
+  return lokiLabelValues('host', now - HOST_LOOKBACK_SEC, now);
+});
 
 /**
  * The Loki `host` for a host named in an alert or metric: the same name, ignoring case.

@@ -1,7 +1,17 @@
 import assert from 'node:assert';
 import { describe, it, mock } from 'node:test';
 
-import { MAX_FILES_PER_MESSAGE, MAX_TEXT_CHARS, readSlackFiles, resolveUserName } from '../../utils/slack.js';
+import {
+  displayName,
+  MAX_FILES_PER_MESSAGE,
+  MAX_TEXT_CHARS,
+  mentionedIds,
+  readSlackFiles,
+  replaceMentions,
+  resolveUserName,
+  threadMessages,
+  userIdIn,
+} from '../../utils/slack.js';
 
 describe('resolveUserName', () => {
   it('prefers the real name and caches it', async () => {
@@ -107,5 +117,39 @@ describe('readSlackFiles', () => {
     const { attachments, skipped } = await readSlackFiles(client, files);
     assert.strictEqual(attachments.length, MAX_FILES_PER_MESSAGE);
     assert.match(skipped[0], /only the first 4 files are read/);
+  });
+});
+
+describe('Slack lists, mentions and names', () => {
+  it('reads every page, and stops at maxPages or when the caller breaks', async () => {
+    const pages = [
+      { messages: [{ ts: '1' }, { ts: '2' }], response_metadata: { next_cursor: 'b' } },
+      { messages: [{ ts: '3' }], response_metadata: { next_cursor: 'c' } },
+      { messages: [{ ts: '4' }], response_metadata: { next_cursor: '' } },
+    ];
+    const replies = mock.fn(async ({ cursor }) => pages[{ undefined: 0, b: 1, c: 2 }[cursor]]);
+    const client = /** @type {any} */ ({ conversations: { replies } });
+    const all = [];
+    for await (const m of threadMessages(client, 'C1', '1', { maxPages: Number.POSITIVE_INFINITY })) all.push(m.ts);
+    assert.deepStrictEqual(all, ['1', '2', '3', '4']);
+    const two = [];
+    for await (const m of threadMessages(client, 'C1', '1', { maxPages: 2 })) two.push(m.ts);
+    assert.deepStrictEqual(two, ['1', '2', '3']);
+    replies.mock.resetCalls();
+    for await (const m of threadMessages(client, 'C1', '1')) if (m.ts === '2') break;
+    assert.strictEqual(replies.mock.callCount(), 1, 'no page is read after the caller stops');
+  });
+
+  it('finds mentions and user IDs, and names people', () => {
+    assert.deepStrictEqual(mentionedIds('<@U0AB12345> and <@W0ZZ99999|x>, <@U0AB12345>'), ['U0AB12345', 'W0ZZ99999']);
+    assert.strictEqual(userIdIn(' <@U0AB12345|dana> '), 'U0AB12345');
+    assert.strictEqual(userIdIn('U0AB12345'), 'U0AB12345');
+    assert.strictEqual(userIdIn('dana'), null);
+    assert.strictEqual(
+      replaceMentions('hi <@U0AB12345>', (id) => `@${id.toLowerCase()}`),
+      'hi @u0ab12345',
+    );
+    assert.strictEqual(displayName({ id: 'U1', name: 'dana', profile: { real_name: 'Dana R' } }), 'Dana R');
+    assert.strictEqual(displayName({ id: 'U1' }), 'U1');
   });
 });

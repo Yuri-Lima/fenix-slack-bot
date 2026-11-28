@@ -8,6 +8,7 @@ import { buildApprovalBlocks } from '../listeners/views/mcp-oauth-approval-build
 import packageJson from '../package.json' with { type: 'json' };
 import { errorText } from '../utils/helpers.js';
 import { safeEqual } from '../utils/random-token.js';
+import { dmOwners } from '../utils/slack.js';
 import { createTokenReader } from '../utils/tokens.js';
 import { recordUsage, ruleBasedRun } from '../utils/usage-store.js';
 import { clientForToken, STATIC_CLIENT_NAME } from './clients.js';
@@ -243,15 +244,10 @@ poll();
  * @param {import('./oauth.js').PendingRequest} request
  */
 async function notifyOwners(slack, request) {
-  await Promise.all(
-    config.ownerIds.map((owner) =>
-      slack.chat.postMessage({
-        channel: owner,
-        text: `${request.clientName} wants to connect to Fenix. Approve or deny in Slack.`,
-        blocks: buildApprovalBlocks(request),
-      }),
-    ),
-  );
+  await dmOwners(slack, {
+    text: `${request.clientName} wants to connect to Fenix. Approve or deny in Slack.`,
+    blocks: buildApprovalBlocks(request),
+  });
 }
 
 /**

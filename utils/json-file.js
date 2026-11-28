@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { errorText } from './helpers.js';
+import { randomToken } from './random-token.js';
 
 // The one way Fenix keeps state in data/: JSON files, written whole through a temporary file and a rename, so a
 // crash or restart mid-write never leaves half a file. A store that is read often uses jsonStore() (read once,
@@ -32,9 +33,17 @@ export function readJsonFile(path, fallback) {
  */
 export function writeJsonFile(path, data, { mode } = {}) {
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(`${path}.tmp`, JSON.stringify(data, null, 2), { encoding: 'utf-8', ...(mode ? { mode } : {}) });
-  renameSync(`${path}.tmp`, path);
+  const tmp = tmpFor(path);
+  writeFileSync(tmp, JSON.stringify(data, null, 2), { encoding: 'utf-8', ...(mode ? { mode } : {}) });
+  renameSync(tmp, path);
 }
+
+/**
+ * A temporary file next to `path`, its own for each write, so two writers (two processes, or a crash leftover)
+ * never rename each other's half-written file.
+ * @param {string} path
+ */
+const tmpFor = (path) => `${path}.${process.pid}.${randomToken(6)}.tmp`;
 
 /**
  * A data/ file read once, then served from memory. `set` replaces the value and writes the file; `save` writes
@@ -84,8 +93,9 @@ export function writeJsonFileQueued(path, data, { mode } = {}) {
   const write = (queued.get(path) ?? Promise.resolve())
     .then(async () => {
       await mkdir(dirname(path), { recursive: true });
-      await writeFile(`${path}.tmp`, json, { encoding: 'utf-8', ...(mode ? { mode } : {}) });
-      await rename(`${path}.tmp`, path);
+      const tmp = tmpFor(path);
+      await writeFile(tmp, json, { encoding: 'utf-8', ...(mode ? { mode } : {}) });
+      await rename(tmp, path);
     })
     .catch((e) => console.error(`Writing ${path} failed: ${errorText(e)}`))
     .finally(() => {

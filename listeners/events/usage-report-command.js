@@ -1,10 +1,11 @@
 import { usageStatsFor } from '../../utils/usage-report.js';
 import { buildUsageReportBlocks } from '../views/usage-report-builder.js';
+import { commandText } from './command-text.js';
 
 // `report [period]` (or `usage [period]`): the full usage report, built in code
 // from the usage log, so it never spends AI tokens.
 
-const REPORT_RE = /^(?:report|usage)(?:\s+([^\s.!]+))?[.!]?$/i;
+const REPORT_RE = /^(?:report|usage)(?:\s+(\S+))?$/i;
 const PERIOD_HELP = 'Try `report`, `report 7d`, `report 24h`, `report last-month` or `report 2026-10`.';
 
 /**
@@ -13,7 +14,7 @@ const PERIOD_HELP = 'Try `report`, `report 7d`, `report 24h`, `report last-month
  * @returns {string | null} '' for the default period (this month)
  */
 export function parseReportCommand(text) {
-  const m = REPORT_RE.exec(text.trim());
+  const m = REPORT_RE.exec(commandText(text));
   return m ? (m[1] ?? '') : null;
 }
 

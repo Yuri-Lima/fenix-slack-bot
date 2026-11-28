@@ -1,3 +1,4 @@
+import { decisionButtons, expiresContext, section } from './blocks.js';
 /** @typedef {import('@slack/types').KnownBlock} Block */
 
 export const APPROVE_ACTION = 'mcp_oauth_approve';
@@ -15,41 +16,11 @@ export function buildApprovalBlocks(request) {
     ? `*${request.clientName}* (verified identity: \`${new URL(request.clientOrigin).host}\`)`
     : `*${request.clientName}*`;
   return [
-    {
-      type: 'section',
-      text: {
-        type: 'mrkdwn',
-        text: `:key: ${who} wants to connect to Fenix's tools (read-only).\nApprove only if you just started this connection yourself.`,
-      },
-    },
-    {
-      type: 'context',
-      elements: [
-        {
-          type: 'mrkdwn',
-          text: `Sign-in returns to \`${callback}\` · expires <!date^${request.expiresAt}^{time}|in 5 minutes>`,
-        },
-      ],
-    },
-    {
-      type: 'actions',
-      elements: [
-        {
-          type: 'button',
-          style: 'primary',
-          action_id: APPROVE_ACTION,
-          value: request.id,
-          text: { type: 'plain_text', text: 'Approve' },
-        },
-        {
-          type: 'button',
-          style: 'danger',
-          action_id: DENY_ACTION,
-          value: request.id,
-          text: { type: 'plain_text', text: 'Deny' },
-        },
-      ],
-    },
+    section(
+      `:key: ${who} wants to connect to Fenix's tools (read-only).\nApprove only if you just started this connection yourself.`,
+    ),
+    expiresContext(`Sign-in returns to \`${callback}\``, request.expiresAt, 'in 5 minutes'),
+    decisionButtons(request.id, { id: APPROVE_ACTION, text: 'Approve' }, { id: DENY_ACTION, text: 'Deny' }),
   ];
 }
 
@@ -67,5 +38,5 @@ export function buildDecisionBlocks(clientName, outcome, userId) {
       : outcome === 'denied'
         ? `:no_entry: <@${userId}> denied *${clientName}*.`
         : ':hourglass: This sign-in request expired or was already decided. Start the connection again if needed.';
-  return [{ type: 'section', text: { type: 'mrkdwn', text } }];
+  return [section(text)];
 }
