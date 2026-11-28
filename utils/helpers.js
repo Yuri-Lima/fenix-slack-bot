@@ -34,6 +34,14 @@ export function errorText(e) {
 export const toolError = (what, e) => textResult(`${what}: ${errorText(e)}`, true);
 
 /**
+ * A call that may fail without failing what it is part of (a report, a reply): null instead of an error.
+ * @template T
+ * @param {Promise<T>} promise
+ * @returns {Promise<T | null>}
+ */
+export const settle = (promise) => promise.catch(() => null);
+
+/**
  * Text with its secrets replaced by "[redacted]": key=value and "key":"value" pairs (passwords, tokens, API keys,
  * authorization), bearer tokens, and passwords in URLs. Used for log lines and for text files read from Slack.
  * @param {string} text
@@ -66,7 +74,7 @@ export function clip(text, max) {
 /**
  * Extract the short display name from a fully-qualified TC test name.
  * "suite: package: My Test Name" -> "My Test Name"
- * @param {string} name
+ * @param {string | undefined} name
  * @returns {string}
  */
 export function shortTestName(name) {
@@ -83,16 +91,6 @@ export function shortTestName(name) {
 export function andMore(total, shown, indent = '  ') {
   if (total <= shown) return null;
   return `${indent}… and ${total - shown} more`;
-}
-
-/**
- * Look up a custom field value on a YouTrack issue object.
- * @param {{ customFields?: Array<{name: string, value: any}> }} issue
- * @param {string} name - Field name (e.g. 'State', 'Assignee')
- * @returns {any} The field's `.value`, or undefined if not found.
- */
-export function ytField(issue, name) {
-  return issue.customFields?.find((f) => f.name === name)?.value;
 }
 
 /**

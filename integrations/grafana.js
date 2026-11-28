@@ -1,12 +1,18 @@
 import { baseUrl, config } from '../config.js';
 import { createTokenReader } from '../utils/tokens.js';
-import { httpRequest, requireConfigured } from './http.js';
+import { serviceClient } from './http.js';
 
 const GRAFANA_BASE = baseUrl(config.grafana.url);
 const { prometheusUid, lokiUid } = config.grafana;
 
-// Read-only service account (Viewer role); Fenix only ever issues GET requests.
-const getToken = createTokenReader('GRAFANA_TOKEN', '.grafana_token');
+// Read-only service account (Viewer role); Fenix only ever issues GET requests. Every query needs both data
+// sources, so a missing UID counts as Grafana not being configured.
+const request = serviceClient({
+  service: 'Grafana',
+  base: GRAFANA_BASE && prometheusUid && lokiUid ? GRAFANA_BASE : null,
+  getToken: createTokenReader('GRAFANA_TOKEN', '.grafana_token'),
+  configHint: 'grafana.url, grafana.prometheusUid and grafana.lokiUid',
+});
 
 /**
  * GET a Grafana API path and parse the JSON body.
@@ -14,16 +20,25 @@ const getToken = createTokenReader('GRAFANA_TOKEN', '.grafana_token');
  * @returns {Promise<any>}
  */
 async function grafanaGet(path) {
-  const token = getToken();
-  requireConfigured('Grafana', { base: GRAFANA_BASE, token, configHint: 'grafana.url' });
-  const res = await httpRequest('Grafana', `${GRAFANA_BASE}${path}`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
-  });
-  return res.json();
+  return (await request(path, { headers: { Accept: 'application/json' } })).json();
 }
 
 /** @typedef {{ metric: Record<string, string>, value: [number, string] }} PromSample */
 /** @typedef {{ metric: Record<string, string>, values: Array<[number, string]> }} PromSeries */
+/** @typedef {{ stream: Record<string, string>, values: Array<[string, string]> }} LokiStream */
+
+/**
+ * GET a data source API path through Grafana's proxy, with query parameters.
+ * @param {string | null} uid - the data source
+ * @param {string} apiPath - e.g. `/api/v1/query`
+ * @param {Record<string, string>} params
+ * @returns {Promise<any>}
+ */
+const datasourceGet = (uid, apiPath, params) =>
+  grafanaGet(`/api/datasources/proxy/uid/${uid}${apiPath}?${new URLSearchParams(params)}`);
+
+/** Loki takes times in nanoseconds. @param {number} sec */
+const lokiNs = (sec) => `${Math.floor(sec)}000000000`;
 
 /**
  * Instant PromQL query.
@@ -32,9 +47,10 @@ async function grafanaGet(path) {
  * @returns {Promise<PromSample[]>}
  */
 export async function promQuery(expr, atSec) {
-  const params = new URLSearchParams({ query: expr });
-  if (atSec) params.set('time', String(atSec));
-  const body = await grafanaGet(`/api/datasources/proxy/uid/${prometheusUid}/api/v1/query?${params}`);
+  const body = await datasourceGet(prometheusUid, '/api/v1/query', {
+    query: expr,
+    ...(atSec && { time: String(atSec) }),
+  });
   return body.data?.result || [];
 }
 
@@ -47,17 +63,14 @@ export async function promQuery(expr, atSec) {
  * @returns {Promise<PromSeries[]>}
  */
 export async function promRange(expr, startSec, endSec, stepSec) {
-  const params = new URLSearchParams({
+  const body = await datasourceGet(prometheusUid, '/api/v1/query_range', {
     query: expr,
     start: String(startSec),
     end: String(endSec),
     step: String(stepSec),
   });
-  const body = await grafanaGet(`/api/datasources/proxy/uid/${prometheusUid}/api/v1/query_range?${params}`);
   return body.data?.result || [];
 }
-
-/** @typedef {{ stream: Record<string, string>, values: Array<[string, string]> }} LokiStream */
 
 /**
  * Loki log query over a time range. With a limit, `forward` returns the oldest lines and
@@ -70,14 +83,13 @@ export async function promRange(expr, startSec, endSec, stepSec) {
  * @returns {Promise<LokiStream[]>}
  */
 export async function lokiRange(expr, startSec, endSec, limit, direction = 'forward') {
-  const params = new URLSearchParams({
+  const body = await datasourceGet(lokiUid, '/loki/api/v1/query_range', {
     query: expr,
-    start: `${Math.floor(startSec)}000000000`,
-    end: `${Math.floor(endSec)}000000000`,
+    start: lokiNs(startSec),
+    end: lokiNs(endSec),
     limit: String(limit),
     direction,
   });
-  const body = await grafanaGet(`/api/datasources/proxy/uid/${lokiUid}/loki/api/v1/query_range?${params}`);
   return body.data?.result || [];
 }
 
@@ -88,8 +100,7 @@ export async function lokiRange(expr, startSec, endSec, limit, direction = 'forw
  * @returns {Promise<PromSample[]>}
  */
 export async function lokiInstant(expr, atSec) {
-  const params = new URLSearchParams({ query: expr, time: `${Math.floor(atSec)}000000000` });
-  const body = await grafanaGet(`/api/datasources/proxy/uid/${lokiUid}/loki/api/v1/query?${params}`);
+  const body = await datasourceGet(lokiUid, '/loki/api/v1/query', { query: expr, time: lokiNs(atSec) });
   return body.data?.result || [];
 }
 
@@ -101,21 +112,9 @@ export async function lokiInstant(expr, atSec) {
  * @returns {Promise<string[]>}
  */
 export async function lokiLabelValues(label, startSec, endSec) {
-  const params = new URLSearchParams({
-    start: `${Math.floor(startSec)}000000000`,
-    end: `${Math.floor(endSec)}000000000`,
+  const body = await datasourceGet(lokiUid, `/loki/api/v1/label/${encodeURIComponent(label)}/values`, {
+    start: lokiNs(startSec),
+    end: lokiNs(endSec),
   });
-  const body = await grafanaGet(
-    `/api/datasources/proxy/uid/${lokiUid}/loki/api/v1/label/${encodeURIComponent(label)}/values?${params}`,
-  );
   return body.data || [];
-}
-
-/**
- * Link to an alert rule in Grafana.
- * @param {string} ruleUid
- * @returns {string}
- */
-export function alertRuleUrl(ruleUid) {
-  return `${GRAFANA_BASE}/alerting/grafana/${ruleUid}/view`;
 }

@@ -1,8 +1,8 @@
 import { config } from '../config.js';
-import { clip, formatBytes, formatDuration, percent } from '../utils/helpers.js';
+import { clip, formatBytes, formatDuration, percent, settle } from '../utils/helpers.js';
 import { DAY_SEC } from '../utils/time.js';
 import { promQuery } from './grafana.js';
-import { q } from './host-health.js';
+import { firstValue, instance, q } from './promql.js';
 
 // Postgres evidence for one server from postgres_exporter metrics in Grafana (read-only), for host_health. The
 // exporter's `instance` label is the server name, the same as node_exporter's. Servers without the exporter have
@@ -43,29 +43,20 @@ const SYSTEM_DATABASES = 'template0|template1|postgres';
  */
 
 /**
- * @template T
- * @param {Promise<T>} promise
- * @returns {Promise<T | null>}
- */
-const settle = (promise) => promise.catch(() => null);
-/** @param {import('./grafana.js').PromSample[] | null} r */
-const first = (r) => (r?.[0] ? Number(r[0].value[1]) : null);
-
-/**
  * Postgres evidence for a server over [start, end], or null when no Postgres exporter is set up for it.
  * @param {string} host - Server name (node_exporter instance)
  * @param {{ start: number, end: number }} window - Unix seconds
  * @returns {Promise<PostgresEvidence | null>}
  */
 export async function collectPostgresEvidence(host, { start, end }) {
-  const H = `instance="${q(host)}"`;
+  const H = instance(host);
   const w = `${Math.max(60, end - start)}s`;
   const [pgUp, exporterUp] = await Promise.all([
     settle(promQuery(`pg_up{${H}}`, end)),
     settle(promQuery(`up{${H},job="${q(config.grafana.postgresJob)}"}`, end)),
   ]);
   if (!pgUp?.length) return exporterUp?.length ? empty('exporter-down') : null;
-  if (first(pgUp) !== 1) return empty('down');
+  if (firstValue(pgUp) !== 1) return empty('down');
 
   const [
     version,
@@ -125,22 +116,22 @@ export async function collectPostgresEvidence(host, { start, end }) {
         database: longest[0].metric.datname || '',
       }
     : null;
-  const hit = first(cacheHit);
-  const versionNum = first(version);
+  const hit = firstValue(cacheHit);
+  const versionNum = firstValue(version);
 
   return {
     state: 'up',
     version: versionNum ? `${Math.floor(versionNum / 10000)}.${versionNum % 10000}` : null,
-    connectionsMax: first(connections),
-    connectionLimit: first(limit),
-    idleInTxMax: first(idleInTx),
+    connectionsMax: firstValue(connections),
+    connectionLimit: firstValue(limit),
+    idleInTxMax: firstValue(idleInTx),
     longestTx,
-    deadlocks: deadlocks?.[0] ? Math.round(Number(deadlocks[0].value[1])) : null,
-    exclusiveLocksMax: first(exclusive),
+    deadlocks: deadlocks?.[0] ? Math.round(firstValue(deadlocks) ?? 0) : null,
+    exclusiveLocksMax: firstValue(exclusive),
     cacheHitPct: hit === null || Number.isNaN(hit) ? null : hit * 100,
     databases,
     deadRows: await deadRowsOf(H, deadTop?.[0], end),
-    replicaLagSec: first(replica) === 1 ? first(lag) : null,
+    replicaLagSec: firstValue(replica) === 1 ? firstValue(lag) : null,
   };
 }
 
@@ -160,11 +151,11 @@ async function deadRowsOf(H, top, end) {
     settle(promQuery(`max(pg_stat_user_tables_n_live_tup{${same}})`, end)),
     settle(promQuery(`max(pg_stat_user_tables_last_autovacuum{${same}})`, end)),
   ]);
-  const lastAutovacuum = first(vacuumed);
+  const lastAutovacuum = firstValue(vacuumed);
   return {
     table: schemaname === 'public' ? relname : `${schemaname}.${relname}`,
     dead,
-    live: first(live) ?? 0,
+    live: firstValue(live) ?? 0,
     lastAutovacuum: lastAutovacuum || null,
   };
 }

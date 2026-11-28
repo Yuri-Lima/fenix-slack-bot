@@ -1,7 +1,13 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { tcApi } from '../../integrations/teamcity.js';
-import { classifyTest, compareWindows, getTestHistory, MAX_HISTORY_RUNS } from '../../integrations/test-history.js';
+import { listBuilds } from '../../integrations/teamcity.js';
+import {
+  classifyTest,
+  compareWindows,
+  failedTests,
+  getTestHistory,
+  MAX_HISTORY_RUNS,
+} from '../../integrations/test-history.js';
 import { getRecentFailures, searchTests } from '../../utils/flaky-store.js';
 import { andMore, shortTestName, textResult, toolError } from '../../utils/helpers.js';
 import { utcDay } from '../../utils/time.js';
@@ -25,17 +31,9 @@ function failRateBar(pct) {
  * @returns {Promise<string[]>}
  */
 async function recentlyFailedInTeamCity(configId, builds) {
-  const buildData = await tcApi(
-    `/app/rest/builds?locator=count:${builds},buildType:(id:${encodeURIComponent(configId)}),status:FAILURE&fields=build(id)`,
-  );
-  /** @type {Array<{ id: number }>} */
-  const failedBuilds = buildData.build || [];
-  const lists = await Promise.all(
-    failedBuilds.map((b) =>
-      tcApi(`/app/rest/testOccurrences?locator=build:(id:${b.id}),status:FAILURE&fields=testOccurrence(name)`),
-    ),
-  );
-  return lists.flatMap((l) => (l.testOccurrence || []).map((/** @type {{ name: string }} */ t) => t.name));
+  const failedBuilds = await listBuilds({ configId, count: builds, status: 'FAILURE' });
+  const lists = await Promise.all(failedBuilds.map((b) => failedTests(b.id)));
+  return lists.flatMap((l) => l.tests.map((t) => t.name || '').filter(Boolean));
 }
 
 export const flakyTestsTool = tool(

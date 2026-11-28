@@ -1,6 +1,6 @@
 import { errorText } from '../utils/helpers.js';
 import { DAY_MS } from '../utils/time.js';
-import { locatorValue, tcApi } from './teamcity.js';
+import { buildTypeLocator, locatorValue, tcApi } from './teamcity.js';
 
 // TeamCity is the single source of truth for pass/fail history. The local
 // flaky store only logs which tests failed (build notifications carry
@@ -17,6 +17,67 @@ export const MIN_RUNS = 3;
 export const MAX_HISTORY_RUNS = 60;
 
 /** @typedef {{ status: 'FAILURE' | 'SUCCESS', buildId: number | null, buildNumber: string, ts: number }} TestRun */
+
+/**
+ * @typedef {Object} TcTestOccurrence
+ * @property {string} [name]
+ * @property {string} [status]
+ * @property {boolean} [newFailure]
+ * @property {number} [duration] - milliseconds
+ * @property {string} [details] - the failure's message and stack
+ * @property {{ id?: number, number?: string, finishDate?: string }} [build]
+ */
+
+/**
+ * The failed tests of a build, with infra kills (see isInfraKill) set apart: they are the host killing a test
+ * worker, not a test failing, and must never be shown or counted as one.
+ * @param {number} buildId
+ * @param {{ newOnly?: boolean, name?: string, details?: boolean }} [options] - name: only that test;
+ *   details: include each failure's message and stack
+ * @returns {Promise<{ tests: TcTestOccurrence[], infraKills: TcTestOccurrence[], total: number }>}
+ */
+export async function failedTests(buildId, { newOnly = false, name, details = false } = {}) {
+  const locator = [
+    `build:(id:${buildId})`,
+    'status:FAILURE',
+    newOnly && 'newFailure:true',
+    name && `test:(name:${locatorValue(name)})`,
+  ]
+    .filter(Boolean)
+    .join(',');
+  const fields = `count,testOccurrence(name,newFailure,duration${details ? ',details' : ''})`;
+  const data = await tcApi(`/app/rest/testOccurrences?locator=${locator}&fields=${fields}`);
+  /** @type {TcTestOccurrence[]} */
+  const all = data.testOccurrence || [];
+  const infraKills = all.filter(isInfraKill);
+  return {
+    tests: all.filter((t) => !isInfraKill(t)),
+    infraKills,
+    total: (data.count ?? all.length) - infraKills.length,
+  };
+}
+
+/**
+ * A test's recent occurrences in a build configuration, newest first.
+ * @param {string} testName
+ * @param {string} configId
+ * @param {{ count: number, failedOnly?: boolean }} options
+ * @returns {Promise<TcTestOccurrence[]>}
+ */
+export async function testRuns(testName, configId, { count, failedOnly = false }) {
+  const locator = [
+    `test:(name:${locatorValue(testName)})`,
+    buildTypeLocator(configId),
+    failedOnly && 'status:FAILURE',
+    `count:${count}`,
+  ]
+    .filter(Boolean)
+    .join(',');
+  const data = await tcApi(
+    `/app/rest/testOccurrences?locator=${locator}&fields=testOccurrence(status,build(id,number,finishDate))`,
+  );
+  return data.testOccurrence || [];
+}
 
 /**
  * Parse a TeamCity timestamp such as `20261029T094450+0100`.
@@ -42,14 +103,7 @@ export function parseTcDate(value) {
  */
 export async function getTestHistory(testName, configId, count = 10) {
   try {
-    const data = await tcApi(
-      `/app/rest/testOccurrences?locator=test:(name:${locatorValue(testName)}),buildType:(id:${configId}),count:${count}` +
-        '&fields=testOccurrence(status,build(id,number,finishDate))',
-    );
-    /** @type {TestRun[]} */
-    /** @type {Array<{ status: string, build?: { id?: number, number?: string, finishDate?: string } }>} */
-    const occurrences = data.testOccurrence || [];
-    const runs = occurrences
+    const runs = (await testRuns(testName, configId, { count }))
       .filter((o) => o.status === 'FAILURE' || o.status === 'SUCCESS')
       .map((o) => ({
         status: /** @type {'FAILURE' | 'SUCCESS'} */ (o.status),

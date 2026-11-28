@@ -1,10 +1,15 @@
 import { baseUrl, config } from '../config.js';
 import { createTokenReader } from '../utils/tokens.js';
-import { httpRequest, requireConfigured } from './http.js';
+import { serviceClient } from './http.js';
 
 export const TC_BASE = baseUrl(config.teamcity.url);
 
-const getToken = createTokenReader('TEAMCITY_TOKEN', '.teamcity_token');
+const request = serviceClient({
+  service: 'TeamCity',
+  base: TC_BASE,
+  getToken: createTokenReader('TEAMCITY_TOKEN', '.teamcity_token'),
+  configHint: 'teamcity.url',
+});
 
 /** Requests in flight at once; TeamCity is shared by agent tools and build analysis. */
 const MAX_CONCURRENT = 4;
@@ -69,16 +74,12 @@ function limited(run) {
  * @returns {Promise<Response>}
  */
 function tcRequest(path, accept) {
-  return limited(async () => {
-    const token = getToken();
-    requireConfigured('TeamCity', { base: TC_BASE, token, configHint: 'teamcity.url' });
-    return httpRequest('TeamCity', `${TC_BASE}${path}`, {
-      headers: { Authorization: `Bearer ${token}`, Accept: accept },
-    });
-  });
+  return limited(() => request(path, { headers: { Accept: accept } }));
 }
 
 /**
+ * GET a TeamCity REST path as JSON. Prefer the typed helpers below (listBuilds, getBuild, buildChanges, and
+ * failedTests / testRuns in test-history.js) to building a locator by hand.
  * @param {string} path
  * @returns {Promise<any>} parsed JSON
  */
@@ -105,6 +106,98 @@ export async function tcFetchText(path) {
 export function locatorValue(value) {
   return `$base64:${Buffer.from(value, 'utf-8').toString('base64url')}`;
 }
+
+// ── Typed reads: the one place each TeamCity query and its fields are written ──
+
+/**
+ * @typedef {Object} TcBuild
+ * @property {number} id
+ * @property {string} [number]
+ * @property {string} [status] - SUCCESS, FAILURE, UNKNOWN
+ * @property {string} [statusText]
+ * @property {string} [state] - queued, running, finished
+ * @property {{ id?: string, name?: string }} [buildType]
+ * @property {{ date?: string, user?: { name?: string } }} [triggered]
+ * @property {string} [startDate]
+ * @property {string} [finishDate]
+ * @property {{ name?: string }} [agent]
+ * @property {{ property?: Array<{ name: string, value: string }> }} [statistics]
+ */
+/** @typedef {{ id?: string, name?: string, projectName?: string }} TcBuildType */
+
+const BUILD_FIELDS =
+  'id,number,status,statusText,state,buildType(id,name),triggered(date,user(name)),startDate,finishDate,agent(name)';
+const CONFIG_ID_RE = /^[A-Za-z0-9_.-]+$/;
+
+/**
+ * The `buildType:(id:…)` locator part for a build configuration. Config IDs are plain names; anything else is
+ * refused rather than encoded, so a model-supplied ID can never change the locator.
+ * @param {string} configId
+ * @returns {string}
+ */
+export function buildTypeLocator(configId) {
+  if (!CONFIG_ID_RE.test(configId)) throw new Error(`Invalid build configuration ID: "${configId}"`);
+  return `buildType:(id:${configId})`;
+}
+
+/**
+ * Recent builds, newest first.
+ * @param {{ configId?: string, count?: number, status?: 'SUCCESS' | 'FAILURE' }} filter
+ * @returns {Promise<TcBuild[]>}
+ */
+export async function listBuilds({ configId, count = 5, status }) {
+  const locator = [`count:${count}`, configId && buildTypeLocator(configId), status && `status:${status}`]
+    .filter(Boolean)
+    .join(',');
+  return (await tcApi(`/app/rest/builds?locator=${locator}&fields=build(${BUILD_FIELDS})`)).build || [];
+}
+
+/**
+ * One build, with its statistics (for its duration).
+ * @param {number} buildId
+ * @returns {Promise<TcBuild>}
+ */
+export const getBuild = (buildId) =>
+  tcApi(`/app/rest/builds/id:${buildId}?fields=${BUILD_FIELDS},statistics(property(name,value))`);
+
+/**
+ * The changes (commits) in a build, with their files.
+ * @param {number} buildId
+ * @returns {Promise<TcChange[]>}
+ */
+export async function buildChanges(buildId) {
+  const fields = 'change(id,version,username,user(name),date,comment,files(file(file)))';
+  return (await tcApi(`/app/rest/changes?locator=build:(id:${buildId})&fields=${fields}`)).change || [];
+}
+
+/** @returns {Promise<TcBuildType[]>} every build configuration */
+export async function listBuildConfigs() {
+  return (await tcApi('/app/rest/buildTypes?fields=buildType(id,name,projectName)')).buildType || [];
+}
+
+/**
+ * How long a build ran, in milliseconds: its net time (without waiting for an agent or artifacts) when TeamCity
+ * has it, else its total time.
+ * @param {TcBuild} build
+ * @returns {number | null}
+ */
+export function buildDurationMs(build) {
+  const props = build.statistics?.property || [];
+  const prop = props.find((p) => p.name === 'BuildDurationNetTime') || props.find((p) => p.name === 'BuildDuration');
+  return prop ? Number.parseInt(prop.value, 10) : null;
+}
+
+/**
+ * @param {string | undefined} status
+ * @returns {string} the emoji Fenix shows for a build status
+ */
+export const buildStatusEmoji = (status) => (status === 'SUCCESS' ? ':large_green_circle:' : ':red_circle:');
+
+/**
+ * Who started a build, or "auto" for a trigger (VCS, schedule).
+ * @param {TcBuild} build
+ */
+export const triggeredBy = (build) => build.triggered?.user?.name || 'auto';
 
 /**
  * Web link to a build.

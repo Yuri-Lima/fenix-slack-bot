@@ -1,13 +1,31 @@
 import { baseUrl, config } from '../config.js';
 import { createTokenReader } from '../utils/tokens.js';
-import { httpRequest, requireConfigured } from './http.js';
+import { serviceClient } from './http.js';
 
 const GL_BASE = baseUrl(config.gitlab.url);
 const PROJECT_PATH = config.gitlab.project ? encodeURIComponent(config.gitlab.project) : null;
 /** Branch used when a tool call names none. */
 export const DEFAULT_BRANCH = config.gitlab.defaultBranch;
 
-const getToken = createTokenReader('GITLAB_TOKEN', '.gitlab_token');
+/** Calls under the project, `/api/v4/projects/:id`. */
+const request = serviceClient({
+  service: 'GitLab',
+  base: GL_BASE && PROJECT_PATH ? `${GL_BASE}/api/v4/projects/${PROJECT_PATH}` : null,
+  getToken: createTokenReader('GITLAB_TOKEN', '.gitlab_token'),
+  configHint: 'gitlab.url and gitlab.project',
+  auth: (token) => ({ 'PRIVATE-TOKEN': token }),
+});
+
+/**
+ * A path with its query parameters (unset ones left out).
+ * @param {string} path
+ * @param {Record<string, string | number | boolean | undefined>} params
+ */
+const withQuery = (path, params) => {
+  const query = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v != null) query.set(k, String(v));
+  return query.size ? `${path}?${query}` : path;
+};
 
 /**
  * Sensitive paths the codebase tools never expose, as `[pattern, description]`.
@@ -40,16 +58,6 @@ export function isBlockedPath(filePath) {
     .some((segment) => BLOCKED_PATHS.some(([pattern]) => pattern.test(segment)));
 }
 
-function requireGitLab() {
-  const token = getToken();
-  requireConfigured('GitLab', {
-    base: GL_BASE && PROJECT_PATH,
-    token,
-    configHint: 'gitlab.url and gitlab.project',
-  });
-  return /** @type {string} */ (token);
-}
-
 /**
  * GET a project-scoped API path, e.g. `/search` or `/repository/tree`.
  * @param {string} projectPath - Path under `/projects/:id`
@@ -57,13 +65,7 @@ function requireGitLab() {
  * @returns {Promise<any>}
  */
 export async function glProjectApi(projectPath, params = {}) {
-  const token = requireGitLab();
-  const url = new URL(`${GL_BASE}/api/v4/projects/${PROJECT_PATH}${projectPath}`);
-  for (const [k, v] of Object.entries(params)) {
-    if (v != null) url.searchParams.set(k, String(v));
-  }
-  const res = await httpRequest('GitLab', url, { headers: { 'PRIVATE-TOKEN': token, Accept: 'application/json' } });
-  return res.json();
+  return (await request(withQuery(projectPath, params), { headers: { Accept: 'application/json' } })).json();
 }
 
 /**
@@ -73,14 +75,8 @@ export async function glProjectApi(projectPath, params = {}) {
  * @returns {Promise<string>}
  */
 export async function glRawFile(filePath, ref) {
-  const token = requireGitLab();
-  const url = new URL(
-    `${GL_BASE}/api/v4/projects/${PROJECT_PATH}/repository/files/${encodeURIComponent(filePath)}/raw`,
-  );
-  url.searchParams.set('ref', ref);
   try {
-    const res = await httpRequest('GitLab', url, { headers: { 'PRIVATE-TOKEN': token } });
-    return res.text();
+    return (await request(withQuery(`/repository/files/${encodeURIComponent(filePath)}/raw`, { ref }))).text();
   } catch (e) {
     if (/** @type {any} */ (e).status === 404) throw new Error(`File not found: ${filePath} (ref: ${ref})`);
     throw e;

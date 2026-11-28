@@ -1,6 +1,7 @@
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
-import { formatHostLogs, groupLogLines, resolveLogHost } from '../../integrations/host-logs.js';
+import { formatHostLogs, resolveLogHost } from '../../integrations/host-logs.js';
+import { groupLogLines } from '../../integrations/log-lines.js';
 
 const HOSTS = ['alpha', 'alpha-staging', 'beta', 'Gamma-01'];
 

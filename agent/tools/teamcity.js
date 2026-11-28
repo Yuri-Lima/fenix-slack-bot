@@ -2,15 +2,21 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { config } from '../../config.js';
 import {
+  buildChanges,
+  buildDurationMs,
+  buildStatusEmoji,
   buildUrl,
   changedFiles,
   commitAuthor,
   commitTitle,
-  locatorValue,
+  getBuild,
+  listBuildConfigs,
+  listBuilds,
   shortSha,
-  tcApi,
+  triggeredBy,
 } from '../../integrations/teamcity.js';
-import { clip, textResult, toolError } from '../../utils/helpers.js';
+import { failedTests } from '../../integrations/test-history.js';
+import { clip, formatDuration, textResult, toolError } from '../../utils/helpers.js';
 
 /** Example config ID for tool descriptions, from the deployment's key configs. */
 export const EXAMPLE_CONFIG = config.teamcity.keyConfigs[0]?.id || 'Project_Build';
@@ -38,26 +44,12 @@ export const listRecentBuildsTool = tool(
   },
   async ({ config_id, count = 5, status = 'any' }) => {
     try {
-      let locator = `count:${count}`;
-      if (config_id) locator += `,buildType:(id:${encodeURIComponent(config_id)})`;
-      if (status !== 'any') locator += `,status:${status}`;
-
-      const data = await tcApi(
-        `/app/rest/builds?locator=${locator}&fields=build(id,number,status,statusText,buildType(id,name),triggered(date,user(name)),startDate,finishDate,state)`,
-      );
-      const builds = data.build || [];
-
-      if (builds.length === 0) {
-        return textResult('No builds found matching the criteria.');
-      }
-
+      const builds = await listBuilds({ configId: config_id, count, status: status === 'any' ? undefined : status });
+      if (builds.length === 0) return textResult('No builds found matching the criteria.');
       const lines = builds.map((b) => {
-        const emoji = b.status === 'SUCCESS' ? ':large_green_circle:' : ':red_circle:';
-        const user = b.triggered?.user?.name || 'auto';
         const config = b.buildType?.name || b.buildType?.id || '';
-        return `${emoji} **#${b.number}** (id:${b.id}) ${config} — ${b.statusText || b.status} — triggered by ${user}`;
+        return `${buildStatusEmoji(b.status)} **#${b.number}** (id:${b.id}) ${config} — ${b.statusText || b.status} — triggered by ${triggeredBy(b)}`;
       });
-
       return textResult(lines.join('\n'));
     } catch (e) {
       return toolError('TeamCity error', e);
@@ -73,24 +65,17 @@ export const getBuildDetailsTool = tool(
   },
   async ({ build_id }) => {
     try {
-      const b = await tcApi(
-        `/app/rest/builds/id:${build_id}?fields=id,number,status,statusText,state,buildType(id,name),triggered(date,user(name)),startDate,finishDate,agent(name),statistics(property(name,value))`,
-      );
-
-      const duration = b.statistics?.property?.find((p) => p.name === 'BuildDuration');
-      const durationMin = duration ? (Number.parseInt(duration.value, 10) / 60000).toFixed(1) : '?';
-      const emoji = b.status === 'SUCCESS' ? ':large_green_circle:' : ':red_circle:';
-
+      const b = await getBuild(build_id);
+      const ms = buildDurationMs(b);
       const text =
-        `${emoji} **Build #${b.number}** (id:${b.id})\n` +
+        `${buildStatusEmoji(b.status)} **Build #${b.number}** (id:${b.id})\n` +
         `**Config:** ${b.buildType?.name || b.buildType?.id}\n` +
         `**Status:** ${b.statusText || b.status}\n` +
         `**State:** ${b.state}\n` +
-        `**Triggered by:** ${b.triggered?.user?.name || 'auto'}\n` +
+        `**Triggered by:** ${triggeredBy(b)}\n` +
         `**Agent:** ${b.agent?.name || '?'}\n` +
-        `**Duration:** ${durationMin} min\n` +
+        `**Duration:** ${ms === null ? '?' : formatDuration(ms / 1000)}\n` +
         `**Link:** ${buildUrl(b.buildType?.id, b.id)}`;
-
       return textResult(text);
     } catch (e) {
       return toolError('TeamCity error', e);
@@ -100,34 +85,28 @@ export const getBuildDetailsTool = tool(
 
 export const getBuildFailuresTool = tool(
   'teamcity_build_failures',
-  'Get the list of failed tests from a specific TeamCity build. Shows test names and whether each failure is new or pre-existing.',
+  'Get the list of failed tests from a specific TeamCity build. Shows test names and whether each failure is new ' +
+    'or pre-existing. Test workers the host killed (out of memory) are listed apart: they are not test failures.',
   {
     build_id: z.number().describe('The numeric build ID (e.g. 45628).'),
     new_only: z.boolean().describe('If true, only return NEW failures (not pre-existing). Default false.').optional(),
   },
   async ({ build_id, new_only = false }) => {
     try {
-      let locator = `build:(id:${build_id}),status:FAILURE`;
-      if (new_only) locator += ',newFailure:true';
-
-      const data = await tcApi(
-        `/app/rest/testOccurrences?locator=${locator}&fields=count,testOccurrence(name,newFailure,duration)`,
-      );
-      const tests = data.testOccurrence || [];
-      const total = data.count || 0;
-
+      const { tests, infraKills, total } = await failedTests(build_id, { newOnly: new_only });
+      const killed = infraKills.length
+        ? `\n\n:skull: ${infraKills.length} test worker(s) killed by the host (out of memory), not test failures: ${infraKills.map((t) => t.name).join(', ')}`
+        : '';
       if (tests.length === 0) {
-        return textResult(new_only ? 'No new failures in this build.' : 'No test failures in this build.');
+        return textResult((new_only ? 'No new failures in this build.' : 'No test failures in this build.') + killed);
       }
-
       const lines = tests.map((t) => {
         const tag = t.newFailure ? ':red_circle: NEW' : ':large_yellow_circle: PRE';
         const dur = t.duration ? ` (${(t.duration / 1000).toFixed(1)}s)` : '';
         return `${tag} — ${t.name}${dur}`;
       });
-
       const summary = `**${total} failed tests** (${tests.filter((t) => t.newFailure).length} new):\n\n`;
-      return textResult(summary + lines.join('\n'));
+      return textResult(summary + lines.join('\n') + killed);
     } catch (e) {
       return toolError('TeamCity error', e);
     }
@@ -142,25 +121,20 @@ export const getBuildChangesTool = tool(
   },
   async ({ build_id }) => {
     try {
-      const data = await tcApi(
-        `/app/rest/changes?locator=build:(id:${build_id})&fields=change(id,version,username,user(name),date,comment,files(file(file)))`,
-      );
-      const changes = data.change || [];
-
-      if (changes.length === 0) {
-        return textResult('No changes found in this build.');
-      }
-
+      const changes = await buildChanges(build_id);
+      if (changes.length === 0) return textResult('No changes found in this build.');
       const lines = changes.map(
         (c) => `**${commitAuthor(c)}** \`${shortSha(c)}\` — ${commitTitle(c)} (${changedFiles(c).length} files)`,
       );
-
       return textResult(`**${changes.length} change(s):**\n\n${lines.join('\n')}`);
     } catch (e) {
       return toolError('TeamCity error', e);
     }
   },
 );
+
+/** Failed tests whose details one substring search fetches. */
+const MAX_DETAIL_MATCHES = 5;
 
 export const getTestDetailTool = tool(
   'teamcity_test_detail',
@@ -171,41 +145,23 @@ export const getTestDetailTool = tool(
   },
   async ({ build_id, test_name }) => {
     try {
-      const data = await tcApi(
-        `/app/rest/testOccurrences?locator=build:(id:${build_id}),status:FAILURE,test:(name:${locatorValue(test_name)})&fields=testOccurrence(name,details,newFailure,duration)`,
-      );
-
-      let tests = data.testOccurrence || [];
-
+      const failed = (/** @type {{ tests: any[], infraKills: any[] }} */ r) => [...r.tests, ...r.infraKills];
+      let tests = failed(await failedTests(build_id, { name: test_name, details: true }));
       if (tests.length === 0) {
         // Substring match: list failure names only, then fetch details for the matches
-        const allData = await tcApi(
-          `/app/rest/testOccurrences?locator=build:(id:${build_id}),status:FAILURE&fields=testOccurrence(name)`,
-        );
-        /** @type {Array<{ name: string }>} */
-        const failed = allData.testOccurrence || [];
-        const names = failed.map((t) => t.name).filter((n) => n.toLowerCase().includes(test_name.toLowerCase()));
-        const detailed = await Promise.all(
-          names
-            .slice(0, 5)
-            .map((n) =>
-              tcApi(
-                `/app/rest/testOccurrences?locator=build:(id:${build_id}),status:FAILURE,test:(name:${locatorValue(n)})&fields=testOccurrence(name,details,newFailure,duration)`,
-              ),
-            ),
-        );
-        tests = detailed.flatMap((d) => d.testOccurrence || []);
+        const wanted = test_name.toLowerCase();
+        const names = failed(await failedTests(build_id))
+          .map((t) => t.name || '')
+          .filter((n) => n.toLowerCase().includes(wanted))
+          .slice(0, MAX_DETAIL_MATCHES);
+        const detailed = await Promise.all(names.map((n) => failedTests(build_id, { name: n, details: true })));
+        tests = detailed.flatMap(failed);
       }
-
-      if (tests.length === 0) {
-        return textResult(`No failed test matching "${test_name}" found in build ${build_id}.`);
-      }
-
+      if (tests.length === 0) return textResult(`No failed test matching "${test_name}" found in build ${build_id}.`);
       const lines = tests.map((t) => {
         const details = t.details ? clip(t.details, 1500) : 'No details available';
         return `**${t.name}**\nNew failure: ${t.newFailure ? 'Yes' : 'No'}\n\`\`\`\n${details}\n\`\`\``;
       });
-
       return textResult(lines.join('\n\n'));
     } catch (e) {
       return toolError('TeamCity error', e);
@@ -221,25 +177,13 @@ export const listBuildConfigsTool = tool(
   },
   async ({ query }) => {
     try {
-      const data = await tcApi('/app/rest/buildTypes?fields=buildType(id,name,projectName)');
-      let configs = data.buildType || [];
-
-      if (query) {
-        const q = query.toLowerCase();
-        configs = configs.filter(
-          (c) =>
-            (c.name || '').toLowerCase().includes(q) ||
-            (c.id || '').toLowerCase().includes(q) ||
-            (c.projectName || '').toLowerCase().includes(q),
-        );
-      }
-
-      if (configs.length === 0) {
+      const q = query?.toLowerCase();
+      const configs = (await listBuildConfigs()).filter(
+        (c) => !q || [c.name, c.id, c.projectName].some((v) => (v || '').toLowerCase().includes(q)),
+      );
+      if (configs.length === 0)
         return textResult(query ? `No configs matching "${query}".` : 'No build configs found.');
-      }
-
-      const lines = configs.map((c) => `\`${c.id}\` — ${c.name} (${c.projectName})`);
-      return textResult(lines.join('\n'));
+      return textResult(configs.map((c) => `\`${c.id}\` — ${c.name} (${c.projectName})`).join('\n'));
     } catch (e) {
       return toolError('TeamCity error', e);
     }

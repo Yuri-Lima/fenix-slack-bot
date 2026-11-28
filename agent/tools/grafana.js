@@ -3,8 +3,10 @@ import { z } from 'zod';
 import { config } from '../../config.js';
 import {
   collectHostEvidence,
+  configIgnoreParts,
   diagnose,
   evidenceFields,
+  HETZNER_NEXT_STEP,
   ignoredBy,
   ignoredHostMessage,
   ignoreHostNames,
@@ -13,16 +15,16 @@ import {
   logHosts,
   notableKinds,
   serverOf,
+  VERDICT_ORDER,
   VERDICT_STATUS,
 } from '../../integrations/host-health.js';
 import { formatHostLogs, MAX_LOG_MINUTES, readHostLogs, resolveLogHost } from '../../integrations/host-logs.js';
 import { collectPostgresEvidence, postgresLine, postgresVerdicts } from '../../integrations/postgres-health.js';
 import { END_FORMS, parseEnd } from '../../utils/expiry.js';
-import { clip, textResult, toolError } from '../../utils/helpers.js';
+import { clip, settle, textResult, toolError } from '../../utils/helpers.js';
 import { addedIgnoreParts, addIgnorePart, removeIgnorePart } from '../../utils/ignore-hosts-store.js';
 import { clock, dayLabel, endLabel, nowSec, parseLocalTime, utcDay } from '../../utils/time.js';
 
-const STATUS_ORDER = ['down', 'action', 'watch', 'false-alarm'];
 /** How far back to look for a server that sent nothing in the requested window. */
 const LOOKBACK_DAYS = 7;
 /** Error line length handed to the model; enough for the cause, cheap in tokens. */
@@ -72,14 +74,14 @@ export const hostHealthTool = tool(
       const start = until.sec - minutes * 60;
       const [evidence, pg] = await Promise.all([
         collectHostEvidence(host, { start, end: until.sec }),
-        collectPostgresEvidence(host, { start, end: until.sec }).catch(() => null),
+        settle(collectPostgresEvidence(host, { start, end: until.sec })),
       ]);
       if (evidence.reachability.nodeLastSeen === null && evidence.cpus === null) {
         const lastSeen = await lastSeenWithin(host, LOOKBACK_DAYS);
         return lastSeen
           ? textResult(
               `${host} is unreachable: no host metrics since ${dayLabel(lastSeen)} ${clock(lastSeen)} (${config.timeZone}). ` +
-                'Check the server in the Hetzner console (power, network, disk full).',
+                `${HETZNER_NEXT_STEP}.`,
             )
           : textResult(`No metrics for "${host}" in the last ${LOOKBACK_DAYS} days. Check the server name.`, true);
       }
@@ -91,7 +93,7 @@ export const hostHealthTool = tool(
             .concat(pg ? postgresVerdicts(host, pg, until.sec) : [])
             .map((v) => [v.title, v]),
         ).values(),
-      ].sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status));
+      ].sort((a, b) => VERDICT_ORDER.indexOf(a.status) - VERDICT_ORDER.indexOf(b.status));
       const lines = [
         end
           ? `${host}, ${dayLabel(start)} ${clock(start)}–${clock(until.sec)} (${config.timeZone}):`
@@ -180,7 +182,7 @@ const NAME_PART = /^[a-z0-9][a-z0-9._-]{1,62}$/;
  * @returns {Promise<ServerMatches | null>}
  */
 async function serversMatching(part, exact) {
-  const known = await logHosts().catch(() => null);
+  const known = await settle(logHosts());
   if (!known) return null;
   const containing = known.filter((h) => h.toLowerCase().includes(part)).sort();
   if (!exact) return { matches: containing, similar: [], known: known.length };
@@ -259,7 +261,7 @@ export function createIgnoreHostsTool(actor) {
     async ({ action, part, exact = false, duration, until }) => {
       try {
         if (action === 'list') {
-          const fromConfig = config.grafana.ignoreHosts.map((p) => String(p).toLowerCase());
+          const fromConfig = configIgnoreParts();
           const added = addedIgnoreParts();
           if (!fromConfig.length && !added.length) return textResult('No servers are excluded from Grafana analysis.');
           const lines = [];
@@ -269,7 +271,7 @@ export function createIgnoreHostsTool(actor) {
             const kind = a.exact ? 'exact name; ' : '';
             lines.push(`• "${a.part}" (${kind}added by ${a.addedBy}, ${utcDay(new Date(a.addedAt))}; ${ends})`);
           }
-          const known = await logHosts().catch(() => null);
+          const known = await settle(logHosts());
           const excluded = known ? known.filter((h) => ignoredBy(h)).sort() : null;
           const now = excluded
             ? `\nServers excluded right now (${excluded.length} of ${known?.length}): ${excluded.join(', ') || 'none'}.`
@@ -287,7 +289,7 @@ export function createIgnoreHostsTool(actor) {
 
         if (action === 'remove') {
           if (removeIgnorePart(value)) return textResult(`Removed "${value}": matching servers are analysed again.`);
-          if (config.grafana.ignoreHosts.some((p) => String(p).toLowerCase() === value)) {
+          if (configIgnoreParts().includes(value)) {
             return textResult(
               `"${value}" comes from fenix.config.json (grafana.ignoreHosts); remove it there and deploy.`,
               true,
@@ -300,7 +302,7 @@ export function createIgnoreHostsTool(actor) {
         }
 
         // add
-        if (config.grafana.ignoreHosts.some((p) => String(p).toLowerCase() === value)) {
+        if (configIgnoreParts().includes(value)) {
           return textResult(`"${value}" is already excluded in fenix.config.json, with no end.`);
         }
         const end = ignoreEnd({ duration, until });

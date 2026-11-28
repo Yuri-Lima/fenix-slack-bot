@@ -1,26 +1,36 @@
 import { config } from '../../config.js';
 import {
+  buildChanges,
+  buildDurationMs,
   buildUrl,
   changedFiles,
   commitAuthor,
   commitTitle,
-  locatorValue,
+  getBuild,
+  listBuilds,
   shortSha,
   TC_BASE,
-  tcApi,
   tcFetchText,
 } from '../../integrations/teamcity.js';
-import { classifyTest, getTestHistory, INFRA_KILL_NAME_SUFFIX, isInfraKill } from '../../integrations/test-history.js';
+import {
+  classifyTest,
+  failedTests,
+  getTestHistory,
+  INFRA_KILL_NAME_SUFFIX,
+  isInfraKill,
+  testRuns,
+} from '../../integrations/test-history.js';
 import { recordBuildResults } from '../../utils/flaky-store.js';
-import { andMore, clip, errorText, shortTestName } from '../../utils/helpers.js';
+import { andMore, clip, errorText, formatDuration, shortTestName } from '../../utils/helpers.js';
 import { recordUsage, ruleBasedRun } from '../../utils/usage-store.js';
 
-const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escapeRegExp = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Derived from buildUrl() so link format and link parsing cannot drift apart
 const BUILD_URL_RE = TC_BASE
   ? new RegExp(escapeRegExp(buildUrl('CONFIG', 'BUILD')).replace('CONFIG', '([^/|>]+)').replace('BUILD', '(\\d+)'))
   : null;
 
+/** @param {string} text */
 function parseBuildUrl(text) {
   const match = BUILD_URL_RE && text.match(BUILD_URL_RE);
   if (!match) return null;
@@ -41,10 +51,10 @@ const BUILD_FILES_CACHE_MAX = 500;
 async function filesChangedInBuild(buildId) {
   const cached = buildFilesCache.get(buildId);
   if (cached) return cached;
+  /** @type {string[]} */
   let files = [];
   try {
-    const data = await tcApi(`/app/rest/changes?locator=build:(id:${buildId})&fields=change(files(file(file)))`);
-    files = (data.change || []).flatMap(changedFiles);
+    files = (await buildChanges(buildId)).flatMap(changedFiles);
   } catch {
     return [];
   }
@@ -59,6 +69,10 @@ async function filesChangedInBuild(buildId) {
  * For new failing tests, find past builds where they also failed and count
  * how often each file changed in those builds: lowercased filePath -> count.
  * Lookups run in parallel (the TeamCity client caps concurrency).
+ * @param {TestOccurrence[]} newFailures
+ * @param {string} configId
+ * @param {number} currentBuildId
+ * @returns {Promise<Map<string, number>>}
  */
 async function getHistoricalCorrelation(newFailures, configId, currentBuildId) {
   const names = newFailures
@@ -66,13 +80,14 @@ async function getHistoricalCorrelation(newFailures, configId, currentBuildId) {
     .map((t) => t.name || '')
     .filter(Boolean);
 
+  /** @type {number[][]} */
   const pastBuildLists = await Promise.all(
     names.map(async (name) => {
       try {
-        const occData = await tcApi(
-          `/app/rest/testOccurrences?locator=test:(name:${locatorValue(name)}),buildType:(id:${configId}),status:FAILURE,count:8&fields=testOccurrence(build(id))`,
+        const runs = await testRuns(name, configId, { count: 8, failedOnly: true });
+        const ids = /** @type {number[]} */ (
+          runs.map((o) => o.build?.id).filter((id) => id !== undefined && id !== currentBuildId)
         );
-        const ids = (occData.testOccurrence || []).map((o) => o.build?.id).filter((id) => id && id !== currentBuildId);
         return [...new Set(ids)].slice(0, 5);
       } catch {
         return [];
@@ -101,7 +116,12 @@ async function getHistoricalCorrelation(newFailures, configId, currentBuildId) {
  * "WarehouseService (e2e) > stock" -> ["warehouse"]
  * "document-line-item.e2e-spec > ..." -> ["document-line-item"]
  */
+/**
+ * @param {string} testName
+ * @returns {string[]}
+ */
 function extractSourcePatterns(testName) {
+  /** @type {Set<string>} */
   const patterns = new Set();
 
   const classMatch = testName.match(/(\w+?)(?:Resolver|Service|Controller|Guard|Module|Plugin|Component|Pipe)/i);
@@ -124,6 +144,10 @@ function extractSourcePatterns(testName) {
   return [...patterns];
 }
 
+/**
+ * @param {string} filePath
+ * @param {string[]} patterns
+ */
 function fileMatchesPatterns(filePath, patterns) {
   const lower = filePath.toLowerCase();
   for (const p of patterns) {
@@ -144,6 +168,7 @@ function fileMatchesPatterns(filePath, patterns) {
 
 // ── Keyword extraction ──────────────────────────────────────────────────
 
+/** @param {TestOccurrence} test */
 function extractTestKeywords(test) {
   const name = test?.name || '';
   const short = shortTestName(name).toLowerCase();
@@ -159,6 +184,10 @@ function extractTestKeywords(test) {
 /**
  * Score how likely a commit caused the new failures.
  * Returns { score, evidence[] } where evidence explains the signals found.
+ * @param {import('../../integrations/teamcity.js').TcChange} commit
+ * @param {TestOccurrence[]} newFailures
+ * @param {Map<string, number>} historicalFileFreq
+ * @returns {{ score: number, evidence: string[] }}
  */
 function scoreCommitRelevance(commit, newFailures, historicalFileFreq) {
   const files = changedFiles(commit).map((f) => f.toLowerCase());
@@ -305,6 +334,7 @@ export function classifyBuildInfraFailure(statusText, buildLogErrors = []) {
 
 // ── Error-to-commit scoring (bilingual codebase: German errors, English code) ──
 
+/** @type {Array<[RegExp, string[]]>} German domain words in errors -> the English names the code uses */
 const DOMAIN_TERMS = [
   [/bankkonto|bankverbindung/i, ['bank-account', 'bankaccount', 'bank_account']],
   [/mandant/i, ['tenant']],
@@ -440,6 +470,10 @@ export function scoreCommitsForError(commits, errorText) {
 
 // ── Build log helpers ──────────────────────────────────────────────────
 
+/**
+ * @param {string} logText
+ * @returns {string[]}
+ */
 export function extractBuildLogErrors(logText) {
   const DOCKER_NOISE =
     /\[[\w-]+ packages \d+\/\d+\]|RUN\s+(npm install|for i in|apk\s)|corepack\s+(prepare|enable)|yarn (install|cache|--version)|node_modules.*created by|echo "ERROR:/i;
@@ -483,32 +517,37 @@ export function extractBuildLogErrors(logText) {
  *
  * @returns {Promise<{buildId: number, buildNumber: string, priorFailures: number, lastGreenNumber: string | null, boundary: 'green' | 'other-error' | 'horizon'} | null>}
  */
-async function findErrorOrigin(configId, currentBuildId, currentFingerprint) {
+async function findErrorOrigin(
+  /** @type {string} */ configId,
+  /** @type {number} */ currentBuildId,
+  /** @type {string | null} */ currentFingerprint,
+) {
   if (!currentFingerprint) return null;
 
-  let data;
+  /** @type {import('../../integrations/teamcity.js').TcBuild[]} */
+  let builds;
   try {
-    data = await tcApi(
-      `/app/rest/builds?locator=buildType:(id:${configId}),count:20&fields=build(id,number,status,statusText)`,
-    );
+    builds = await listBuilds({ configId, count: 20 });
   } catch {
     return null;
   }
 
-  const builds = data.build || [];
   const idx = builds.findIndex((b) => b.id === currentBuildId);
   const earlier = idx >= 0 ? builds.slice(idx + 1) : builds.filter((b) => b.id !== currentBuildId);
 
+  /** @type {import('../../integrations/teamcity.js').TcBuild | null} */
   let origin = null;
   let matchCount = 0;
+  /** @type {string | null} */
   let lastGreenNumber = null;
+  /** @type {'green' | 'other-error' | 'horizon'} */
   let boundary = 'horizon';
 
   for (const b of earlier) {
     if (b.status === 'SUCCESS') {
       if (origin) {
         boundary = 'green';
-        lastGreenNumber = b.number;
+        lastGreenNumber = b.number ?? null;
       }
       break;
     }
@@ -522,20 +561,10 @@ async function findErrorOrigin(configId, currentBuildId, currentFingerprint) {
   }
 
   if (!origin) return null;
-  return { buildId: origin.id, buildNumber: origin.number, priorFailures: matchCount, lastGreenNumber, boundary };
+  return { buildId: origin.id, buildNumber: origin.number ?? '', priorFailures: matchCount, lastGreenNumber, boundary };
 }
 
 // ── Build analysis ──────────────────────────────────────────────────────
-
-const CHANGE_FIELDS = 'change(id,version,username,user(name),comment,files(file(file)))';
-
-/**
- * @param {number} buildId
- * @returns {Promise<{ change?: import('../../integrations/teamcity.js').TcChange[] }>}
- */
-function fetchBuildChanges(buildId) {
-  return tcApi(`/app/rest/changes?locator=build:(id:${buildId})&fields=${CHANGE_FIELDS}`);
-}
 
 /**
  * @param {import('../../integrations/teamcity.js').TcChange} change
@@ -543,23 +572,24 @@ function fetchBuildChanges(buildId) {
  */
 const hasFiles = (change) => changedFiles(change).length > 0;
 
-/** @typedef {{ name?: string, newFailure?: boolean, duration?: number, details?: string }} TestOccurrence */
+/** @typedef {import('../../integrations/test-history.js').TcTestOccurrence} TestOccurrence */
 
+/**
+ * Everything formatAnalysis needs about a failed build.
+ * @param {number} buildId
+ * @param {string} configId
+ */
 async function analyzeBuild(buildId, configId) {
-  const [details, failures, changes] = await Promise.all([
-    tcApi(
-      `/app/rest/builds/id:${buildId}?fields=id,number,status,statusText,buildType(id,name),triggered(date,user(name)),agent(name),statistics(property(name,value))`,
-    ),
-    tcApi(
-      `/app/rest/testOccurrences?locator=build:(id:${buildId}),status:FAILURE&fields=count,testOccurrence(name,newFailure,duration,details)`,
-    ),
-    fetchBuildChanges(buildId),
+  const [details, failed, changeList] = await Promise.all([
+    getBuild(buildId),
+    failedTests(buildId, { details: true }),
+    buildChanges(buildId),
   ]);
-
-  /** @type {TestOccurrence[]} */
-  const tests = failures.testOccurrence || [];
   // Infra kills (host OOM) are no test failures: no flaky history, no commit correlation.
-  const realTests = tests.filter((t) => !isInfraKill(t));
+  const realTests = failed.tests;
+  const tests = [...failed.tests, ...failed.infraKills];
+  const failures = { testOccurrence: tests };
+  const changes = { change: changeList };
   const toCheck = realTests.slice(0, 15);
   const flakyMap = new Map();
 
@@ -581,6 +611,7 @@ async function analyzeBuild(buildId, configId) {
     historicalFileFreq = await getHistoricalCorrelation(newFailures, configId, buildId);
   }
 
+  /** @type {string[]} */
   let buildLogErrors = [];
   let errorOrigin = null;
   let originChanges = null;
@@ -599,8 +630,7 @@ async function analyzeBuild(buildId, configId) {
 
     if (errorOrigin) {
       try {
-        const oc = await fetchBuildChanges(errorOrigin.buildId);
-        originChanges = (oc.change || []).filter(hasFiles);
+        originChanges = (await buildChanges(errorOrigin.buildId)).filter(hasFiles);
         if (originChanges.length === 0) originChanges = null;
       } catch {
         originChanges = null;
@@ -654,7 +684,9 @@ function pushAuthorRanking(lines, scored) {
     const rank = MEDALS[i] || `#${i + 1}`;
     const n = data.commits.length;
     lines.push(`  ${rank} *${author}* (${n} commit${n > 1 ? 's' : ''}, ${data.totalFiles} files)`);
-    const top = data.commits.sort((a, b) => b.score - a.score).slice(0, COMMITS_PER_AUTHOR);
+    const top = data.commits
+      .sort((/** @type {any} */ a, /** @type {any} */ b) => b.score - a.score)
+      .slice(0, COMMITS_PER_AUTHOR);
     for (const { commit } of top) {
       lines.push(`      \`${shortSha(commit)}\` ${clip(commitTitle(commit), 100)}`);
     }
@@ -681,6 +713,11 @@ function infraKillLabel(name) {
   return shortTestName(full);
 }
 
+/**
+ * The build analysis as Slack mrkdwn.
+ * @param {Awaited<ReturnType<typeof analyzeBuild>>} analysis
+ * @returns {string}
+ */
 export function formatAnalysis({
   details,
   failures,
@@ -699,11 +736,7 @@ export function formatAnalysis({
   const tests = occurrences.filter((t) => !isInfraKill(t));
   const commits = changes.change || [];
 
-  const netProp = b.statistics?.property?.find((p) => p.name === 'BuildDurationNetTime');
-  const fallbackProp = b.statistics?.property?.find((p) => p.name === 'BuildDuration');
-  const durationMs = Number.parseInt((netProp || fallbackProp)?.value || '0', 10);
-  const totalMin = Math.round(durationMs / 60000);
-  const durationMin = totalMin >= 60 ? `${Math.floor(totalMin / 60)}h ${totalMin % 60}m` : `${totalMin} min`;
+  const durationMin = formatDuration((buildDurationMs(b) ?? 0) / 1000);
 
   const newFailures = tests.filter((t) => t.newFailure);
   const preExisting = tests.filter((t) => !t.newFailure);
@@ -879,10 +912,12 @@ export function formatAnalysis({
  * @param {import('@slack/bolt').AllMiddlewareArgs & import('@slack/bolt').SlackEventMiddlewareArgs<'message'>} args
  */
 export async function handleTeamCityNotify({ client, event, logger }) {
-  if (!config.teamcity.botId || event.bot_id !== config.teamcity.botId) return;
-  if (!event.text?.includes('*failed*')) return;
+  // TeamCity's notifications are bot messages: they carry bot_id and text
+  const message = /** @type {{ bot_id?: string, text?: string, channel: string, ts: string }} */ (event);
+  if (!config.teamcity.botId || message.bot_id !== config.teamcity.botId) return;
+  if (!message.text?.includes('*failed*')) return;
 
-  const parsed = parseBuildUrl(event.text);
+  const parsed = parseBuildUrl(message.text);
   if (!parsed) return;
 
   const startedAt = Date.now();
@@ -893,10 +928,14 @@ export async function handleTeamCityNotify({ client, event, logger }) {
     if (allTests.length > 0) {
       try {
         // recordBuildResults drops infra kills (details carry Jest's SIGKILL message)
-        const results = allTests.map((t) => ({ name: t.name, status: 'FAILURE', details: t.details }));
+        const results = allTests.map((t) => ({
+          name: t.name || '',
+          status: /** @type {const} */ ('FAILURE'),
+          details: t.details,
+        }));
         recordBuildResults(parsed.configId, parsed.buildId, analysis.details.number || '', results, shortTestName);
       } catch (storeErr) {
-        logger.error(`Flaky store write failed: ${storeErr}`);
+        logger.error(`Flaky store write failed: ${errorText(storeErr)}`);
       }
     }
 

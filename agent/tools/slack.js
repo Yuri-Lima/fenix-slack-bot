@@ -2,7 +2,7 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { config } from '../../config.js';
 import { cachedFor } from '../../utils/cache.js';
-import { errorText, textResult, toolError } from '../../utils/helpers.js';
+import { errorText, settle, textResult, toolError } from '../../utils/helpers.js';
 import { displayName, slackList, USER_ID_RE, uploadFileToSlack } from '../../utils/slack.js';
 import { clock, dayLabel, nowSec } from '../../utils/time.js';
 
@@ -177,7 +177,7 @@ export function createSlackDirectory(client) {
     return { userId: /** @type {string} */ (auth.user_id), handle, name: info.user?.real_name || handle };
   });
   /** @returns {Promise<BotIdentity | null>} */
-  const bot = () => identity().catch(() => null);
+  const bot = () => settle(identity());
 
   const members = cachedFor(DIRECTORY_TTL_MS, async () => {
     /** @type {any[]} */

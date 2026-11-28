@@ -3,7 +3,7 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { pipeline } from 'node:stream/promises';
 import { config } from '../config.js';
-import { FETCH_TIMEOUT_MS } from '../integrations/http.js';
+import { httpRequest as apiRequest, FETCH_TIMEOUT_MS } from '../integrations/http.js';
 import { sniffFile, textChecker } from './file-type.js';
 import { errorText, maskSecrets } from './helpers.js';
 
@@ -258,12 +258,11 @@ export const slackFileRef = (f) => ({
  */
 export async function downloadSlackFile(token, url) {
   if (!SLACK_FILE_URL.test(url)) throw new Error('not a Slack file link');
-  const res = await fetch(url, {
+  // Files can be large, so downloads get longer than API calls
+  const res = await apiRequest('Slack', url, {
     headers: { Authorization: `Bearer ${token}` },
-    // Files can be large, so downloads get longer than API calls
-    signal: AbortSignal.timeout(2 * FETCH_TIMEOUT_MS),
+    timeoutMs: 2 * FETCH_TIMEOUT_MS,
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return { data: Buffer.from(await res.arrayBuffer()), contentType: res.headers.get('content-type') ?? '' };
 }
 

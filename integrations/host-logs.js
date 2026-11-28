@@ -2,7 +2,8 @@ import { config } from '../config.js';
 import { clip, compact } from '../utils/helpers.js';
 import { clock, dayLabel, nowSec } from '../utils/time.js';
 import { lokiInstant, lokiRange } from './grafana.js';
-import { ERROR_LINE_RE, logPattern, q, re, readableLogLine } from './host-health.js';
+import { ERROR_LINE_RE, groupLogLines, totalLines, volumeByService } from './log-lines.js';
+import { q, re } from './promql.js';
 
 // Recent logs of one server from Loki, condensed for the agent: the host name a person
 // typed is resolved to a Loki `host`, repeated lines are grouped, and the result is a
@@ -16,7 +17,6 @@ const MAX_LINES = 500;
 const MAX_GROUPS = 40;
 /** Characters per shown line. */
 const MAX_LINE_CHARS = 250;
-const PROBLEM_RE = new RegExp(ERROR_LINE_RE.replace('(?i)', ''), 'i');
 
 /** Lower-case letters and digits only, so "WEB-01", "web01" and "host-E-web-01" can be compared. */
 const norm = (/** @type {string} */ s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -42,56 +42,14 @@ export function resolveLogHost(name, hosts) {
 }
 
 /**
- * @typedef {Object} LogGroup
- * @property {string} service
- * @property {string} sample - Latest occurrence, readable
- * @property {number} count
- * @property {number} first - Unix seconds
- * @property {number} last - Unix seconds
- * @property {boolean} problem - Looks like an error, timeout, kill, ...
- */
-
-/**
  * @typedef {Object} HostLogs
  * @property {string} host
  * @property {number} start
  * @property {number} end
  * @property {Record<string, number>} byService - Lines per service in the whole window
  * @property {number} read - Lines read and grouped (the newest, up to MAX_LINES)
- * @property {LogGroup[]} groups - Oldest first
+ * @property {import('./log-lines.js').LogGroup[]} groups - Oldest first
  */
-
-/**
- * Group log lines that differ only in numbers, ids and times.
- * @param {import('./grafana.js').LokiStream[]} streams
- * @returns {{ read: number, groups: LogGroup[] }}
- */
-export function groupLogLines(streams) {
-  /** @type {Map<string, LogGroup>} */
-  const groups = new Map();
-  let read = 0;
-  for (const stream of streams) {
-    const service = stream.stream.service || 'unknown';
-    for (const [ns, line] of stream.values) {
-      read++;
-      const at = Number(ns) / 1e9;
-      const sample = readableLogLine(line);
-      const key = `${service}\n${logPattern(sample)}`;
-      const g = groups.get(key);
-      if (!g) {
-        groups.set(key, { service, sample, count: 1, first: at, last: at, problem: PROBLEM_RE.test(sample) });
-        continue;
-      }
-      g.count++;
-      if (at < g.first) g.first = at;
-      if (at >= g.last) {
-        g.last = at;
-        g.sample = sample;
-      }
-    }
-  }
-  return { read, groups: [...groups.values()].sort((a, b) => a.first - b.first) };
-}
 
 /**
  * Read one host's logs for the `minutes` before `end` (default now).
@@ -109,10 +67,7 @@ export async function readHostLogs(host, { minutes, end: until, service, search,
     lokiInstant(`sum by (service) (count_over_time(${expr} [${minutes}m]))`, end),
     lokiRange(expr, start, end, MAX_LINES, 'backward'),
   ]);
-  const byService = Object.fromEntries(
-    volume.map((s) => [s.metric.service || 'unknown', Math.round(Number(s.value[1]))]),
-  );
-  return { host, start, end, byService, ...groupLogLines(streams) };
+  return { host, start, end, byService: volumeByService(volume), ...groupLogLines(streams) };
 }
 
 /**
@@ -128,7 +83,7 @@ export function formatHostLogs(logs, { service, search, problemsOnly } = {}) {
     problemsOnly && 'problem lines only',
     search && `lines containing "${search}"`,
   ].filter(Boolean);
-  const total = Object.values(logs.byService).reduce((a, b) => a + b, 0);
+  const total = totalLines(logs.byService);
   // Windows that are not today's carry the date; "last" only for a window ending now
   const today = dayLabel(nowSec()) === dayLabel(logs.end);
   const recent = nowSec() - logs.end < 60;

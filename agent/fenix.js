@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { baseUrl, config, resolvePath } from '../config.js';
+import { config, resolvePath } from '../config.js';
 import { BLOCKED_PATHS_DESCRIPTION } from '../integrations/gitlab.js';
 import { BROKEN_MIN_RATE, FLAKY_MIN_RATE, MIN_RUNS } from '../integrations/test-history.js';
-import { attachSlackFiles } from '../integrations/youtrack.js';
+import { attachSlackFiles, DEFAULT_TYPE, issueUrl, YT_PROJECT } from '../integrations/youtrack.js';
 import { threadKey } from '../thread-context/index.js';
 import {
   addFeedback,
@@ -41,8 +41,6 @@ const MCP_PREFIX = 'mcp__fenix-tools__';
 let activeAgents = 0;
 const threadLocks = new Set();
 
-/** @param {number} rate */
-const YT_PROJECT = config.youtrack.project;
 /** Most files youtrack_attach_files copies in one call. */
 const MAX_ATTACH_FILES = 10;
 const KEY_CONFIGS = config.teamcity.keyConfigs;
@@ -113,7 +111,7 @@ You have direct access to the team's YouTrack instance (project key: ${YT_PROJEC
 **Available tools:**
 - \`youtrack_search\` — search with YouTrack query language (e.g. "project: ${YT_PROJECT} for: me #Unresolved")
 - \`youtrack_get_issue\` — full details for a specific issue (${YT_PROJECT}-1234)
-- \`youtrack_create_issue\` — create new tickets (defaults to project ${YT_PROJECT}, type Task)
+- \`youtrack_create_issue\` — create new tickets (defaults to project ${YT_PROJECT}, type ${DEFAULT_TYPE})
 - \`youtrack_update_issue\` — change state, assignee, priority, or add comments
 - \`youtrack_my_issues\` — quick shortcut for someone's open issues
 - \`youtrack_attach_files\` — attach the files people shared in this Slack thread (screenshots, PDFs, logs) to an \
@@ -133,7 +131,7 @@ issue; Slack copies them straight to YouTrack
 - \`project: ${YT_PROJECT} created: {This week}\` — recently created
 - \`project: ${YT_PROJECT} Type: Bug #Unresolved\` — open bugs
 
-**Link format:** ${baseUrl(config.youtrack.url) ?? '<youtrack-url>'}/issue/${YT_PROJECT}-XXXX
+**Link format:** ${issueUrl(`${YT_PROJECT}-XXXX`)}
 
 ## CODEBASE
 You have read-only access to the team's GitLab repository (${config.gitlab.project ?? 'not configured'}).
@@ -535,7 +533,7 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
         const chosen = wanted.slice(0, MAX_ATTACH_FILES);
         const { attached, skipped } = await attachSlackFiles(
           /** @type {string} */ (deps.client.token),
-          issue_id.trim().toUpperCase(),
+          issue_id,
           chosen,
         );
         const notes = [

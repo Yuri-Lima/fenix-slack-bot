@@ -1,9 +1,11 @@
 import { config } from '../config.js';
 import { cachedFor } from '../utils/cache.js';
-import { compact, maskSecrets, percent } from '../utils/helpers.js';
+import { compact, percent, settle } from '../utils/helpers.js';
 import { addedIgnoreParts } from '../utils/ignore-hosts-store.js';
 import { clock, DAY_SEC, endLabel, nowSec } from '../utils/time.js';
 import { lokiInstant, lokiLabelValues, lokiRange, promQuery, promRange } from './grafana.js';
+import { ERROR_LINE_RE, groupLogLines, totalLines, volumeByService } from './log-lines.js';
+import { firstValue, instance, q, REAL_FS } from './promql.js';
 
 // Evidence about one host over a time window, gathered from Prometheus
 // (node_exporter, Phoenix health exporter) and Loki, plus the diagnosis that
@@ -12,8 +14,6 @@ import { lokiInstant, lokiLabelValues, lokiRange, promQuery, promRange } from '.
 
 /** Seconds of context collected before an alert started. */
 export const LEAD_IN_SEC = 15 * 60;
-/** LogQL regex for lines that report a problem. */
-export const ERROR_LINE_RE = '(?i)(error|exception|fatal|panic|killed|oom|timeout|refused|unreachable)';
 const MAX_ERROR_LINES = 300;
 /** Errors that explain tasks waiting without using CPU (load average up, CPU idle). */
 const WAIT_CAUSE_RE = /pool exhausted|timed? ?out|connection reset|connection refused|deadlock|lock wait/i;
@@ -51,26 +51,19 @@ export function alertKind(title) {
   return 'other';
 }
 
-/**
- * Escape a value for a PromQL/LogQL double-quoted string.
- * @param {string} value
- * @returns {string}
- */
-export const q = (value) => value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-
-/**
- * Escape a host name for use inside a regex label matcher.
- * @param {string} value
- * @returns {string}
- */
-export const re = (value) => q(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+/** What alerts and the health exporter's `instance` add to a server's name. */
+export const HEALTH_EXPORTER_SUFFIX = '-health-exporter';
 
 /**
  * The server a host name stands for: alerts name the health exporter ("alpha-health-exporter") for server "alpha".
  * @param {string} host
  * @returns {string}
  */
-export const serverOf = (host) => host.replace(/-health-exporter$/, '');
+export const serverOf = (host) =>
+  host.endsWith(HEALTH_EXPORTER_SUFFIX) ? host.slice(0, -HEALTH_EXPORTER_SUFFIX.length) : host;
+
+/** The server name parts fenix.config.json excludes (`grafana.ignoreHosts`), lowercase. */
+export const configIgnoreParts = () => config.grafana.ignoreHosts.map((p) => String(p).toLowerCase());
 
 /**
  * Every server name part excluded from analysis, lowercase: `grafana.ignoreHosts` from fenix.config.json
@@ -79,7 +72,7 @@ export const serverOf = (host) => host.replace(/-health-exporter$/, '');
  */
 export function ignoreHostParts() {
   const parts = [
-    ...config.grafana.ignoreHosts,
+    ...configIgnoreParts(),
     ...addedIgnoreParts()
       .filter((a) => !a.exact)
       .map((a) => a.part),
@@ -148,13 +141,6 @@ export async function lokiHostFor(host) {
 }
 
 /**
- * @template T
- * @param {Promise<T>} promise
- * @returns {Promise<T | null>}
- */
-const settle = (promise) => promise.catch(() => null);
-
-/**
  * @param {import('./grafana.js').PromSeries[] | null} series
  * @returns {Array<[number, number]>}
  */
@@ -184,50 +170,6 @@ function avgIn(pts, from, to) {
   return inside.length ? inside.reduce((a, b) => a + b, 0) / inside.length : null;
 }
 
-/** Longest log line kept as a sample; display code shortens it further. */
-const MAX_SAMPLE_CHARS = 1000;
-
-/**
- * A log line as people should read it: no colour codes, no leading timestamp or nginx
- * worker ids, no client IP, no secrets, and health-check JSON without the components that
- * are up, so the failing part comes first.
- * @param {string} line
- * @returns {string}
- */
-export function readableLogLine(line) {
-  return (
-    maskSecrets(line)
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: strips ANSI color codes, which start with ESC (\x1b)
-      .replace(/\x1b\[[0-9;]*m/g, '')
-      // Leading timestamps: ISO, nginx (2026/11/13 17:38:24), Phoenix (11/13/26, 3:47 P11 -)
-      .replace(/^\s*\d{4}-\d\d-\d\d[T ][\d:.,]+Z?\s*/, '')
-      .replace(/^\s*\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d\s*/, '')
-      .replace(/^\s*\d\d?\/\d\d?\/\d\d(\d\d)?,? \d\d?:\d\d(:\d\d)?(\s+[A-Z]\w*)?\s*-?\s*/, '')
-      // nginx "37#37: *954 " worker/connection ids and the client address
-      .replace(/\b\d+#\d+: (\*\d+ )?/, '')
-      .replace(/,? client: [^,]+,/, ',')
-      // Health-check JSON: drop the components that are fine
-      .replace(/"[\w-]+":\{"status":"up"\},?/g, '')
-      .replace(/,\}/g, '}')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, MAX_SAMPLE_CHARS)
-  );
-}
-
-/**
- * Collapse a log line into a pattern so repeats group together.
- * @param {string} line
- * @returns {string}
- */
-export function logPattern(line) {
-  return readableLogLine(line)
-    .replace(/\d{4}-\d\d-\d\d[T ][\d:.,]+Z?/g, '<time>')
-    .replace(/\b[0-9a-f]{8,}\b/gi, '<id>')
-    .replace(/\b\d+(\.\d+)*\b/g, '<n>')
-    .slice(0, 160);
-}
-
 /**
  * @typedef {Object} HostEvidence
  * @property {string} host
@@ -245,7 +187,7 @@ export function logPattern(line) {
  * @property {Array<{ mount: string, usedPct: number, growthGbPerDay: number | null, daysToFull: number | null }>} filesystems
  * @property {{ nodeUp: boolean | null, nodeLastSeen: number | null, exporterUp: boolean | null }} reachability
  * @property {Array<{ check: string, now: number, minInWindow: number }>} healthChecks
- * @property {{ byService: Record<string, number>, errorCount: number, topErrors: Array<{ pattern: string, sample: string, count: number, service: string }> } | null} logs
+ * @property {{ byService: Record<string, number>, errorCount: number, topErrors: import('./log-lines.js').LogGroup[] } | null} logs
  */
 
 /**
@@ -259,9 +201,12 @@ export async function collectHostEvidence(host, { start, end }) {
   const to = Math.min(end ?? start + MAX_WINDOW_SEC, now);
   const from = start - LEAD_IN_SEC;
   const step = Math.max(30, Math.round((to - from) / 40));
-  const H = q(host);
-  const L = q(await lokiHostFor(host));
+  const I = instance(host);
+  // The Loki host name is looked up while the Prometheus queries already run
+  const lokiHost = lokiHostFor(host).then(q);
   const windowSec = Math.max(60, to - from);
+  const fsUsedPct = `100 - 100 * node_filesystem_free_bytes{${I},${REAL_FS}} / node_filesystem_size_bytes{${I},${REAL_FS}}`;
+  const fsUsedGb = `(node_filesystem_size_bytes{${I},${REAL_FS}} - node_filesystem_free_bytes{${I},${REAL_FS}}) / 1e9`;
 
   const [
     cpus,
@@ -274,6 +219,7 @@ export async function collectHostEvidence(host, { start, end }) {
     disk,
     fsNow,
     fsDayAgo,
+    fsSizes,
     lastSample,
     lastSampleAtEnd,
     exporterUp,
@@ -281,51 +227,30 @@ export async function collectHostEvidence(host, { start, end }) {
     logVolume,
     errorStreams,
   ] = await Promise.all([
-    settle(promQuery(`count(node_cpu_seconds_total{instance="${H}",mode="idle"})`, to)),
-    settle(promRange(`node_load1{instance="${H}"}`, from, to, step)),
-    settle(promRange(`sum by (mode) (rate(node_cpu_seconds_total{instance="${H}"}[2m]))`, from, to, step)),
-    settle(promRange(`node_procs_running{instance="${H}"}`, from, to, step)),
-    settle(promRange(`node_procs_blocked{instance="${H}"}`, from, to, step)),
+    settle(promQuery(`count(node_cpu_seconds_total{${I},mode="idle"})`, to)),
+    settle(promRange(`node_load1{${I}}`, from, to, step)),
+    settle(promRange(`sum by (mode) (rate(node_cpu_seconds_total{${I}}[2m]))`, from, to, step)),
+    settle(promRange(`node_procs_running{${I}}`, from, to, step)),
+    settle(promRange(`node_procs_blocked{${I}}`, from, to, step)),
     settle(
-      promRange(
-        `100 * (1 - node_memory_MemAvailable_bytes{instance="${H}"} / node_memory_MemTotal_bytes{instance="${H}"})`,
-        from,
-        to,
-        step,
-      ),
+      promRange(`100 * (1 - node_memory_MemAvailable_bytes{${I}} / node_memory_MemTotal_bytes{${I}})`, from, to, step),
     ),
-    settle(
-      promRange(
-        `(node_memory_SwapTotal_bytes{instance="${H}"} - node_memory_SwapFree_bytes{instance="${H}"}) / 1e6`,
-        from,
-        to,
-        step,
-      ),
-    ),
-    settle(promRange(`100 * max(rate(node_disk_io_time_seconds_total{instance="${H}"}[2m]))`, from, to, step)),
-    settle(
-      promQuery(
-        `100 - 100 * node_filesystem_free_bytes{instance="${H}",fstype!~"tmpfs|ramfs|vfat"} / node_filesystem_size_bytes{instance="${H}",fstype!~"tmpfs|ramfs|vfat"}`,
-        to,
-      ),
-    ),
-    settle(
-      promQuery(
-        `(node_filesystem_size_bytes{instance="${H}",fstype!~"tmpfs|ramfs|vfat"} - node_filesystem_free_bytes{instance="${H}",fstype!~"tmpfs|ramfs|vfat"}) / 1e9`,
-        to - DAY_SEC,
-      ),
-    ),
-    settle(promRange(`timestamp(node_load1{instance="${H}"})`, from, to, step)),
-    settle(promQuery(`timestamp(node_load1{instance="${H}"})`, to)),
-    settle(promQuery(`up{instance="${H}-health-exporter"}`, to)),
-    settle(promRange(`{__name__=~"phoenix_.*_from_py",server_name="${H}"}`, from, to, Math.min(step, 60))),
-    settle(lokiInstant(`sum by (service) (count_over_time({host="${L}"}[${windowSec}s]))`, to)),
-    settle(lokiRange(`{host="${L}"} |~ "${q(ERROR_LINE_RE)}"`, from, to, MAX_ERROR_LINES)),
+    settle(promRange(`(node_memory_SwapTotal_bytes{${I}} - node_memory_SwapFree_bytes{${I}}) / 1e6`, from, to, step)),
+    settle(promRange(`100 * max(rate(node_disk_io_time_seconds_total{${I}}[2m]))`, from, to, step)),
+    settle(promQuery(fsUsedPct, to)),
+    settle(promQuery(fsUsedGb, to - DAY_SEC)),
+    settle(promQuery(`node_filesystem_size_bytes{${I},${REAL_FS}} / 1e9`, to)),
+    settle(promRange(`timestamp(node_load1{${I}})`, from, to, step)),
+    settle(promQuery(`timestamp(node_load1{${I}})`, to)),
+    settle(promQuery(`up{${instance(`${host}${HEALTH_EXPORTER_SUFFIX}`)}}`, to)),
+    settle(promRange(`{__name__=~"phoenix_.*_from_py",server_name="${q(host)}"}`, from, to, Math.min(step, 60))),
+    settle(lokiHost.then((L) => lokiInstant(`sum by (service) (count_over_time({host="${L}"}[${windowSec}s]))`, to))),
+    settle(lokiHost.then((L) => lokiRange(`{host="${L}"} |~ "${q(ERROR_LINE_RE)}"`, from, to, MAX_ERROR_LINES))),
   ]);
 
   // CPU: average share per mode while the alert was active
   let cpu = null;
-  const cpuCount = cpus?.[0] ? Number(cpus[0].value[1]) : null;
+  const cpuCount = firstValue(cpus);
   if (cpuModes?.length && cpuCount) {
     /** @param {string} mode */
     const share = (mode) => {
@@ -357,11 +282,8 @@ export async function collectHostEvidence(host, { start, end }) {
       daysToFull: /** @type {number | null} */ (null),
     }));
   if (filesystems.length) {
-    const sizes = await settle(
-      promQuery(`node_filesystem_size_bytes{instance="${H}",fstype!~"tmpfs|ramfs|vfat"} / 1e9`, to),
-    );
     for (const f of filesystems) {
-      const sizeGb = Number(sizes?.find((s) => s.metric.mountpoint === f.mount)?.value[1]);
+      const sizeGb = Number(fsSizes?.find((s) => s.metric.mountpoint === f.mount)?.value[1]);
       const usedYesterdayGb = fsUsedYesterday.get(f.mount);
       if (!sizeGb || usedYesterdayGb === undefined) continue;
       const usedNowGb = (f.usedPct / 100) * sizeGb;
@@ -373,7 +295,7 @@ export async function collectHostEvidence(host, { start, end }) {
 
   // Last time node_exporter actually delivered a sample (exact, unlike `up`)
   const sampleTimes = points(lastSample).map(([, v]) => v);
-  const atEnd = lastSampleAtEnd?.[0] ? Number(lastSampleAtEnd[0].value[1]) : null;
+  const atEnd = firstValue(lastSampleAtEnd);
   const nodeLastSeen = atEnd ?? (sampleTimes.length ? Math.max(...sampleTimes) : null);
 
   const healthChecks = (health || [])
@@ -385,24 +307,9 @@ export async function collectHostEvidence(host, { start, end }) {
 
   let logs = null;
   if (logVolume || errorStreams) {
-    const byService = Object.fromEntries(
-      (logVolume || []).map((s) => [s.metric.service || 'unknown', Math.round(Number(s.value[1]))]),
-    );
-    const groups = new Map();
-    let errorCount = 0;
-    for (const stream of errorStreams || []) {
-      for (const [, line] of stream.values) {
-        errorCount++;
-        const sample = readableLogLine(line);
-        const pattern = logPattern(sample);
-        const g = groups.get(pattern) || { pattern, sample, count: 0, service: stream.stream.service || 'unknown' };
-        g.sample = sample; // lines come oldest first, so this keeps the latest occurrence
-        g.count++;
-        groups.set(pattern, g);
-      }
-    }
-    const topErrors = [...groups.values()].sort((a, b) => b.count - a.count).slice(0, 3);
-    logs = { byService, errorCount, topErrors };
+    const { read: errorCount, groups } = groupLogLines(errorStreams || []);
+    const topErrors = groups.sort((a, b) => b.count - a.count).slice(0, 3);
+    logs = { byService: volumeByService(logVolume), errorCount, topErrors };
   }
 
   return {
@@ -422,7 +329,7 @@ export async function collectHostEvidence(host, { start, end }) {
     reachability: {
       nodeUp: nodeLastSeen === null ? null : to - nodeLastSeen <= STALE_AFTER_SEC,
       nodeLastSeen,
-      exporterUp: exporterUp?.length ? Number(exporterUp[0].value[1]) === 1 : null,
+      exporterUp: exporterUp?.length ? firstValue(exporterUp) === 1 : null,
     },
     healthChecks,
     logs,
@@ -446,12 +353,18 @@ function checkName(metric) {
  * How urgent a verdict is. One emoji and one bar colour per status, used the same way everywhere.
  * @type {Record<'down' | 'action' | 'watch' | 'false-alarm', { emoji: string, label: string, color: string }>}
  */
+/** What to check first when a machine stopped answering. */
+export const HETZNER_NEXT_STEP = 'Check the server in the Hetzner console (power, network, disk full)';
+
 export const VERDICT_STATUS = {
   down: { emoji: ':red_circle:', label: 'Down', color: '#D63232' },
   action: { emoji: ':large_orange_circle:', label: 'Needs action', color: '#F2994A' },
   watch: { emoji: ':large_yellow_circle:', label: 'Worth a look', color: '#F2C94C' },
   'false-alarm': { emoji: ':large_green_circle:', label: 'False alarm', color: '#2EB67D' },
 };
+
+/** Verdict statuses, most urgent first. */
+export const VERDICT_ORDER = Object.keys(VERDICT_STATUS);
 
 /**
  * @typedef {Object} Verdict
@@ -469,8 +382,7 @@ export const VERDICT_STATUS = {
  * @returns {Promise<number | null>} unix seconds
  */
 export async function lastSeenWithin(host, days) {
-  const res = await settle(promQuery(`max_over_time(timestamp(node_load1{instance="${q(host)}"})[${days}d:5m])`));
-  return res?.[0] ? Number(res[0].value[1]) : null;
+  return firstValue(await settle(promQuery(`max_over_time(timestamp(node_load1{${instance(host)}})[${days}d:5m])`)));
 }
 
 /** Above these, a value is worth reporting in an on-demand check (alerts already decided that for themselves). */
@@ -535,7 +447,7 @@ export function diagnose(kind, e) {
       status: 'down',
       title: 'Server unreachable',
       detail: `No host metrics from ${e.host}${lastSeen}.${exporter} The whole machine or its network is down, not a single service.`,
-      nextStep: 'Check the server in the Hetzner console (power, network, disk full) before looking at Phoenix.',
+      nextStep: `${HETZNER_NEXT_STEP} before looking at Phoenix.`,
     };
   }
 
@@ -754,7 +666,7 @@ export function evidenceFields(e, kind) {
     fields.push(':stethoscope: *Phoenix checks*\nexporter not answering');
   }
   if (e.logs) {
-    const total = Object.values(e.logs.byService).reduce((a, b) => a + b, 0);
+    const total = totalLines(e.logs.byService);
     fields.push(`:scroll: *Logs*\n${compact(total)} lines · ${e.logs.errorCount} errors`);
   }
   return fields;

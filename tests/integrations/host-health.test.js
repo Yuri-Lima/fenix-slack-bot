@@ -1,14 +1,7 @@
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
-import {
-  alertKind,
-  diagnose,
-  ignoredBy,
-  ignoredHostMessage,
-  logPattern,
-  readableLogLine,
-  VERDICT_STATUS,
-} from '../../integrations/host-health.js';
+import { alertKind, diagnose, ignoredBy, ignoredHostMessage, VERDICT_STATUS } from '../../integrations/host-health.js';
+import { logPattern, readableLogLine } from '../../integrations/log-lines.js';
 import { clip } from '../../utils/helpers.js';
 
 /** Title and detail as one string, for matching. */

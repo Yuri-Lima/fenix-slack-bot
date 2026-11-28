@@ -149,6 +149,7 @@ export const recentCommitsTool = tool(
       };
       if (path) params.path = path;
 
+      /** @type {Array<{ short_id: string, created_at: string, title: string, author_name: string }>} */
       const commits = await glProjectApi('/repository/commits', params);
 
       if (!commits.length) return textResult(`No commits found${path ? ` for "${path}"` : ''}`);

@@ -37,3 +37,29 @@ export async function httpRequest(service, url, init = {}) {
   }
   return res;
 }
+
+/** @param {string} token */
+const bearer = (token) => ({ Authorization: `Bearer ${token}` });
+
+/**
+ * The one way Fenix builds a client for an external API: every call checks that the base URL and the token are
+ * configured (requireConfigured), adds the auth header, and goes through httpRequest (shared timeout, uniform
+ * error).
+ * @param {object} spec
+ * @param {string} spec.service - display name, e.g. 'TeamCity'
+ * @param {string | null} spec.base - base URL every path is appended to; null when not configured
+ * @param {() => string | null} spec.getToken - from createTokenReader()
+ * @param {string} spec.configHint - the fenix.config.json keys to set when `base` is missing
+ * @param {(token: string) => Record<string, string>} [spec.auth] - the auth header; Bearer by default
+ * @returns {(path: string, init?: RequestInit & { timeoutMs?: number }) => Promise<Response>}
+ */
+export function serviceClient({ service, base, getToken, configHint, auth = bearer }) {
+  return (path, init = {}) => {
+    const token = getToken();
+    requireConfigured(service, { base, token, configHint });
+    return httpRequest(service, `${base}${path}`, {
+      ...init,
+      headers: { ...auth(/** @type {string} */ (token)), .../** @type {Record<string, string>} */ (init.headers) },
+    });
+  };
+}

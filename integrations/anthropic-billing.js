@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { config } from '../config.js';
 import { createTokenReader } from '../utils/tokens.js';
-import { ANTHROPIC_CLIENT_OPTIONS } from './http.js';
+import { ANTHROPIC_CLIENT_OPTIONS, requireConfigured } from './http.js';
 
 // What Anthropic billed for Fenix's own API key(s), from the Usage and Cost Analytics API (beta). It needs an
 // Admin API key (or a key with the read:analytics scope), read from ANTHROPIC_ADMIN_KEY or ~/.anthropic_admin_key,
@@ -30,9 +30,11 @@ let client = null;
  */
 export async function billedCostByDay(from, to) {
   const key = getAdminKey();
-  if (!key || !config.usage.billing.apiKeyIds.length) {
-    throw new Error('Anthropic billing is not configured (admin key or usage.billing.apiKeyIds missing).');
-  }
+  requireConfigured('Anthropic billing', {
+    base: config.usage.billing.apiKeyIds.length ? 'set' : null,
+    token: key,
+    configHint: 'usage.billing.apiKeyIds',
+  });
   // apiKey only: never fall back to ANTHROPIC_API_KEY, Fenix's own key, which cannot read costs
   client ??= new Anthropic({ ...ANTHROPIC_CLIENT_OPTIONS, apiKey: key, authToken: null });
   /** @type {Record<string, number>} */
