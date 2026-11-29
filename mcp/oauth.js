@@ -17,12 +17,14 @@ import { nowSec } from '../utils/time.js';
 // do not sign Claude out; pending approvals and authorization codes live in
 // memory and expire within minutes.
 
-export const ACCESS_TOKEN_TTL_SEC = 60 * 60;
-export const REFRESH_TOKEN_TTL_SEC = 30 * 24 * 60 * 60;
+const ACCESS_TOKEN_TTL_SEC = 60 * 60;
+const REFRESH_TOKEN_TTL_SEC = 30 * 24 * 60 * 60;
 const AUTH_CODE_TTL_SEC = 60;
-export const PENDING_TTL_SEC = 5 * 60;
+const PENDING_TTL_SEC = 5 * 60;
 const MAX_PENDING = 20;
 const MAX_CLIENTS = 50;
+/** How a client may authenticate at the token endpoint; also what discovery advertises. */
+const AUTH_METHODS = ['none', 'client_secret_post', 'client_secret_basic'];
 
 const STORE_FILE = join(resolvePath(config.dataDir), 'mcp-oauth.json');
 
@@ -66,7 +68,7 @@ function pruneExpired() {
  * @param {string} uri
  * @returns {boolean}
  */
-export function isAllowedRedirect(uri) {
+function isAllowedRedirect(uri) {
   return config.mcp.oauthRedirectUris.includes(uri);
 }
 
@@ -211,7 +213,7 @@ export function authorizationServerMetadata() {
     response_types_supported: ['code'],
     grant_types_supported: ['authorization_code', 'refresh_token'],
     code_challenge_methods_supported: ['S256'],
-    token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic'],
+    token_endpoint_auth_methods_supported: AUTH_METHODS,
     // Claude uses its published client identity (CIMD) when this and "none" are advertised
     client_id_metadata_document_supported: true,
   };
@@ -237,7 +239,17 @@ export function registerClient(body) {
     const oldest = Object.values(db().clients).sort((a, b) => a.createdAt - b.createdAt)[0];
     delete db().clients[oldest.clientId];
   }
-  const method = body?.token_endpoint_auth_method === 'none' ? 'none' : (body?.token_endpoint_auth_method ?? 'none');
+  const asked = body?.token_endpoint_auth_method ?? 'none';
+  if (!AUTH_METHODS.includes(asked)) {
+    return {
+      status: 400,
+      body: {
+        error: 'invalid_client_metadata',
+        error_description: `token_endpoint_auth_method must be one of ${AUTH_METHODS.join(', ')}`,
+      },
+    };
+  }
+  const method = asked;
   const clientId = `fenix-${randomToken(12)}`;
   const secret = method === 'none' ? null : randomToken();
   db().clients[clientId] = {
@@ -466,16 +478,6 @@ export function exchangeToken(form, authorization) {
 }
 
 /**
- * Whether a bearer token is a valid, unexpired OAuth access token.
- * @param {string} token
- * @returns {boolean}
- */
-export function isValidAccessToken(token) {
-  const entry = db().accessTokens[hashSecret(token)];
-  return Boolean(entry && entry.expiresAt > nowSec());
-}
-
-/**
  * Name of the app a valid OAuth access token was issued to, or null.
  * @param {string} token
  * @returns {string | null}
@@ -484,16 +486,4 @@ export function accessTokenClientName(token) {
   const entry = db().accessTokens[hashSecret(token)];
   if (!entry || entry.expiresAt <= nowSec()) return null;
   return db().clients[entry.clientId]?.name || entry.clientId;
-}
-
-/**
- * Revoke every OAuth token (connectors must sign in again). Static token users are unaffected.
- * @returns {number} tokens removed
- */
-export function revokeAllTokens() {
-  const removed = Object.keys(db().accessTokens).length + Object.keys(db().refreshTokens).length;
-  db().accessTokens = {};
-  db().refreshTokens = {};
-  file.save();
-  return removed;
 }

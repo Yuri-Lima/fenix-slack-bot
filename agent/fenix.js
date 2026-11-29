@@ -6,13 +6,7 @@ import { BLOCKED_PATHS_DESCRIPTION } from '../integrations/gitlab.js';
 import { BROKEN_MIN_RATE, FLAKY_MIN_RATE, MIN_RUNS } from '../integrations/test-history.js';
 import { attachSlackFiles, DEFAULT_TYPE, issueUrl, YT_PROJECT } from '../integrations/youtrack.js';
 import { threadKey } from '../thread-context/index.js';
-import {
-  addFeedback,
-  FEEDBACK_CATEGORIES,
-  FEEDBACK_SENTIMENTS,
-  feedbackStats,
-  listFeedback,
-} from '../utils/feedback-store.js';
+import { addFeedback, FEEDBACK_CATEGORIES, FEEDBACK_SENTIMENTS } from '../utils/feedback-store.js';
 import { money, percent, textResult, toolError } from '../utils/helpers.js';
 import { isOwner } from '../utils/input-guard.js';
 import { resolveUserName, slackFileRef, threadMessages } from '../utils/slack.js';
@@ -24,7 +18,8 @@ import {
   notifyApiLimitReached,
   notifyBudgetReached,
 } from '../utils/usage-budget.js';
-import { recordUsage } from '../utils/usage-store.js';
+import { noModelRun, recordUsage, whereOf } from '../utils/usage-store.js';
+import { feedbackStatsTool, listFeedbackTool } from './tools/feedback.js';
 import { createIgnoreHostsTool } from './tools/grafana.js';
 import { ALL_TOOLS } from './tools/index.js';
 import { createBudgetLimitsTool, usageReportTool } from './tools/usage.js';
@@ -37,7 +32,10 @@ export const AGENT_TIMEOUT_MESSAGE = `That took longer than ${AGENT_TIMEOUT_MS /
 /** @param {number} cap */
 export const replyBudgetMessage = (cap) =>
   `I stopped here because this answer reached its spending limit (${money(cap)}). Ask a narrower question, or split it into smaller ones.`;
-const MCP_PREFIX = 'mcp__fenix-tools__';
+/** The in-process MCP server the agent's tools are served from. */
+const TOOL_SERVER = 'fenix-tools';
+/** How the SDK names a tool of TOOL_SERVER. */
+const MCP_PREFIX = `mcp__${TOOL_SERVER}__`;
 let activeAgents = 0;
 const threadLocks = new Set();
 
@@ -405,6 +403,7 @@ export function buildPrompt(text, attachments, { nowSec = Date.now() / 1000, add
  */
 export async function runFenixAgent(text, sessionId, deps, { attachments = [], threadTotals = null } = {}) {
   const startedAt = Date.now();
+  const owner = isOwner(deps.userId);
   /**
    * @param {import('../utils/usage-store.js').UsageRecord['outcome']} outcome
    * @param {Partial<import('../utils/usage-store.js').UsageRecord>} [extra]
@@ -413,16 +412,14 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
     /** @type {import('../utils/usage-store.js').UsageRecord} */
     const usage = {
       ts: new Date().toISOString(),
-      kind: 'agent',
-      outcome,
-      userId: deps.userId,
-      userName: deps.userName,
-      where: deps.channelId.startsWith('D') ? 'dm' : 'channel',
-      models: {},
-      costUsd: 0,
-      turns: 0,
-      durationMs: Date.now() - startedAt,
-      tools: {},
+      ...noModelRun({
+        kind: 'agent',
+        outcome,
+        userId: deps.userId,
+        userName: deps.userName,
+        where: whereOf(deps.channelId),
+        startedAt,
+      }),
       resumed: Boolean(sessionId),
       ...extra,
     };
@@ -587,63 +584,7 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
   const closureTools = [addEmojiReactionTool, markResolvedTool, saveFeedbackTool, attachFilesTool];
 
   // Admin-only tools: only injected when the caller is an owner
-  if (isOwner(deps.userId)) {
-    const listFeedbackTool = tool(
-      'list_user_feedback',
-      'List feedback entries with optional filters. Admin only.',
-      {
-        category: z.enum(FEEDBACK_CATEGORIES).optional().describe('Filter by category'),
-        sentiment: z.enum(FEEDBACK_SENTIMENTS).optional().describe('Filter by sentiment'),
-        limit: z.number().min(1).max(100).optional().describe('Max entries to return (default 20)'),
-      },
-      async ({ category, sentiment, limit }) => {
-        try {
-          const entries = listFeedback({ category, sentiment, limit: limit || 20 });
-          if (entries.length === 0) return textResult('No feedback entries found.');
-          const lines = entries.map((e) => {
-            const icon =
-              e.sentiment === 'positive'
-                ? ':green_circle:'
-                : e.sentiment === 'negative'
-                  ? ':red_circle:'
-                  : ':white_circle:';
-            const date = e.ts.slice(0, 10);
-            return `${icon} **${e.category}** (${date}) — ${e.userName}\n> ${e.summary}\n_Actionable:_ ${e.actionable}`;
-          });
-          return textResult(`**${entries.length} feedback entries:**\n\n${lines.join('\n\n')}`);
-        } catch (e) {
-          return toolError('Failed to list feedback', e);
-        }
-      },
-    );
-
-    const feedbackStatsTool = tool(
-      'feedback_stats',
-      'Get summary statistics of all user feedback. Admin only.',
-      {},
-      async () => {
-        try {
-          const stats = feedbackStats();
-          const catLines = Object.entries(stats.byCategory)
-            .map(([k, v]) => `  ${k}: ${v}`)
-            .join('\n');
-          const sentLines = Object.entries(stats.bySentiment)
-            .map(([k, v]) => `  ${k}: ${v}`)
-            .join('\n');
-          let text = `**${stats.total} total feedback entries**\n\n**By category:**\n${catLines}\n\n**By sentiment:**\n${sentLines}`;
-          if (stats.recent.length > 0) {
-            const recentLines = stats.recent.map(
-              (e) => `- [${e.category}/${e.sentiment}] ${e.summary} — _${e.userName}_`,
-            );
-            text += `\n\n**Most recent:**\n${recentLines.join('\n')}`;
-          }
-          return textResult(text);
-        } catch (e) {
-          return toolError('Failed to get stats', e);
-        }
-      },
-    );
-
+  if (owner) {
     closureTools.push(
       listFeedbackTool,
       feedbackStatsTool,
@@ -656,15 +597,12 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
     );
   }
 
-  const fenixToolsServer = createSdkMcpServer({
-    name: 'fenix-tools',
-    version: '1.0.0',
-    tools: [...closureTools, ...ALL_TOOLS],
-  });
-
+  const agentTools = [...closureTools, ...ALL_TOOLS];
   /** @type {Record<string, any>} */
-  const mcpServers = { 'fenix-tools': fenixToolsServer };
-  const allowedTools = [...closureTools, ...ALL_TOOLS].map((t) => `${MCP_PREFIX}${t.name}`);
+  const mcpServers = {
+    [TOOL_SERVER]: createSdkMcpServer({ name: TOOL_SERVER, version: '1.0.0', tools: agentTools }),
+  };
+  const allowedTools = agentTools.map((t) => `${MCP_PREFIX}${t.name}`);
 
   /** @type {import('@anthropic-ai/claude-agent-sdk').Options} */
   const options = {
@@ -711,7 +649,7 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
     /** @type {any} */
     let result = null;
 
-    const prompt = buildPrompt(text, attachments, { addressAs: isOwner(deps.userId) ? config.ownerTitle : null });
+    const prompt = buildPrompt(text, attachments, { addressAs: owner ? config.ownerTitle : null });
     for await (const message of query({ prompt, options: { ...options, abortController: ac } })) {
       if (message.type === 'assistant') {
         for (const block of message.message.content) {

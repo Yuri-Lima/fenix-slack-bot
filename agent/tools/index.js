@@ -13,9 +13,8 @@ import {
 import { usageReportTool } from './usage.js';
 import { createIssueTool, getIssueTool, myIssuesTool, searchIssuesTool, updateIssueTool } from './youtrack.js';
 
-/** Every static tool the agent can call; Slack-bound tools are added per request in agent/fenix.js. */
-export const ALL_TOOLS = [
-  createIssueTool,
+/** Tools that only read: the agent has them, and so does the MCP endpoint (mcp/server.js). */
+const READ_TOOLS = [
   flakyTestsTool,
   flakyTrendsTool,
   getBuildChangesTool,
@@ -34,35 +33,17 @@ export const ALL_TOOLS = [
   searchCodeTool,
   searchIssuesTool,
   testTimelineTool,
-  updateIssueTool,
 ];
 
+/** Every static tool the agent can call: the read tools plus the ones that change YouTrack. Slack-bound and
+ * owner-only tools are added per request in agent/fenix.js. */
+export const ALL_TOOLS = [...READ_TOOLS, createIssueTool, updateIssueTool];
+
 /**
- * Tools that only read data, exposed to Claude Code through the MCP server
- * (mcp/server.js). Tools that create or change things (YouTrack create/update)
- * and Slack-bound tools are deliberately left out.
+ * Tools that only read data, exposed to Claude Code through the MCP server (mcp/server.js): the read tools and the
+ * usage report. Only add a tool here (through READ_TOOLS) if it cannot change anything.
  */
-export const READ_ONLY_TOOLS = [
-  flakyTestsTool,
-  flakyTrendsTool,
-  getBuildChangesTool,
-  getBuildDetailsTool,
-  getBuildFailuresTool,
-  getIssueTool,
-  getTestDetailTool,
-  hostHealthTool,
-  hostLogsTool,
-  listBuildConfigsTool,
-  listFilesTool,
-  listRecentBuildsTool,
-  myIssuesTool,
-  readFileTool,
-  recentCommitsTool,
-  searchCodeTool,
-  searchIssuesTool,
-  testTimelineTool,
-  usageReportTool,
-];
+export const READ_ONLY_TOOLS = [...READ_TOOLS, usageReportTool];
 
 /**
  * Slack tools for the MCP server, sharing one cached workspace directory.

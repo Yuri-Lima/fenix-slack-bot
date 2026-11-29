@@ -61,7 +61,9 @@ export async function handleTranslateLanguage({ ack, body, client, logger }) {
     if (!to || !(await isTheirs(client, body, ref.o))) return;
     setPrefs(ref.o, { language: to, on: true }, threadKey(ref.c, ref.t));
     const items = await originals(client, ref);
-    const { shown, ts } = items.length ? await translateFor(client, items, to, ref.o) : { shown: [], ts: [] };
+    const { shown, ts } = items.length
+      ? await translateFor(client, items, to, ref.o, { channel: ref.c })
+      : { shown: [], ts: [] };
     const b = /** @type {any} */ (body);
     if (!shown.length) {
       await client.chat.postEphemeral({

@@ -13,7 +13,7 @@ import { firstValue, instance, q, REAL_FS } from './promql.js';
 // missing evidence is reported as unknown rather than failing the analysis.
 
 /** Seconds of context collected before an alert started. */
-export const LEAD_IN_SEC = 15 * 60;
+const LEAD_IN_SEC = 15 * 60;
 const MAX_ERROR_LINES = 300;
 /** Errors that explain tasks waiting without using CPU (load average up, CPU idle). */
 const WAIT_CAUSE_RE = /pool exhausted|timed? ?out|connection reset|connection refused|deadlock|lock wait/i;
@@ -22,18 +22,7 @@ const STALE_AFTER_SEC = 120;
 /** Analysis window after an alert start when no end is given; a still-firing alert is analysed right away, so this only bounds replays. */
 const MAX_WINDOW_SEC = 30 * 60;
 
-/** Kinds of alert rules Fenix knows how to explain. */
-export const ALERT_KINDS = /** @type {const} */ ([
-  'load',
-  'memory',
-  'disk',
-  'health',
-  'exporter',
-  'machine',
-  'uptime',
-  'other',
-]);
-/** @typedef {(typeof ALERT_KINDS)[number]} AlertKind */
+/** @typedef {'load' | 'memory' | 'disk' | 'health' | 'exporter' | 'machine' | 'uptime' | 'other'} AlertKind - kinds of alert rules Fenix knows how to explain */
 
 /**
  * Classify an alert rule by its title.
@@ -52,7 +41,7 @@ export function alertKind(title) {
 }
 
 /** What alerts and the health exporter's `instance` add to a server's name. */
-export const HEALTH_EXPORTER_SUFFIX = '-health-exporter';
+const HEALTH_EXPORTER_SUFFIX = '-health-exporter';
 
 /**
  * The server a host name stands for: alerts name the health exporter ("alpha-health-exporter") for server "alpha".

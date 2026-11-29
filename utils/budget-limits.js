@@ -5,14 +5,14 @@ import { money } from './helpers.js';
 import { isAllowed, isOwner } from './input-guard.js';
 import { userIdIn } from './slack.js';
 import { dateLabel, endLabel } from './time.js';
-import { billedSpend, limitSource, limitsFor, teamSpend } from './usage-budget.js';
+import { billedSpend, limitSource, limitsFor, spentBy, teamSpend } from './usage-budget.js';
 
 // Owners change a person's spending limits by asking: the budget_limits agent tool and the `limit` command
 // (no AI tokens, so it also works while the API credits are used up) both use these functions, and both
 // return the same texts.
 
 /** The most a limit set by asking may be, so a typo cannot open the budget. */
-export const MAX_LIMIT_USD = 1000;
+const MAX_LIMIT_USD = 1000;
 
 /** @typedef {(userId: string) => Promise<string>} NameOf - Slack display name for a user ID */
 /** @typedef {{ id: string, name: string }} Person */
@@ -28,6 +28,13 @@ function limitablePeople() {
 }
 
 /**
+ * The people whose limits matter, with their names.
+ * @param {NameOf} nameOf
+ * @returns {Promise<Person[]>}
+ */
+const peopleNamed = (nameOf) => Promise.all(limitablePeople().map(async (id) => ({ id, name: await nameOf(id) })));
+
+/**
  * Find the person meant: a Slack mention (`<@U123>`), a user ID, or part of the name of someone on the access
  * list.
  * @param {string} query
@@ -38,7 +45,7 @@ export async function findPerson(query, nameOf) {
   const q = query.trim().replace(/^@/, '');
   const id = userIdIn(q);
   if (id) return { id, name: await nameOf(id) };
-  const people = await Promise.all(limitablePeople().map(async (p) => ({ id: p, name: await nameOf(p) })));
+  const people = await peopleNamed(nameOf);
   const needle = q.toLowerCase();
   const hits = people.filter((p) => p.name.toLowerCase().includes(needle));
   if (hits.length === 1) return hits[0];
@@ -66,9 +73,11 @@ const limitsText = (/** @type {{ dailyUsd: number | null, monthlyUsd: number | n
  * One line about a person: their limits now, where they come from, what follows, and what they used.
  * @param {Person} person
  * @param {Date} [now]
+ * @param {Map<string, { dayUsd: number, monthUsd: number }>} [spend] - billed spend (billedSpend), when the caller
+ *   already has it
  * @returns {string}
  */
-export function describeLimits({ id, name }, now = new Date()) {
+export function describeLimits({ id, name }, now = new Date(), spend = billedSpend().spend) {
   const limits = limitsFor(id, now);
   const src = limitSource(id, now);
   const parts = [];
@@ -77,7 +86,7 @@ export function describeLimits({ id, name }, now = new Date()) {
   if (src.source === 'config') parts.push('from fenix.config.json');
   const end = untilEnd(src.until);
   if (end) parts.push(`until ${endLabel(end)}, then ${limitsText(limitsFor(id, end))}`);
-  const spent = billedSpend().spend.get(id) || { dayUsd: 0, monthUsd: 0 };
+  const spent = spentBy(spend, id);
   const access = isAllowed(id) ? '' : ' Not on the access list, so they cannot ask Fenix yet.';
   return (
     `${name}: ${limitsText(limits)}${parts.length ? ` (${parts.join('; ')})` : ' (default)'}. ` +
@@ -148,13 +157,14 @@ export function resetLimits(person, now = new Date()) {
  */
 export async function listLimits(nameOf, now = new Date()) {
   const b = config.usage.budgets;
-  const teamUsd = teamSpend(billedSpend().spend);
+  const { spend } = billedSpend();
+  const teamUsd = teamSpend(spend);
   const header =
     `Defaults: ${limitsText({ dailyUsd: b.userDailyUsd, monthlyUsd: b.userMonthlyUsd })} per person; ` +
     `team ${b.teamMonthlyUsd === null ? 'no limit' : `${money(b.teamMonthlyUsd)} a month`} (used ${money(teamUsd)}); ` +
     `${b.threadMaxUsd === null ? 'no thread limit' : `${money(b.threadMaxUsd)} a thread`}; ` +
     `${b.replyMaxUsd === null ? 'no reply cap' : `${money(b.replyMaxUsd)} a reply`}. Owners have no limits.`;
-  const people = await Promise.all(limitablePeople().map(async (id) => ({ id, name: await nameOf(id) })));
-  const lines = people.sort((a, c) => a.name.localeCompare(c.name)).map((p) => `• ${describeLimits(p, now)}`);
+  const people = await peopleNamed(nameOf);
+  const lines = people.sort((a, c) => a.name.localeCompare(c.name)).map((p) => `• ${describeLimits(p, now, spend)}`);
   return [header, ...lines].join('\n');
 }

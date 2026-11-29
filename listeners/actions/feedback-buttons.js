@@ -1,11 +1,11 @@
 import { addFeedback } from '../../utils/feedback-store.js';
 import { errorText } from '../../utils/helpers.js';
 import { resolveUserName } from '../../utils/slack.js';
-import { GOOD_FEEDBACK } from '../views/feedback-builder.js';
+import { BAD_FEEDBACK, GOOD_FEEDBACK } from '../views/feedback-builder.js';
 
 /** What each feedback button records and answers. */
 const BUTTONS = {
-  good: {
+  [GOOD_FEEDBACK]: {
     entry: {
       originalText: '(thumbs up button)',
       summary: 'Positive quick feedback on bot response',
@@ -15,7 +15,7 @@ const BUTTONS = {
     },
     reply: 'Glad that was helpful! :tada: Your feedback has been recorded.',
   },
-  bad: {
+  [BAD_FEEDBACK]: {
     entry: {
       originalText: '(thumbs down button)',
       summary: 'Negative quick feedback on bot response',
@@ -43,7 +43,7 @@ export async function handleFeedbackButton({ ack, body, client, context, logger 
     const feedbackValue = body.actions[0].value;
 
     const userName = await resolveUserName(client, userId);
-    const button = feedbackValue === GOOD_FEEDBACK ? BUTTONS.good : BUTTONS.bad;
+    const button = feedbackValue === GOOD_FEEDBACK ? BUTTONS[GOOD_FEEDBACK] : BUTTONS[BAD_FEEDBACK];
     addFeedback({
       userId,
       userName,

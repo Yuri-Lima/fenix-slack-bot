@@ -3,8 +3,6 @@ import { compact, money, percent } from './helpers.js';
 import { DAY_MS, HOUR_MS, localDay, monthKey, monthStart, utcDay, utcMidnight } from './time.js';
 import { readRange, totalTokens } from './usage-store.js';
 
-export { compact, money };
-
 // Turns the usage log into footers and reports. Everything here is computed in
 // code, so a report costs no LLM tokens no matter how much history it covers.
 
@@ -24,7 +22,7 @@ export function shortModel(model) {
  * @param {UsageRecord} r
  * @returns {{ input: number, output: number, cached: number }}
  */
-export function tokenSplit(r) {
+function tokenSplit(r) {
   let input = 0;
   let output = 0;
   let cached = 0;

@@ -65,7 +65,7 @@ export const ISSUE_CUSTOM_FIELDS = 'customFields(name,value(name,login,fullName,
  * @param {string} name - Field name (e.g. 'State', 'Assignee')
  * @returns {any} The field's `.value`, or undefined if not found
  */
-export function ytField(issue, name) {
+function ytField(issue, name) {
   return issue.customFields?.find((f) => f.name === name)?.value;
 }
 
@@ -127,7 +127,7 @@ export async function ytApi(path, { method = 'GET', body } = {}) {
  * @param {string} mimeType
  * @returns {Promise<any>}
  */
-export async function ytUploadAttachment(idReadable, fileName, content, mimeType) {
+async function ytUploadAttachment(idReadable, fileName, content, mimeType) {
   const form = new FormData();
   form.append('file', new Blob([new Uint8Array(content)], { type: mimeType }), fileName);
   const path = `/api/issues/${validateIssueId(idReadable)}/attachments?fields=id,name`;
@@ -135,7 +135,7 @@ export async function ytUploadAttachment(idReadable, fileName, content, mimeType
 }
 
 /** Largest file copied from Slack to an issue. */
-export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
 /**
  * Copy files from Slack to an issue: each is downloaded with the bot token and uploaded as an attachment, so the

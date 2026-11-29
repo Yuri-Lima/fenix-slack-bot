@@ -16,7 +16,7 @@ const store = jsonStore(
   () => /** @type {BillingState} */ ({ days: {}, refreshedAt: null, fetchedAt: null }),
 );
 /** Complete billed days the factor compares. */
-export const CALIBRATION_DAYS = 7;
+const CALIBRATION_DAYS = 7;
 /** Below this many estimated dollars in the window, the factor is 1: too little data to compare. */
 const MIN_SAMPLE_USD = 1;
 /** The factor stays within these bounds, so a billing glitch cannot zero or explode the budgets. */

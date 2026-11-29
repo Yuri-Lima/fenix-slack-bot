@@ -1,4 +1,4 @@
-import { runFenixAgent } from '../agent/index.js';
+import { runFenixAgent } from '../agent/fenix.js';
 import { sessionStore } from '../thread-context/index.js';
 import { readSlackFiles } from '../utils/slack.js';
 import { budgetNote } from '../utils/usage-budget.js';

@@ -28,7 +28,7 @@ export const UPLOAD_TTL_SEC = 60 * 60;
 const ORPHAN_AGE_MS = 2 * 60 * 60 * 1000;
 
 /** Per-file and total limits, from config (mcp.maxUploadMb, mcp.maxUploadTotalMb). */
-export const maxUploadBytes = () => config.mcp.maxUploadMb * 1024 * 1024;
+const maxUploadBytes = () => config.mcp.maxUploadMb * 1024 * 1024;
 const maxTotalBytes = () => config.mcp.maxUploadTotalMb * 1024 * 1024;
 
 /**
@@ -58,7 +58,10 @@ function saveIndex() {
   writeJsonFile(INDEX_FILE, { uploads: [...uploads.values()] }, { mode: 0o600 });
 }
 
-/** Remove expired uploads and their files, and any file older than ORPHAN_AGE_MS. */
+/**
+ * Remove expired uploads and their files, and any file older than ORPHAN_AGE_MS, in one pass over the folder.
+ * @returns {number} bytes still held on disk
+ */
 function sweep() {
   const now = nowSec();
   if (
@@ -69,14 +72,18 @@ function sweep() {
     )
   )
     saveIndex();
+  let held = 0;
   for (const name of readdirSync(UPLOAD_DIR)) {
     const path = join(UPLOAD_DIR, name);
     try {
-      if (Date.now() - statSync(path).mtimeMs > ORPHAN_AGE_MS) deleteUploadFile(path);
+      const { mtimeMs, size } = statSync(path);
+      if (Date.now() - mtimeMs > ORPHAN_AGE_MS) deleteUploadFile(path);
+      else held += size;
     } catch {
       // already gone
     }
   }
+  return held;
 }
 
 /**
@@ -85,19 +92,6 @@ function sweep() {
  */
 export function deleteUploadFile(path) {
   rmSync(path, { force: true });
-}
-
-/** Bytes held on disk right now. */
-function bytesHeld() {
-  let total = 0;
-  for (const name of readdirSync(UPLOAD_DIR)) {
-    try {
-      total += statSync(join(UPLOAD_DIR, name)).size;
-    } catch {
-      // removed meanwhile
-    }
-  }
-  return total;
 }
 
 /**
@@ -122,9 +116,9 @@ function safeFilename(name, ext) {
  * @returns {Promise<{ ok: true, upload: Upload } | { ok: false, status: number, error: string }>}
  */
 export async function storeUploadStream(owner, body, filename) {
-  sweep();
+  const held = sweep();
   const limit = maxUploadBytes();
-  const room = maxTotalBytes() - bytesHeld();
+  const room = maxTotalBytes() - held;
   const id = `up_${randomToken(12)}`;
   const path = join(UPLOAD_DIR, id);
   const file = createWriteStream(path, { mode: 0o600 });

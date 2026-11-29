@@ -45,7 +45,7 @@ mkdirSync(USAGE_DIR, { recursive: true });
 const fileFor = (month) => join(USAGE_DIR, `${month}.jsonl`);
 
 /** Months present on disk, oldest first. */
-export function storedMonths() {
+function storedMonths() {
   return readdirSync(USAGE_DIR)
     .filter((f) => /^\d{4}-\d{2}\.jsonl$/.test(f))
     .map((f) => f.slice(0, 7))
@@ -66,24 +66,40 @@ export function pruneOldMonths(currentMonth) {
 }
 
 /**
+ * The one way Fenix builds the usage record of a run that spent no model tokens: rule-based analyses, MCP calls,
+ * and agent or translation runs that stopped before the model (busy, over budget) or failed at it. Fields given
+ * win; tokens, cost, turns and tools are zero.
+ * @param {Omit<Partial<UsageRecord>, 'ts'> & { kind: UsageRecord['kind'], startedAt: number }} fields -
+ *   startedAt: Date.now() when the run began
+ * @returns {Omit<UsageRecord, 'ts'>}
+ */
+export function noModelRun({ startedAt, ...fields }) {
+  return {
+    outcome: 'ok',
+    models: {},
+    costUsd: 0,
+    turns: 0,
+    durationMs: Date.now() - startedAt,
+    tools: {},
+    ...fields,
+  };
+}
+
+/**
  * Usage record for a rule-based analysis (no LLM, so no tokens or cost).
  * @param {'grafana' | 'teamcity' | 'mcp'} kind
  * @param {string} subject - Non-content label, e.g. the alert rule, build configuration, or tool name
  * @param {number} startedAt - Date.now() when the analysis began
  * @returns {Omit<UsageRecord, 'ts'>}
  */
-export function ruleBasedRun(kind, subject, startedAt) {
-  return {
-    kind,
-    outcome: 'ok',
-    subject,
-    models: {},
-    costUsd: 0,
-    turns: 0,
-    durationMs: Date.now() - startedAt,
-    tools: {},
-  };
-}
+export const ruleBasedRun = (kind, subject, startedAt) => noModelRun({ kind, subject, startedAt });
+
+/**
+ * Where a run happened, for the usage report: a DM, or a channel (and its threads).
+ * @param {string | undefined} channelId
+ * @returns {'dm' | 'channel' | undefined} undefined when it was neither (a modal)
+ */
+export const whereOf = (channelId) => (channelId ? (channelId.startsWith('D') ? 'dm' : 'channel') : undefined);
 
 /** Sum of tokens across all models of a record. */
 export function totalTokens(/** @type {UsageRecord} */ r) {

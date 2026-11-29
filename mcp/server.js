@@ -100,7 +100,7 @@ export function uploadHint(base, clientName) {
  * @param {boolean} oauth - whether OAuth sign-in is on
  * @returns {import('./clients.js').McpCaller | null}
  */
-export function identifyCaller(header, staticToken, oauth) {
+function identifyCaller(header, staticToken, oauth) {
   if (isAuthorized(header, staticToken))
     return { name: STATIC_CLIENT_NAME, scopes: ['read', 'send'], sendApproval: 'none' };
   const bearer = header.startsWith('Bearer ') ? header.slice(7) : '';
@@ -124,7 +124,7 @@ export function identifyCaller(header, staticToken, oauth) {
  * @param {{ readOnly?: any[], owner?: any[], caller?: import('./clients.js').McpCaller }} [options]
  * @returns {McpServer}
  */
-export function buildMcpServer({ readOnly = [], owner: ownerTools = [], caller } = {}) {
+function buildMcpServer({ readOnly = [], owner: ownerTools = [], caller } = {}) {
   const server = new McpServer(
     { name: 'fenix', version: packageJson.version },
     { instructions: ownerTools.length ? `${INSTRUCTIONS} ${OWNER_INSTRUCTIONS}` : INSTRUCTIONS },
@@ -166,35 +166,26 @@ export function buildMcpServer({ readOnly = [], owner: ownerTools = [], caller }
 /** Largest request body accepted on the OAuth endpoints. */
 const MAX_BODY_BYTES = 64 * 1024;
 
+/** Thrown when a request body is over MAX_BODY_BYTES; answered with 413. */
+class BodyTooLarge extends Error {}
+
 /**
  * @param {import('node:http').IncomingMessage} req
  * @returns {Promise<string>}
  */
 function readBody(req) {
-  return readBytes(req, MAX_BODY_BYTES).then((b) => b.toString('utf-8'));
-}
-
-/** Thrown when a request body is over its limit. */
-class BodyTooLarge extends Error {}
-
-/**
- * @param {import('node:http').IncomingMessage} req
- * @param {number} limit
- * @returns {Promise<Buffer>}
- */
-function readBytes(req, limit) {
   return new Promise((resolve, reject) => {
     let size = 0;
     /** @type {Buffer[]} */
     const chunks = [];
     req.on('data', (chunk) => {
       size += chunk.length;
-      if (size > limit) {
+      if (size > MAX_BODY_BYTES) {
         reject(new BodyTooLarge('body too large'));
         req.destroy();
       } else chunks.push(chunk);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf-8')));
     req.on('error', reject);
   });
 }
@@ -416,7 +407,10 @@ export function startMcpServer(logger, slack) {
       await transport.handleRequest(req, res);
     } catch (e) {
       logger.error(`MCP request ${req.method} ${pathname} failed: ${errorText(e)}`);
-      if (!res.headersSent) sendJson(res, 400, { error: 'invalid_request' });
+      if (res.headersSent) return;
+      if (e instanceof BodyTooLarge)
+        sendJson(res, 413, { error: 'invalid_request', error_description: 'body too large' });
+      else sendJson(res, 400, { error: 'invalid_request' });
     }
   });
   // The bind address may not exist yet at boot (Docker creates its bridge after Fenix starts);

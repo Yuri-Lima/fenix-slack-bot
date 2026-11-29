@@ -40,14 +40,12 @@ export function addedIgnoreParts(now = new Date()) {
  * @param {string} addedBy
  * @param {{ until?: Date | null, exact?: boolean, now?: Date }} [options] - until: when it stops applying
  *   (null for until removed); exact: only the server with exactly this name
- * @returns {'added' | 'changed'}
+ * @returns {void}
  */
 export function addIgnorePart(part, addedBy, { until = null, exact = false, now = new Date() } = {}) {
   const added = addedIgnoreParts(now);
   const entry = { part, exact, addedBy, addedAt: now.toISOString(), until: until ? until.toISOString() : null };
-  const existed = added.some((a) => a.part === part);
   store.set([...added.filter((a) => a.part !== part), entry]);
-  return existed ? 'changed' : 'added';
 }
 
 /**

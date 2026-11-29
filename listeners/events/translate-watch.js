@@ -4,7 +4,7 @@ import { threadKey } from '../../thread-context/index.js';
 import { errorText } from '../../utils/helpers.js';
 import { isUserMessage, plainMentions, resolveUserName, threadMessages } from '../../utils/slack.js';
 import { languageFor, translateUserIds } from '../../utils/translate-prefs.js';
-import { recordUsage } from '../../utils/usage-store.js';
+import { noModelRun, recordUsage, whereOf } from '../../utils/usage-store.js';
 import { buildTranslation } from '../views/translation-builder.js';
 
 // Translates German messages for owners who do not read German (config.translate.userIds). In the channels Fenix
@@ -18,7 +18,7 @@ const PARTICIPANTS_TTL_MS = 24 * 3600_000;
 /** Threads whose participants are remembered; the oldest are forgotten first. */
 const MAX_THREADS = 2000;
 /** Messages in one translation reply; a fuller batch is translated at once. */
-export const MAX_BATCH = 10;
+const MAX_BATCH = 10;
 
 /** @type {Map<string, { ids: Set<string>, at: number }>} threadKey -> people to translate for who are in it */
 const participants = new Map();
@@ -92,18 +92,14 @@ const checkable = (text) =>
  * @param {SourceMessage[]} items
  * @param {import('../../utils/translate-prefs.js').TranslateLanguage} language
  * @param {string} personId
- * @param {{ anyLanguage?: boolean }} [options] - see translateMessages
+ * @param {{ anyLanguage?: boolean, channel?: string }} [options] - anyLanguage: see translateMessages; channel: where
+ *   the messages are, for the usage report (none for the shortcut's modal)
  * @returns {Promise<{ shown: import('../views/translation-builder.js').TranslatedMessage[], ts: string[] }>} the
  *   messages that needed translating, translated, and their ts
  */
-export async function translateFor(client, items, language, personId, options = {}) {
+export async function translateFor(client, items, language, personId, { channel, ...options } = {}) {
   const userName = await resolveUserName(client, personId);
-  const base = {
-    kind: /** @type {const} */ ('agent'),
-    userId: personId,
-    userName,
-    where: /** @type {const} */ ('channel'),
-  };
+  const base = { kind: /** @type {const} */ ('agent'), userId: personId, userName, where: whereOf(channel) };
   const started = Date.now();
   try {
     const messages = await Promise.all(
@@ -134,17 +130,9 @@ export async function translateFor(client, items, language, personId, options = 
     });
     return { shown, ts };
   } catch (e) {
-    await recordUsage({
-      ...base,
-      outcome: 'error',
-      subject: 'translate',
-      error: 'translate_failed',
-      models: {},
-      costUsd: 0,
-      turns: 0,
-      durationMs: Date.now() - started,
-      tools: {},
-    });
+    await recordUsage(
+      noModelRun({ ...base, outcome: 'error', subject: 'translate', error: 'translate_failed', startedAt: started }),
+    );
     throw e;
   }
 }
@@ -160,7 +148,7 @@ async function flush(client, logger, batch) {
   const language = languageFor(personId, threadKey(channel, threadTs));
   if (!language) return; // stopped while the batch waited
   try {
-    const { shown, ts } = await translateFor(client, items, language, personId);
+    const { shown, ts } = await translateFor(client, items, language, personId, { channel });
     if (!shown.length) return;
     await client.chat.postMessage({
       channel,

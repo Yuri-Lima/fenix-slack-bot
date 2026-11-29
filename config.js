@@ -143,7 +143,8 @@ function loadConfig() {
       budgets: { ...DEFAULTS.usage.budgets, ...file.usage?.budgets },
       billing: { ...DEFAULTS.usage.billing, ...file.usage?.billing },
     },
-    mcp: { ...DEFAULTS.mcp, ...file.mcp },
+    // The public URL is normalised like every service URL, so a trailing slash never doubles in OAuth links
+    mcp: { ...DEFAULTS.mcp, ...file.mcp, publicUrl: baseUrl(file.mcp?.publicUrl ?? null) },
     translate: { ...DEFAULTS.translate, ...file.translate },
   };
 }

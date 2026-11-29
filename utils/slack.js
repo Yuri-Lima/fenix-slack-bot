@@ -172,7 +172,7 @@ export async function resolveUserName(client, userId) {
 export const MAX_FILES_PER_MESSAGE = 4;
 
 /** Slack's limit for a modal's `private_metadata`, in characters. */
-export const PRIVATE_METADATA_MAX = 3000;
+const PRIVATE_METADATA_MAX = 3000;
 
 /**
  * The one way a modal keeps text in its `private_metadata`: `data` with its `key` text cut from the end until the

@@ -1,5 +1,5 @@
-import { percent } from '../../utils/helpers.js';
-import { billedLine, compact, money } from '../../utils/usage-report.js';
+import { compact, money, percent } from '../../utils/helpers.js';
+import { billedLine } from '../../utils/usage-report.js';
 import { context, section } from './blocks.js';
 
 /** @typedef {import('@slack/types').KnownBlock} Block */

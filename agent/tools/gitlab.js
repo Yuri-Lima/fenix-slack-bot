@@ -1,10 +1,12 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { DEFAULT_BRANCH, glProjectApi, glRawFile, isBlockedPath } from '../../integrations/gitlab.js';
-import { andMore, clip, textResult, toolError } from '../../utils/helpers.js';
+import { clip, textResult, toolError } from '../../utils/helpers.js';
 import { utcDay } from '../../utils/time.js';
 
 const MAX_FILE_CHARS = 25_000;
+/** Entries one directory listing asks GitLab for (one page). */
+const TREE_PAGE = 100;
 const RESTRICTED = 'This path is restricted for security reasons.';
 
 export const searchCodeTool = tool(
@@ -106,7 +108,7 @@ export const listFilesTool = tool(
         path: path || '',
         ref: ref || DEFAULT_BRANCH,
         recursive: recursive ? 'true' : 'false',
-        per_page: 100,
+        per_page: TREE_PAGE,
       });
 
       const items = listed.filter((i) => !isBlockedPath(i.path));
@@ -119,8 +121,9 @@ export const listFilesTool = tool(
       if (dirs.length) parts.push(`Directories:\n${dirs.join('\n')}`);
       if (files.length) parts.push(`Files:\n${files.join('\n')}`);
 
-      const more = andMore(listed.length, 100, '');
-      if (more) parts.push(more);
+      // GitLab says nothing about entries past one page, so a full page means there may be more
+      if (listed.length === TREE_PAGE)
+        parts.push(`Only the first ${TREE_PAGE} entries are listed; give a narrower path.`);
 
       return textResult(parts.join('\n\n'));
     } catch (e) {

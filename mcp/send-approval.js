@@ -18,7 +18,7 @@ import { deleteUploadFile } from './uploads.js';
 // keeps them and their buttons still work.
 
 /** How long a draft waits for a decision. */
-export const DRAFT_TTL_SEC = 30 * 60;
+const DRAFT_TTL_SEC = 30 * 60;
 /** Most drafts waiting at once, so a runaway client cannot flood the owners. */
 const MAX_DRAFTS = 20;
 
@@ -96,7 +96,6 @@ export async function requestSendApproval(slack, caller, target, text, attachmen
     expiresAt: nowSec() + DRAFT_TTL_SEC,
   };
   drafts.set(draft.id, draft);
-  saveDrafts();
   // Show an attachment itself first, so the owner can look at or play it before deciding
   if (attachment) {
     const previews = await Promise.allSettled(
@@ -109,8 +108,9 @@ export async function requestSendApproval(slack, caller, target, text, attachmen
       ),
     );
     draft.previewFailed = previews.some((p) => p.status === 'rejected');
-    saveDrafts();
   }
+  // Saved once it is complete; until the owners' DM below goes out, nobody can act on it anyway
+  saveDrafts();
   try {
     await dmOwners(slack, {
       text: `${caller} wants to post as Fenix to ${target.where}. Send or discard it in Slack.`,

@@ -10,10 +10,9 @@ import { nowSec } from '../utils/time.js';
 // Tokens are stored only as SHA-256 hashes in data/mcp-clients.json, which the
 // `scripts/mcp-client.js` CLI edits; the server re-reads the file when it changes.
 
-/** What a connection may do. */
-export const SCOPES = /** @type {const} */ (['read', 'send']);
+/** @typedef {'read' | 'send'} Scope - what a connection may do */
 /** `slack`: messages from this client wait for an owner's Send click in Slack. */
-export const SEND_APPROVALS = /** @type {const} */ (['slack', 'none']);
+const SEND_APPROVALS = /** @type {const} */ (['slack', 'none']);
 /** Name of the connection that uses FENIX_MCP_TOKEN (Claude Code, which asks before each tool call). */
 export const STATIC_CLIENT_NAME = 'claude-code';
 /** Lowercase letters, digits and dashes; used in logs and the usage report. */
@@ -27,7 +26,7 @@ const STORE_FILE = join(resolvePath(config.dataDir), 'mcp-clients.json');
  * @typedef {Object} McpClient
  * @property {string} name
  * @property {string} tokenHash - SHA-256 (base64url) of the bearer token
- * @property {Array<typeof SCOPES[number]>} scopes
+ * @property {Scope[]} scopes
  * @property {typeof SEND_APPROVALS[number]} sendApproval
  * @property {number} createdAt - epoch seconds
  */

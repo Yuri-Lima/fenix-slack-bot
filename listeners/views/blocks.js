@@ -8,7 +8,7 @@ import { clip } from '../../utils/helpers.js';
 /** @typedef {import('@slack/types').KnownBlock} Block */
 
 /** Characters Slack allows in a section's text. */
-export const SECTION_TEXT_MAX = 3000;
+const SECTION_TEXT_MAX = 3000;
 
 /**
  * A mrkdwn section; text longer than Slack allows is clipped (see sectionChunks to keep all of it).

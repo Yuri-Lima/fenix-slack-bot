@@ -3,12 +3,12 @@ import { createHash, randomBytes } from 'node:crypto';
 import { describe, it, mock } from 'node:test';
 
 import {
+  accessTokenClientName,
   authorizationOutcome,
   authorizationServerMetadata,
   decideAuthorization,
   exchangeToken,
   isCimdClientId,
-  isValidAccessToken,
   redirectMatches,
   startAuthorization,
 } from '../../mcp/oauth.js';
@@ -142,6 +142,6 @@ describe('startAuthorization with a client metadata document', () => {
       undefined,
     );
     assert.strictEqual(tokens.status, 200);
-    assert.ok(isValidAccessToken(tokens.body.access_token));
+    assert.ok(accessTokenClientName(tokens.body.access_token));
   });
 });

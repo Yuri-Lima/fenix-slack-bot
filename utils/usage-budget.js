@@ -160,13 +160,21 @@ export function checkBudget(userId, threadCostUsd = 0) {
   const verdict = evaluateBudget({
     owner: isOwner(userId),
     limits: limitsFor(userId),
-    spent: spend.get(userId) || { dayUsd: 0, monthUsd: 0 },
+    spent: spentBy(spend, userId),
     teamUsd: teamSpend(spend),
     threadCostUsd: threadCostUsd * factor,
   });
   // The SDK enforces the reply cap on its own estimate, so the billed cap goes back into estimated dollars
   return verdict.ok && verdict.maxUsd !== undefined ? { ok: true, maxUsd: verdict.maxUsd / factor } : verdict;
 }
+
+/**
+ * What a person spent today and this month, from a spend map (zero for someone with no runs yet).
+ * @param {Map<string, { dayUsd: number, monthUsd: number }>} spend
+ * @param {string} userId
+ * @returns {{ dayUsd: number, monthUsd: number }}
+ */
+export const spentBy = (spend, userId) => spend.get(userId) ?? { dayUsd: 0, monthUsd: 0 };
 
 /**
  * Spend per person this month and today in billed dollars: the estimates times the calibration factor.
@@ -192,7 +200,7 @@ export function budgetNote(userId, threadCostUsd = 0) {
   if (isOwner(userId)) return null;
   const b = config.usage.budgets;
   const { spend, factor } = billedSpend();
-  const mine = spend.get(userId) || { dayUsd: 0, monthUsd: 0 };
+  const mine = spentBy(spend, userId);
   const limits = limitsFor(userId);
   /** @type {string[]} */
   const notes = [];

@@ -9,7 +9,7 @@ import { commandText } from './command-text.js';
 //   limit @Dana reset                        back to fenix.config.json or the defaults
 // A bare amount is a daily limit. Anything else starting with "limit" goes to the agent as usual.
 
-export const LIMIT_HELP =
+const LIMIT_HELP =
   'Try `limits`, `limit @name 5/day`, `limit @name 50/month until end of month` or `limit @name reset`.';
 
 /** One amount at the end of the text: "5", "$5", "5/day", "5 a day", "50 per month", "50/monthly". */

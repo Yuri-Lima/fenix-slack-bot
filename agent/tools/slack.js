@@ -7,7 +7,7 @@ import { displayName, slackList, USER_ID_RE, uploadFileToSlack } from '../../uti
 import { clock, dayLabel, nowSec } from '../../utils/time.js';
 
 /** Longest message accepted; Slack truncates the display of longer text. */
-export const MAX_MESSAGE_CHARS = 4000;
+const MAX_MESSAGE_CHARS = 4000;
 /** How long the channel and member directories are reused before asking Slack again. */
 const DIRECTORY_TTL_MS = 10 * 60_000;
 /** Slack conversation and user IDs: C (channel), G (private group), D (DM), U/W (user). */
@@ -48,7 +48,7 @@ export function parseThreadRef(ref) {
  * @param {BotIdentity | null} bot
  * @returns {string}
  */
-export const inviteHint = (bot) => (bot ? `/invite @${bot.handle} (the bot shown as "${bot.name}")` : '/invite @Fenix');
+const inviteHint = (bot) => (bot ? `/invite @${bot.handle} (the bot shown as "${bot.name}")` : '/invite @Fenix');
 
 /** What Fenix can see and where it can post, for the model. */
 const CHANNEL_RULES =
@@ -242,7 +242,7 @@ export function createSlackChannelsTool(directory) {
 }
 
 /** Most people slack_users looks up presence for (one Slack call each). */
-export const MAX_PRESENCE_LOOKUPS = 25;
+const MAX_PRESENCE_LOOKUPS = 25;
 
 /**
  * Read-only tool listing the people Fenix can message, with what Slack knows
@@ -349,7 +349,7 @@ export function describeStatus(member) {
  * @param {{ to?: string, thread?: string }} args
  * @returns {Promise<SendTarget | { error: string }>}
  */
-export async function resolveSendTarget(directory, { to, thread }) {
+async function resolveSendTarget(directory, { to, thread }) {
   const threadRef = thread ? parseThreadRef(thread) : null;
   if (thread && !threadRef) return { error: `"${thread}" is not a Slack message link or ts.` };
   if (!to && !threadRef?.channel) return { error: 'Say where to post: `to`, or a message link in `thread`.' };

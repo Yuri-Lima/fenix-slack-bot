@@ -8,7 +8,6 @@ const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const { config } = await import('../../config.js');
 const { startMcpServer } = await import('../../mcp/server.js');
-const { revokeAllTokens } = await import('../../mcp/oauth.js');
 const { handleMcpOAuthDecision } = await import('../../listeners/actions/mcp-oauth-approval.js');
 
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
@@ -121,6 +120,23 @@ describe('MCP OAuth sign-in with Slack approval', () => {
     assert.strictEqual(r.status, 400);
   });
 
+  it('answers 413 to a body over the limit, and refuses unknown token auth methods', async () => {
+    const big = await fetch(`${base}/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ redirect_uris: [CALLBACK], padding: 'x'.repeat(70 * 1024) }),
+    }).catch(() => null);
+    // The server may close the connection while the client is still sending; either way nothing registered
+    if (big) assert.strictEqual(big.status, 413);
+    const odd = await fetch(`${base}/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ redirect_uris: [CALLBACK], token_endpoint_auth_method: 'private_key_jwt' }),
+    });
+    assert.strictEqual(odd.status, 400);
+    assert.strictEqual((await odd.json()).error, 'invalid_client_metadata');
+  });
+
   it('ignores approval clicks from non-owners', async () => {
     const clientId = await register();
     const { challenge } = pkce();
@@ -204,13 +220,6 @@ describe('MCP OAuth sign-in with Slack approval', () => {
       refresh_token: tokens.refresh_token,
     });
     assert.strictEqual(reused.status, 400);
-
-    revokeAllTokens();
-    const afterRevoke = await fetch(`${base}/mcp`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${refreshed.access_token}` },
-    });
-    assert.strictEqual(afterRevoke.status, 401);
   });
 
   it('logs each sign-in step without codes, verifiers or tokens', async () => {
