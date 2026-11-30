@@ -17,7 +17,8 @@
         "id": "Main_E2eBackEnd",
         "description": "Backend Jest e2e tests"
       }
-    ]
+    ],
+    "buildkitBuilder": "buildx_buildkit_ci0"
   },
   "gitlab": {
     "url": "https://gitlab.example.com",

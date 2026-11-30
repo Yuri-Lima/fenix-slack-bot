@@ -239,6 +239,13 @@ export function commitTitle(change) {
 }
 
 /**
+ * Whether a change touched any file (merge commits and empty changes do not).
+ * @param {TcChange} change
+ * @returns {boolean}
+ */
+export const hasFiles = (change) => changedFiles(change).length > 0;
+
+/**
  * Paths of the files a change touched.
  * @param {TcChange} change
  * @returns {string[]}

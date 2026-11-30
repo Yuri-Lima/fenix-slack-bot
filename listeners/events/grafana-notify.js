@@ -136,18 +136,16 @@ async function recentFirings(client, channel, rule, hosts, beforeTs) {
   const now = Number(beforeTs);
   const history = channelHistory(client, { channel, latest: beforeTs, oldest: String(now - HISTORY_DAYS * DAY_SEC) });
   for await (const m of history) {
-    {
-      if (m.bot_id !== config.grafana.botId) continue;
-      const parsed = parseGrafanaAlert(/** @type {any} */ (m));
-      if (parsed?.rule !== rule) continue;
-      for (const e of parsed.entries) {
-        if (e.state !== 'firing') continue;
-        for (const h of e.hosts) {
-          const c = counts.get(h);
-          if (!c) continue;
-          c.week++;
-          if (now - Number(m.ts) < DAY_SEC) c.day++;
-        }
+    if (m.bot_id !== config.grafana.botId) continue;
+    const parsed = parseGrafanaAlert(/** @type {any} */ (m));
+    if (parsed?.rule !== rule) continue;
+    for (const e of parsed.entries) {
+      if (e.state !== 'firing') continue;
+      for (const h of e.hosts) {
+        const c = counts.get(h);
+        if (!c) continue;
+        c.week++;
+        if (now - Number(m.ts) < DAY_SEC) c.day++;
       }
     }
   }
@@ -308,6 +306,14 @@ export async function handleGrafanaNotify({ client, event, logger }) {
     const firing = alert.entries
       .filter((e) => e.state === 'firing' && e.hosts.length < FLEET_EVENT_MIN_HOSTS)
       .slice(0, MAX_ANALYSED_HOSTS);
+    // The channel history is read while the hosts are analysed: it depends on nothing they find
+    const historyRead = recentFirings(
+      client,
+      message.channel,
+      alert.rule,
+      firing.map((e) => e.hosts[0]),
+      message.ts,
+    ).catch(() => new Map());
     const analysed = await Promise.all(
       firing.map(async (entry) => {
         const host = targetHost(entry);
@@ -320,13 +326,7 @@ export async function handleGrafanaNotify({ client, event, logger }) {
         return { entry, host, evidence };
       }),
     );
-    const history = await recentFirings(
-      client,
-      message.channel,
-      alert.rule,
-      firing.map((e) => e.hosts[0]),
-      message.ts,
-    ).catch(() => new Map());
+    const history = await historyRead;
 
     const analysis = formatGrafanaAnalysis(alert, analysed, history, { elapsedMs: Date.now() - startedAt });
     if (!analysis) return;

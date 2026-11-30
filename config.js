@@ -19,7 +19,8 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
  * @property {string | null} ownerTitle - How Fenix addresses an owner in replies to them, e.g. "my lord"; null for
  *   no title
  * @property {string | null} adminDmChannel - DM channel where messages from non-owners are forwarded
- * @property {{ url: string | null, botId: string | null, keyConfigs: BuildConfigHint[] }} teamcity
+ * @property {{ url: string | null, botId: string | null, keyConfigs: BuildConfigHint[], buildkitBuilder: string | null }} teamcity
+ *   buildkitBuilder: the buildx builder container on the agents, named in the check Fenix suggests after a memory kill.
  * @property {{ url: string | null, project: string | null, defaultBranch: string }} gitlab
  * @property {{ url: string | null, project: string }} youtrack
  * @property {{ url: string | null, botId: string | null, prometheusUid: string | null, lokiUid: string | null, replyMode: 'dm' | 'thread' | 'off', ignoreHosts: string[], postgresJob: string }} grafana
@@ -77,7 +78,7 @@ const DEFAULTS = {
   ownerName: 'the bot owner',
   ownerTitle: null,
   adminDmChannel: null,
-  teamcity: { url: null, botId: null, keyConfigs: [] },
+  teamcity: { url: null, botId: null, keyConfigs: [], buildkitBuilder: null },
   gitlab: { url: null, project: null, defaultBranch: 'main' },
   youtrack: { url: null, project: 'DEV' },
   grafana: {
