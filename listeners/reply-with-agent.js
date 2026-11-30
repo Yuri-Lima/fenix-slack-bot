@@ -1,6 +1,7 @@
 import { runFenixAgent } from '../agent/fenix.js';
 import { sessionStore } from '../thread-context/index.js';
-import { readSlackFiles } from '../utils/slack.js';
+import { MAX_FILES_PER_MESSAGE, readSlackFiles } from '../utils/slack.js';
+import { promptContext } from '../utils/slack-context.js';
 import { budgetNote } from '../utils/usage-budget.js';
 import { formatUsageFooter } from '../utils/usage-report.js';
 import { monthToDate } from '../utils/usage-store.js';
@@ -28,9 +29,14 @@ const LOADING_MESSAGES = [
  * @param {string} opts.userId
  * @param {string} opts.userName
  * @param {string | null | undefined} opts.existingSessionId
+ * @param {string} [opts.botUserId] - Fenix's own user ID, so its earlier replies are not quoted back to it
  * @param {Function} opts.setStatus
  * @param {Function} opts.sayStream
  * @param {Parameters<typeof readSlackFiles>[1]} [opts.files] - Files attached to the message; images, PDFs and text are read
+ *
+ * The question comes with what it needs from Slack (utils/slack-context.js): the thread messages the session has not
+ * seen and the messages it links to, quoted, with their files read after the question's own, within
+ * MAX_FILES_PER_MESSAGE in all.
  */
 export async function replyWithAgent({
   text,
@@ -41,16 +47,27 @@ export async function replyWithAgent({
   userId,
   userName,
   existingSessionId,
+  botUserId,
   setStatus,
   sayStream,
   files = [],
 }) {
   await setStatus({ status: 'Thinking…', loading_messages: LOADING_MESSAGES });
 
-  const { attachments, skipped } = await readSlackFiles(client, files);
+  const seenTs = existingSessionId ? sessionStore.getSeenTs(channelId, threadTs) : null;
+  const [own, around] = await Promise.all([
+    readSlackFiles(client, files),
+    promptContext(client, { text, channelId, threadTs, messageTs, userId, botUserId, seenTs }),
+  ]);
+  const room = MAX_FILES_PER_MESSAGE - own.attachments.length;
+  const quotedFiles = room > 0 ? await readSlackFiles(client, around.files.slice(0, room)) : null;
+  const attachments = [...own.attachments, ...(quotedFiles?.attachments ?? [])];
+  const skipped = [...own.skipped, ...(quotedFiles?.skipped ?? [])];
   const cut = attachments.filter((a) => a.note).map((a) => `${a.name}: ${a.note}`);
   const prompt = [
-    text || (attachments.length ? '(No text; see the attached files.)' : ''),
+    around.text,
+    text || (attachments.length || around.text ? '(No text; see the attached files and messages.)' : ''),
+    quotedFiles?.attachments.length ? `[Attached files, in order: ${attachments.map((a) => a.name).join(', ')}]` : '',
     cut.length ? `[Long files, cut to their end: ${cut.join('; ')}. Say so if it matters.]` : '',
     skipped.length ? `[Attachments you could not read: ${skipped.join('; ')}]` : '',
   ]
@@ -69,7 +86,7 @@ export async function replyWithAgent({
   });
 
   if (newSessionId) {
-    sessionStore.setSession(channelId, threadTs, newSessionId, threadTotals);
+    sessionStore.setSession(channelId, threadTs, newSessionId, threadTotals, messageTs);
   }
 
   const streamer = sayStream();

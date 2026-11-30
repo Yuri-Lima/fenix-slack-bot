@@ -59,3 +59,14 @@ describe('SessionStore', () => {
     assert.strictEqual(store.getSession('C1', 'T1'), 'sid-new');
   });
 });
+
+describe('SessionStore seenTs', () => {
+  it('remembers the last question a thread session answered', () => {
+    const store = new SessionStore();
+    assert.strictEqual(store.getSeenTs('C1', '1.0'), null);
+    store.setSession('C1', '1.0', 's1', null, '1.5');
+    assert.strictEqual(store.getSeenTs('C1', '1.0'), '1.5');
+    store.setSession('C1', '1.0', 's1');
+    assert.strictEqual(store.getSeenTs('C1', '1.0'), null);
+  });
+});

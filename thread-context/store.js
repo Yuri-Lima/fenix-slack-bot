@@ -11,6 +11,7 @@ import { DAY_SEC } from '../utils/time.js';
  * @property {string} sessionId
  * @property {number} timestamp
  * @property {ThreadTotals | null} totals
+ * @property {string | null} seenTs - the last question answered in the thread; later messages are new to the session
  */
 
 /**
@@ -60,18 +61,30 @@ export class SessionStore {
   }
 
   /**
+   * The ts of the last question the thread's session answered, or null; messages after it are new to the session.
+   * @param {string} channelId
+   * @param {string} threadTs
+   * @returns {string | null}
+   */
+  getSeenTs(channelId, threadTs) {
+    return this._entry(channelId, threadTs)?.seenTs ?? null;
+  }
+
+  /**
    * @param {string} channelId
    * @param {string} threadTs
    * @param {string} sessionId
    * @param {ThreadTotals | null} [totals] - The session's running usage totals after this reply
+   * @param {string | null} [seenTs] - The question this reply answered
    * @returns {void}
    */
-  setSession(channelId, threadTs, sessionId, totals = null) {
+  setSession(channelId, threadTs, sessionId, totals = null, seenTs = null) {
     const key = threadKey(channelId, threadTs);
     this._store.set(key, {
       sessionId,
       timestamp: Date.now(),
       totals,
+      seenTs,
     });
     this._cleanup();
   }

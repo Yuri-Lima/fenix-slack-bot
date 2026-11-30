@@ -4,6 +4,7 @@ import { config } from '../../config.js';
 import { cachedFor } from '../../utils/cache.js';
 import { errorText, settle, textResult, toolError } from '../../utils/helpers.js';
 import { displayName, slackList, USER_ID_RE, uploadFileToSlack } from '../../utils/slack.js';
+import { parseMessageLink } from '../../utils/slack-context.js';
 import { clock, dayLabel, nowSec } from '../../utils/time.js';
 
 /** Longest message accepted; Slack truncates the display of longer text. */
@@ -16,26 +17,16 @@ const SLACK_ID = /^[CGDUW][A-Z0-9]{6,}$/;
 const MESSAGE_TS = /^\d{10}\.\d{6}$/;
 
 /**
- * Parse a thread reference: a message ts, or a Slack message link
- * (https://<workspace>.slack.com/archives/<channel>/p<ts digits>[?thread_ts=<parent ts>]).
- * A link to a reply carries its parent in thread_ts, which is what Slack needs.
+ * Parse a thread reference: a message ts, or a Slack message link (parsed by parseMessageLink()). A link to a reply
+ * gives its parent, the thread Slack needs to post in.
  * @param {string} ref
  * @returns {{ ts: string, channel?: string } | null}
  */
 export function parseThreadRef(ref) {
   const value = ref.trim();
   if (MESSAGE_TS.test(value)) return { ts: value };
-  /** @type {URL} */
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    return null;
-  }
-  const match = url.pathname.match(/\/archives\/([A-Z0-9]+)\/p(\d{10})(\d{6})$/);
-  if (!url.hostname.endsWith('.slack.com') || !match) return null;
-  const parent = url.searchParams.get('thread_ts');
-  return { channel: match[1], ts: parent && MESSAGE_TS.test(parent) ? parent : `${match[2]}.${match[3]}` };
+  const link = parseMessageLink(value);
+  return link && { channel: link.channel, ts: link.threadTs ?? link.ts };
 }
 
 /**

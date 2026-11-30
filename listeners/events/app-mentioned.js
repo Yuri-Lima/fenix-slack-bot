@@ -40,9 +40,9 @@ export async function handleAppMentioned({ client, context, event, logger, say, 
       return;
     }
 
-    // Files shared with the mention (screenshots, PDFs and logs are read)
+    // Files shared with the mention (screenshots, PDFs and logs are read); a bare mention in a thread is about it
     const files = /** @type {any} */ (event).files;
-    if (!cleanedText && !files?.length) {
+    if (!cleanedText && !files?.length && !event.thread_ts) {
       await say({
         text: 'Hey! Ask me about a build, a flaky test, a YouTrack ticket, or the codebase.',
         thread_ts: threadTs,
@@ -71,6 +71,7 @@ export async function handleAppMentioned({ client, context, event, logger, say, 
       userId,
       userName,
       existingSessionId,
+      botUserId: context.botUserId,
       setStatus,
       sayStream,
       files,

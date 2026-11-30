@@ -2,6 +2,9 @@ import { DEFAULT_PRIORITY, DEFAULT_TYPE, ISSUE_TYPES, PRIORITIES } from '../../i
 import { clip, errorText } from '../../utils/helpers.js';
 import { ACCESS_DENIED_MESSAGE, isAllowed } from '../../utils/input-guard.js';
 import { fitMetadata, resolveUserName, slackFileRef } from '../../utils/slack.js';
+import { contextMessage, readThread } from '../../utils/slack-context.js';
+
+/** @typedef {import('../../utils/slack-context.js').ContextMessage} ContextMessage */
 import { createTokenReader } from '../../utils/tokens.js';
 import { section } from '../views/blocks.js';
 
@@ -35,21 +38,6 @@ async function withUserTokenFallback(read, logger) {
   }
 }
 
-/** @typedef {{ user?: string, text?: string, ts?: string, subtype?: string, files?: import('../../utils/slack.js').SlackFileInfo[] }} SlackMessage */
-/** @typedef {{ user: string | undefined, text: string, ts: string | undefined, files: import('../../utils/slack.js').SlackFileRef[] }} TicketMessage */
-
-/**
- * A Slack message as the ticket keeps it: files without a download link are left out.
- * @param {SlackMessage} msg
- * @returns {TicketMessage}
- */
-const ticketMessage = (msg) => ({
-  user: msg.user,
-  text: msg.text || '',
-  ts: msg.ts,
-  files: (msg.files || []).map(slackFileRef).filter((f) => f.url),
-});
-
 /**
  * Gather context around the clicked message.
  * - If it's in a thread, fetch the whole thread.
@@ -60,18 +48,15 @@ const ticketMessage = (msg) => ({
  * @param {string} threadTs
  * @param {string} messageUser
  * @param {import('@slack/bolt').Logger} logger
- * @returns {Promise<TicketMessage[]>}
+ * @returns {Promise<ContextMessage[]>}
  */
 async function gatherContext(client, channelId, messageTs, threadTs, messageUser, logger) {
   if (threadTs) {
     try {
-      const result = await withUserTokenFallback(
-        (token) => client.conversations.replies({ channel: channelId, ts: threadTs, limit: 50, token }),
+      const messages = await withUserTokenFallback(
+        (token) => readThread(client, channelId, threadTs, { token }),
         logger,
       );
-      const messages = /** @type {SlackMessage[]} */ (result.messages || [])
-        .filter((m) => !m.subtype)
-        .map(ticketMessage);
       if (messages.length) return messages;
     } catch (err) {
       logger.warn(`Failed to fetch thread replies: ${errorText(err)}`);
@@ -89,7 +74,7 @@ async function gatherContext(client, channelId, messageTs, threadTs, messageUser
       history({ latest: messageTs, inclusive: true }),
       history({ oldest: messageTs, inclusive: false }),
     ]);
-    /** @type {SlackMessage[]} */
+    /** @type {any[]} */
     const all = [...(before.messages || []).reverse(), ...(after.messages || []).reverse()];
 
     const clicked = all.findIndex((m) => m.ts === messageTs);
@@ -102,8 +87,8 @@ async function gatherContext(client, channelId, messageTs, threadTs, messageUser
     while (end < all.length - 1 && sameAuthor(end + 1)) end++;
     return all
       .slice(start, end + 1)
-      .filter((m) => !m.subtype)
-      .map(ticketMessage);
+      .map(contextMessage)
+      .filter((m) => m !== null);
   } catch (err) {
     logger.warn(`Failed to fetch channel history: ${errorText(err)}`);
     return [];
@@ -137,14 +122,16 @@ export async function ticketContext(client, source, logger) {
     messageUser ? resolveUserName(client, messageUser) : '',
     gatherContext(client, channelId, messageTs, threadTs, messageUser, logger),
   ]);
-  const files = messages.flatMap((m) => m.files);
-  /** @param {{ name: string }[]} list */
-  const fileNames = (list) => list.map((f) => f.name).join(', ');
+  const files = messages.flatMap((m) => m.files.map(slackFileRef)).filter((f) => f.url);
+  /** @param {import('../../utils/slack.js').SlackFileInfo[]} list */
+  const fileNames = (list) => list.map((f) => slackFileRef(f).name).join(', ');
 
   let fullText;
   let previewText;
   if (messages.length > 1) {
-    const names = await Promise.all(messages.map((m) => resolveUserName(client, m.user)));
+    const names = await Promise.all(
+      messages.map((m) => (m.user ? resolveUserName(client, m.user) : (m.botName ?? 'an app'))),
+    );
     const lines = messages.map(
       (m, i) => `**${names[i]}:** ${m.text}${m.files.length ? `\n  [attachments: ${fileNames(m.files)}]` : ''}`,
     );
@@ -153,7 +140,8 @@ export async function ticketContext(client, source, logger) {
   } else {
     const text = messages[0]?.text ?? source.messageText;
     const cutNote = !messages.length && source.cut ? '\n\n_(message cut to fit Slack)_' : '';
-    fullText = `${text}${files.length ? `\n  [attachments: ${fileNames(files)}]` : ''}${cutNote}`;
+    const listed = messages[0]?.files ?? [];
+    fullText = `${text}${listed.length ? `\n  [attachments: ${fileNames(listed)}]` : ''}${cutNote}`;
     previewText = fullText;
   }
   previewText = clip(previewText, PREVIEW_MAX);

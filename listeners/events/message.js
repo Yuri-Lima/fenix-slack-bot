@@ -103,6 +103,7 @@ export async function handleMessage({ client, context, event, logger, say, saySt
       userId,
       userName,
       existingSessionId,
+      botUserId: context.botUserId,
       setStatus,
       sayStream,
       files: /** @type {any} */ (event).files,
