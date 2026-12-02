@@ -127,7 +127,7 @@ describe('formatGrafanaAnalysis', () => {
     end: startMs / 1000 + 360,
     cpus: 2,
     load1: { max: 16.1, at: startMs / 1000 },
-    cpu: { user: 0.11, system: 0.04, iowait: 0, steal: 0, idle: 0.83 },
+    cpu: { user: 0.11, system: 0.04, iowait: 0, steal: 0, idle: 0.83, pressure: 0.05 },
     procsRunningMax: 6,
     procsBlockedMax: 0,
     memUsedPctMax: 58,

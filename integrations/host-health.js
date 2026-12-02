@@ -22,6 +22,9 @@ const STALE_AFTER_SEC = 120;
 /** Analysis window after an alert start when no end is given; a still-firing alert is analysed right away, so this only bounds replays. */
 const MAX_WINDOW_SEC = 30 * 60;
 
+/** Share of time tasks waited for a CPU above which the server really is short of CPU, however idle it looks. */
+const HIGH_CPU_PRESSURE = 0.3;
+
 /** @typedef {'load' | 'memory' | 'disk' | 'health' | 'exporter' | 'machine' | 'uptime' | 'other'} AlertKind - kinds of alert rules Fenix knows how to explain */
 
 /**
@@ -160,6 +163,42 @@ function avgIn(pts, from, to) {
 }
 
 /**
+ * @typedef {Object} CpuUse
+ * @property {number} user - average share of all CPU time (0-1), like the other modes
+ * @property {number} system
+ * @property {number} iowait
+ * @property {number} steal
+ * @property {number} idle
+ * @property {number | null} pressure - share of time at least one task waited for a CPU (PSI); null without the metric
+ */
+
+/**
+ * Average CPU use in a window, as shares of the CPU time that was measured. Dividing by the CPU count instead would
+ * read missing samples as a busy CPU: `rate()` falls with every sample missing from its range, the idle rate too.
+ * @param {import('./grafana.js').PromSeries[] | null} modes - CPU seconds per second, summed over the CPUs, per mode
+ * @param {import('./grafana.js').PromSeries[] | null} waiting - seconds per second tasks waited for a CPU
+ * @param {{ cpus: number, start: number, end: number }} window
+ * @returns {CpuUse | null} null when nothing was measured in the window
+ */
+export function cpuUse(modes, waiting, { cpus, start, end }) {
+  const rates = new Map((modes || []).map((s) => [s.metric.mode, avgIn(points([s]), start, end) ?? 0]));
+  const measured = [...rates.values()].reduce((a, b) => a + b, 0);
+  if (!measured) return null;
+  /** @param {string} mode */
+  const share = (mode) => (rates.get(mode) ?? 0) / measured;
+  const waited = avgIn(points(waiting), start, end);
+  return {
+    user: share('user'),
+    system: share('system'),
+    iowait: share('iowait'),
+    steal: share('steal'),
+    idle: share('idle'),
+    // The waiting rate falls with missing samples as well, by the same share as the CPU time measured
+    pressure: waited === null ? null : Math.min(1, (waited * cpus) / measured),
+  };
+}
+
+/**
  * @typedef {Object} HostEvidence
  * @property {string} host
  * @property {number} from - Window start (unix seconds), lead-in included
@@ -167,7 +206,7 @@ function avgIn(pts, from, to) {
  * @property {number} end - Alert end, or now when still firing
  * @property {number | null} cpus
  * @property {{ max: number, at: number } | null} load1
- * @property {{ user: number, system: number, iowait: number, steal: number, idle: number } | null} cpu - Average share of all CPUs during the alert (0-1)
+ * @property {CpuUse | null} cpu - Average during the alert
  * @property {number | null} procsRunningMax
  * @property {number | null} procsBlockedMax
  * @property {number | null} memUsedPctMax
@@ -201,6 +240,7 @@ export async function collectHostEvidence(host, { start, end }) {
     cpus,
     load,
     cpuModes,
+    cpuWaiting,
     running,
     blocked,
     mem,
@@ -219,6 +259,7 @@ export async function collectHostEvidence(host, { start, end }) {
     settle(promQuery(`count(node_cpu_seconds_total{${I},mode="idle"})`, to)),
     settle(promRange(`node_load1{${I}}`, from, to, step)),
     settle(promRange(`sum by (mode) (rate(node_cpu_seconds_total{${I}}[2m]))`, from, to, step)),
+    settle(promRange(`rate(node_pressure_cpu_waiting_seconds_total{${I}}[2m])`, from, to, step)),
     settle(promRange(`node_procs_running{${I}}`, from, to, step)),
     settle(promRange(`node_procs_blocked{${I}}`, from, to, step)),
     settle(
@@ -237,24 +278,8 @@ export async function collectHostEvidence(host, { start, end }) {
     settle(lokiHost.then((L) => lokiRange(`{host="${L}"} |~ "${q(ERROR_LINE_RE)}"`, from, to, MAX_ERROR_LINES))),
   ]);
 
-  // CPU: average share per mode while the alert was active
-  let cpu = null;
   const cpuCount = firstValue(cpus);
-  if (cpuModes?.length && cpuCount) {
-    /** @param {string} mode */
-    const share = (mode) => {
-      const s = cpuModes.find((c) => c.metric.mode === mode);
-      const v = s ? avgIn(points([s]), start, to) : null;
-      return v === null ? 0 : v / cpuCount;
-    };
-    cpu = {
-      user: share('user'),
-      system: share('system'),
-      iowait: share('iowait'),
-      steal: share('steal'),
-      idle: share('idle'),
-    };
-  }
+  const cpu = cpuCount ? cpuUse(cpuModes, cpuWaiting, { cpus: cpuCount, start, end: to }) : null;
 
   const swapPts = points(swap);
   const fsUsedYesterday = new Map((fsDayAgo || []).map((s) => [s.metric.mountpoint, Number(s.value[1])]));
@@ -452,6 +477,8 @@ export function diagnose(kind, e) {
   if (kind === 'load' && e.load1 && e.cpus && e.cpu) {
     const load = `Load ${e.load1.max.toFixed(1)} on ${e.cpus} CPUs (${Math.round((e.load1.max / e.cpus) * 100)}%)`;
     const busy = 1 - e.cpu.idle;
+    const { pressure } = e.cpu;
+    const waited = pressure === null ? '' : ` Tasks waited for a CPU ${percent(pressure)} of the time.`;
     if (e.cpu.steal > 0.2) {
       return {
         status: 'watch',
@@ -468,7 +495,7 @@ export function diagnose(kind, e) {
         nextStep: 'Look for heavy disk work at that time: backups, database dumps or vacuum, log bursts.',
       };
     }
-    if (busy < 0.5) {
+    if (busy < 0.5 && (pressure ?? 0) <= HIGH_CPU_PRESSURE) {
       const wait = waitCause(e);
       return {
         status: 'false-alarm',
@@ -477,14 +504,14 @@ export function diagnose(kind, e) {
           wait ? `; ${wait.because}, the likely reason` : ''
         }.`,
         nextStep: wait
-          ? `Look into the "${wait.cause}" errors below. The rule itself would be quieter if it measured CPU use instead of load average.`
-          : 'Change the rule to measure CPU use instead of load average; that removes this false alarm.',
+          ? `Look into the "${wait.cause}" errors below.`
+          : 'Nothing to fix on this server. If short spikes like this keep alerting, set the rule to wait 10 minutes before it fires.',
       };
     }
     return {
       status: 'action',
-      title: 'CPU saturated',
-      detail: `${load}; the CPU was ${percent(busy)} busy (user ${percent(e.cpu.user)}, system ${percent(e.cpu.system)}).`,
+      title: busy < 0.5 ? 'Tasks queued for CPU' : 'CPU saturated',
+      detail: `${load}; the CPU was ${percent(busy)} busy (user ${percent(e.cpu.user)}, system ${percent(e.cpu.system)}).${waited}`,
       nextStep: e.logs?.byService
         ? `Check what ${topService(e.logs.byService)} was doing at ${clock(e.load1.at)}. If it repeats, the server needs more CPUs.`
         : 'Find the busy process on the server. If it repeats, the server needs more CPUs.',
@@ -612,6 +639,7 @@ export function evidenceFields(e, kind) {
   }
   if (reachable && e.cpu && e.cpus) {
     const extra = [
+      e.cpu.pressure !== null && `tasks waited ${percent(e.cpu.pressure)} of the time`,
       e.cpu.iowait >= 0.05 && `disk wait ${percent(e.cpu.iowait)}`,
       e.cpu.steal >= 0.05 && `steal ${percent(e.cpu.steal)}`,
     ]

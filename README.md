@@ -184,8 +184,10 @@ rule, each host with its exact start time (from the 🔍 logs link) and its labe
 firing host (up to three per message) it then pulls, read-only through a Grafana Viewer token:
 
 - **Reachability:** when node_exporter last delivered a sample, and whether the Phoenix health exporter answers.
-- **CPU and load:** load average against real CPU use by mode (user, system, disk wait, steal), processes running
-  and blocked. A load spike with an idle CPU is called out as waiting tasks, not CPU pressure.
+- **CPU and load:** load average against real CPU use by mode (user, system, disk wait, steal), the time
+  tasks waited for a CPU, processes running and blocked. CPU use is a share of the CPU time that was measured, so
+  missing samples do not look like a busy CPU. A load spike with an idle CPU and little waiting is called out as
+  waiting tasks, not CPU pressure.
 - **Memory, swap, disk:** peak memory use, swap growth, disk busy time, filesystem fill level and growth per day.
 - **Phoenix health checks:** which `phoenix_*_from_py` checks dropped during the alert.
 - **Logs (Loki):** volume per service and the most frequent error patterns, with errors that explain waiting tasks
@@ -201,13 +203,13 @@ fleet-wide events). Each metric always uses the same icon:
 High System Load Over All CPU Cores Together · 🕒 since 23:42 · 🔁 4th time in 24 h · 12× in 7 days
 Load 12.6 on 2 CPUs (629%), but the CPU was 86% idle. Tasks were waiting, not computing.
 
-🧠 CPU             14% busy of 2 cores      📈 Load      peak 12.6 at 23:32 · 10 running
+🧠 CPU             14% busy of 2 cores · tasks waited 7% of the time   📈 Load      peak 12.6 at 23:32 · 10 running
 💾 Memory          67% used · swap flat      💽 Disk      busy 0%
 🩺 Phoenix checks  all 6 healthy             📜 Logs      12.5k lines · 25 errors
 
 ⚠️ Top errors
 > 10× phx-app  recv() failed (Connection reset by peer) while reading response header …
-👉 Next step: Change the rule to measure CPU use instead of load average.
+👉 Next step: Nothing to fix on this server. If short spikes like this keep alerting, set the rule to wait 10 minutes before it fires.
 ⚙️ Rule-based analysis of Grafana metrics and logs · no AI model, 0 tokens · 1.3 s
 ```
 
