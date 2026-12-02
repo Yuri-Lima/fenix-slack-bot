@@ -283,7 +283,7 @@ Messages that arrive within `batchSeconds` of each other in a thread are transla
 
 The owner's own messages are never translated. Mentions in a translation are plain names, so translations notify only the owner they are for. English is the default; `translate pt` in a DM switches to Brazilian Portuguese everywhere, and `@Fenix translate pt` in a thread switches only that thread (see *Commands*).
 
-Each batch is one call to Claude Haiku 5.5 (`agent/translate.js`, no thinking), which also decides which messages are German; messages that are clearly English are skipped without a call (`mightBeGerman()`). A batch costs a fraction of a cent. It is logged as the owner's agent usage with the tool `translate`. Message text is kept only until its batch is translated; the settings live in `data/translate-prefs.json`.
+Each batch is one call to Claude Haiku 5.5 (`agent/translate.js`, no thinking), which also decides which messages are German; messages that are clearly English are skipped without a call (`mightBeGerman()`), and a translation that only repeats its message is not posted. A batch costs a fraction of a cent. It is logged as the owner's agent usage with the tool `translate`. Message text is kept only until its batch is translated; the settings live in `data/translate-prefs.json`.
 
 Fenix sees only the channels it is a member of; invite it to a channel to translate there.
 
