@@ -104,6 +104,42 @@ describe('asking for a saved password', () => {
     assert.strictEqual(gateRequest(MEMBER, 'hello')?.strikes, 0, 'no strike');
   });
 
+  it('offers it for its name alone, however long, and however it names a password', async () => {
+    for (const [name, asks] of Object.entries({
+      'Postgres Better Performance Preview Report PW': [
+        'Postgres Better Performance Preview Report PW',
+        'Postgres Better Performance Preview Report password',
+        'the Postgres Better Performance Preview Report PW please',
+        'password for Postgres Better Performance Preview Report PW',
+      ],
+      'VPN password test': ['VPN password test', 'password for VPN password test'],
+      'a1 b2 c3 d4 e5 f6 g7 h8 i9 j10 k11 l12 m13': ['password for a1 b2 c3 d4 e5 f6 g7 h8 i9 j10 k11 l12 m13'],
+    })) {
+      save(name);
+      for (const user of [MEMBER, OWNER]) {
+        for (const text of asks) assert.match(JSON.stringify((await dm(user, text)).blocks), /password_show/, text);
+      }
+    }
+    assert.strictEqual(replyWithAgent.mock.callCount(), 0);
+    assert.strictEqual(gateRequest(MEMBER, 'hello')?.strikes, 0, 'no strike');
+  });
+
+  it('still warns when a long name comes with anything else', async () => {
+    save('Postgres Better Performance Preview Report PW');
+    for (const [n, more] of ['and the root password', 'plus ssh key'].entries()) {
+      const user = `U0LONG${n}`;
+      USERS[user] = { team_id: 'T1' };
+      const answer = await dm(user, `Postgres Better Performance Preview Report PW ${more}`);
+      assert.match(answer.text, /first warning/, more);
+    }
+  });
+
+  it('leaves a message that names one without asking for its password', async () => {
+    save();
+    await dm(OWNER, 'is staging db slow today?');
+    assert.strictEqual(replyWithAgent.mock.callCount(), 1);
+  });
+
   it('answers a mention privately', async () => {
     save();
     const event = { channel: 'C1', user: MEMBER, text: '<@U0BOT> password for staging db', ts: '1.0' };

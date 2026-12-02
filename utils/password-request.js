@@ -129,3 +129,16 @@ export function matchSaved(text, saved) {
     more: passwordWords(text) > allowed,
   };
 }
+
+/**
+ * A message that is a request only because of what is saved: a word for "password", the whole name of one or more
+ * saved passwords, and nothing but words of asking. People copy a name from the list as it is, however long.
+ * @param {string} text - message text with Fenix's mention removed
+ * @param {{ name: string }[]} saved
+ * @returns {PasswordRequest | null}
+ */
+export function bareNameRequest(text, saved) {
+  if (!passwordWords(text)) return null;
+  const { found, rest, more } = matchSaved(text, saved);
+  return found.length && !rest && !more ? { kind: 'show', text } : null;
+}

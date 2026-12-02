@@ -1,5 +1,5 @@
 import { ACCESS_DENIED_MESSAGE, classifyInput, isAllowed, isBlocked, isOwner } from '../../utils/input-guard.js';
-import { matchSaved, parsePasswordRequest } from '../../utils/password-request.js';
+import { bareNameRequest, matchSaved, parsePasswordRequest } from '../../utils/password-request.js';
 import { passwordsEnabled, savedPasswords } from '../../utils/password-store.js';
 import { isWorkspaceMember } from '../../utils/slack.js';
 import { passwordList, savePrompt } from '../views/password-builder.js';
@@ -56,7 +56,9 @@ export async function mayAskPasswords(client, userId, teamId) {
  */
 export async function answerPasswordRequest({ client, event, botUserId, teamId, logger, reply }) {
   const userId = event.user ?? '';
-  const request = parsePasswordRequest(commandText(event.text || '', botUserId));
+  const text = commandText(event.text || '', botUserId);
+  const saved = passwordsEnabled() ? savedPasswords() : [];
+  const request = parsePasswordRequest(text) ?? bareNameRequest(text, saved);
   if (!request) return false;
 
   // Never left to the agent, whoever asks: the password may be typed in the message
@@ -67,7 +69,6 @@ export async function answerPasswordRequest({ client, event, botUserId, teamId, 
   }
   if (isBlocked(userId) || !passwordsEnabled()) return false;
 
-  const saved = savedPasswords();
   if (request.kind === 'list') {
     if (!(await mayAskPasswords(client, userId, teamId))) await reply({ text: MEMBERS_ONLY_MESSAGE });
     else if (saved.length) await reply(passwordList(saved, 'Saved passwords'));
