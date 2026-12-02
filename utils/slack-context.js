@@ -1,4 +1,5 @@
 import { clip, errorText, maskSecrets } from './helpers.js';
+import { asksToSavePassword } from './password-request.js';
 import { plainMentions, resolveUserName, slackList, threadMessages } from './slack.js';
 import { clock, dayLabel } from './time.js';
 
@@ -21,6 +22,8 @@ const SAID = new Set(['file_share', 'thread_broadcast', 'bot_message']);
 const LINK_PATH = /\/archives\/([A-Z0-9]+)\/p(\d{10})(\d{6})$/;
 /** Message links in Slack text, bare or as <url|label>. */
 const LINKS = () => /https:\/\/[a-z0-9-]+\.slack\.com\/archives\/[A-Z0-9]+\/p\d{16}(?:\?[^\s|>]*)?/g;
+/** Quoted in place of a request to save a password, which may have the password typed in it. */
+const PASSWORD_REQUEST = '(a request to save a password; its text is not read)';
 const TS = /^\d{10}\.\d{6}$/;
 
 /**
@@ -94,7 +97,7 @@ export function contextMessage(m) {
     ...(m.user && { user: m.user }),
     bot: Boolean(m.bot_id),
     ...(m.bot_id && { botName: m.username || m.bot_profile?.name || 'an app' }),
-    text,
+    text: asksToSavePassword(text) ? PASSWORD_REQUEST : text,
     files: m.files || [],
   };
 }

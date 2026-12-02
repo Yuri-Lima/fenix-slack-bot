@@ -99,7 +99,7 @@ function addStrike(userId) {
  * @param {string} userId
  * @returns {boolean}
  */
-function isBlocked(userId) {
+export function isBlocked(userId) {
   const entry = strikes.get(userId);
   if (!entry) return false;
   if (Date.now() - entry.ts > STRIKE_TTL) {

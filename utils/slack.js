@@ -168,6 +168,21 @@ export async function resolveUserName(client, userId) {
   }
 }
 
+/**
+ * Whether someone is a full member of the workspace: not a guest, a bot, deactivated, or from another company
+ * (Slack Connect). Asked fresh each time, so someone removed loses access at once. Rejects when Slack cannot say.
+ * @param {import('@slack/web-api').WebClient} client
+ * @param {string} userId
+ * @param {string | undefined} teamId - the workspace
+ * @returns {Promise<boolean>}
+ */
+export async function isWorkspaceMember(client, userId, teamId) {
+  const user = /** @type {any} */ ((await client.users.info({ user: userId })).user);
+  if (!user || !teamId) return false;
+  if (user.deleted || user.is_bot || user.is_stranger || user.is_restricted || user.is_ultra_restricted) return false;
+  return user.team_id === teamId || Boolean(user.enterprise_user?.teams?.includes(teamId));
+}
+
 /** Files read from one message; the rest are named as skipped. */
 export const MAX_FILES_PER_MESSAGE = 4;
 

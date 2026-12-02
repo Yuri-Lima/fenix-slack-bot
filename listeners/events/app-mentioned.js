@@ -4,6 +4,7 @@ import { GENERIC_ERROR_MESSAGE, screenRequest } from '../../utils/input-guard.js
 import { resolveUserName } from '../../utils/slack.js';
 import { replyWithAgent } from '../reply-with-agent.js';
 import { runOwnerCommand } from './owner-commands.js';
+import { answerPasswordRequest } from './password-request.js';
 
 /**
  * Handle app_mention events and run the Fenix agent.
@@ -20,6 +21,10 @@ export async function handleAppMentioned({ client, context, event, logger, say, 
     // App mentions always come from a user; '' never matches an owner
     const userId = event.user ?? '';
 
+    /** @param {{ text: string, blocks?: import('@slack/types').KnownBlock[] }} answer - shown to the person only */
+    const replyPrivately = (answer) =>
+      client.chat.postEphemeral({ channel: channelId, user: userId, thread_ts: threadTs, ...answer });
+
     // Owner commands run in code (owner-commands.js); for anyone else the text goes on to the agent
     const ran = await runOwnerCommand({
       client,
@@ -28,10 +33,19 @@ export async function handleAppMentioned({ client, context, event, logger, say, 
       botId: context.botId,
       logger,
       translateScope: { channel: channelId, threadTs },
-      reply: (answer) =>
-        client.chat.postEphemeral({ channel: channelId, user: userId, thread_ts: threadTs, text: answer }),
+      reply: (answer) => replyPrivately({ text: answer }),
     });
     if (ran) return;
+
+    // Saved passwords are answered in code for anyone, before the input guard and the agent
+    const answered = await answerPasswordRequest({
+      client,
+      event,
+      botUserId: context.botUserId,
+      teamId: context.teamId,
+      reply: replyPrivately,
+    });
+    if (answered) return;
 
     // Input guard + access gate: non-owners get a guard warning or the access-denied reply instead of the agent
     const gate = screenRequest(userId, cleanedText, logger);

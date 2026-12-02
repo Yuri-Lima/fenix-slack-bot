@@ -7,6 +7,7 @@ import { App, LogLevel } from '@slack/bolt';
 import { registerListeners } from './listeners/index.js';
 import { startMcpServer } from './mcp/server.js';
 import { startBillingSync } from './utils/billing.js';
+import { startPasswordSweep } from './utils/password-store.js';
 import { flushUsage } from './utils/usage-store.js';
 
 const app = new App({
@@ -46,6 +47,7 @@ process.on('SIGTERM', async () => {
   app.logger.info('Fenix is running!');
   mcpServer = startMcpServer(app.logger, app.client);
   startBillingSync(app.logger);
+  startPasswordSweep(app.logger);
 })().catch((err) => {
   console.error('Failed to start Fenix:', err);
   process.exit(1);

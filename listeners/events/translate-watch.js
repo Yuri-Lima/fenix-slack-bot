@@ -2,6 +2,7 @@ import { mightBeGerman, TRANSLATE_MODEL, translateMessages } from '../../agent/t
 import { config } from '../../config.js';
 import { threadKey } from '../../thread-context/index.js';
 import { errorText } from '../../utils/helpers.js';
+import { asksToSavePassword } from '../../utils/password-request.js';
 import { isUserMessage, plainMentions, resolveUserName, threadMessages } from '../../utils/slack.js';
 import { languageFor, translateUserIds } from '../../utils/translate-prefs.js';
 import { noModelRun, recordUsage, whereOf } from '../../utils/usage-store.js';
@@ -208,7 +209,7 @@ export async function handleTranslateWatch({ client, event, logger }) {
   const key = threadKey(e.channel, threadTs);
   const mentioned = people.filter((id) => text.includes(`<@${id}>`));
   noteParticipants(key, [...(people.includes(e.user) ? [e.user] : []), ...mentioned], !e.thread_ts);
-  if (!mightBeGerman(checkable(text))) return;
+  if (!mightBeGerman(checkable(text)) || asksToSavePassword(text)) return;
 
   try {
     const inThread = e.thread_ts ? [...(await threadParticipants(client, e.channel, threadTs))] : [];

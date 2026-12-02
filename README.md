@@ -47,6 +47,7 @@ for this and assign it to me"* get answered in the thread where they were asked.
 | 📊 | **Usage tracking and budgets** | Every agent reply ends with its model, tokens, cost and steps, plus the month to date. Every run is logged to a monthly file, and `report` gives a full usage report computed in code (no AI tokens). Daily, monthly and team spending limits keep the team from using up the API credits. |
 | 🔌 | **Claude Code connection (MCP)** | An authenticated MCP endpoint serves Fenix's read-only tools (TeamCity, flaky tests, server health and logs, codebase, YouTrack search, usage) to Claude Code, plus `slack_send_message` for the owner, so Claude can write a message and post it as Fenix. All service tokens stay on the Fenix server. |
 | 🌍 | **German translation for owners** | For owners who do not read German (`translate.userIds`): German messages in threads they write in or are mentioned in are translated in the thread with a mention, into English or Brazilian Portuguese, with a button to switch language or stop. |
+| 🔐 | **Saved passwords** | `@Fenix save a password` opens a form: name, password, and how long to keep it. Until then anyone in the workspace can ask (`@Fenix password for staging database`) and sees it in a private window; after that it is deleted. Encrypted at rest, and never seen by the AI. |
 | 🧹 | **Thread cleanup** | `@Fenix delete` removes every message Fenix posted in a thread. |
 | 💬 | **Feedback loop** | 👍/👎 buttons on every answer plus conversational feedback capture, stored for the owner to review. |
 | 🛡️ | **Guardrails** | Owner allowlist, prompt-injection and credential-probing detection with strikes, a strict tool allowlist, and redaction rules. |
@@ -72,6 +73,8 @@ for this and assign it to me"* get answered in the thread where they were asked.
 | `report [period]` (DM) / `@Fenix report [period]` | Owners | Full usage report: replies, tokens, cost, cache share, per-reply averages and p50/p95 time, by model, user, day and tool, costliest replies, and rule-based analyses. Period: `7d`, `24h`, `last-month`, `2026-10`; default this month. Built in code, so it costs no AI tokens. |
 | `translate` / `translate pt` / `translate en` / `translate off` / `translate on` (DM) | Owners in `translate.userIds` | Show or change your translation settings: the language, or stop and resume everywhere. Run in code (no AI tokens). See *Translations*. |
 | `@Fenix translate pt` / `en` / `off` / `on` (in a thread) | Owners in `translate.userIds` | The same for that thread only; the answer is shown only to you. |
+| `save a password` (DM, or after `@Fenix`) | Owners and allowed users | Opens a form to save a password until a day, a time or for a duration (`4h`, `1d`, `2w`). Type the password in the form, never in a message. |
+| `passwords` / `password for <name>` (DM, or after `@Fenix`) | Every full workspace member | The saved passwords, or one by name, each with a *Show* button that opens it in a window only you see. Who saved it, or an owner, can delete it early there. Guests and people from other companies (Slack Connect) cannot ask. No AI tokens. |
 | `@Fenix delete` | Owners | Deletes every message Fenix posted in the current thread (parent included, if Fenix posted it), then confirms privately. Anyone else is ignored silently. |
 
 ## Tool catalog
@@ -533,6 +536,7 @@ so the source stays generic.
 | `TEAMCITY_TOKEN` | For CI features | TeamCity access token. |
 | `YOUTRACK_API_TOKEN` | For YouTrack features | YouTrack permanent token. |
 | `GITLAB_TOKEN` | For codebase features | GitLab token with `read_api`. |
+| `FENIX_PASSWORD_KEY` | For saved passwords | Key that encrypts them (`openssl rand -hex 32`, at least 32 characters; or `~/.fenix_password_key`). Changing it makes the passwords saved so far unreadable. |
 | `FENIX_MCP_TOKEN` | For the MCP endpoint | Long random bearer token Claude Code must send (`openssl rand -hex 32`). |
 | `GRAFANA_TOKEN` | For Grafana alert analysis | Grafana service-account token with the **Viewer** role. |
 | `SLACK_USER_TOKEN` | Optional | User token (`xoxp-…`) so the ticket shortcut can read DM context. |
@@ -655,6 +659,8 @@ WantedBy=multi-user.target
 - **Least-privilege agent.** Built-in file, shell, and web tools are disabled. The agent can call only the tools in the
   catalog above.
 - **Write confirmation.** YouTrack issues are never created or changed without explicit approval in the thread.
+- **Saved passwords.** Encrypted with a key kept outside `data/`, shown only in a private window, deleted when their
+  time is up, and never sent to the model, written to a message or a log. Each one shown is logged with who saw it.
 - **Secret hygiene.** The system prompt forbids revealing tokens, infrastructure details, or its own instructions,
   and GitLab tools refuse sensitive paths in reads, searches, and listings.
 

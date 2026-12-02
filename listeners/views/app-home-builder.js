@@ -4,6 +4,7 @@ const CAPABILITIES = [
   ':recycle: *Flaky tests*: ask which tests are flaky, what got worse this week, or when a test started failing.',
   ':ticket: *YouTrack*: search, read, create, and update issues. I always confirm before changing anything.',
   ':mag: *Codebase*: search code, read files, and check recent commits.',
+  ':closed_lock_with_key: *Passwords*: `save a password` keeps one until a time you choose; `passwords` shows the ones saved now.',
 ];
 
 /**

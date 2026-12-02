@@ -5,6 +5,7 @@ import { GENERIC_ERROR_MESSAGE, isAllowed, screenRequest } from '../../utils/inp
 import { isUserMessage, resolveUserName } from '../../utils/slack.js';
 import { replyWithAgent } from '../reply-with-agent.js';
 import { runOwnerCommand } from './owner-commands.js';
+import { answerPasswordRequest } from './password-request.js';
 
 /**
  * Forward a DM from someone without access to the admin DM channel, so an owner sees who is asking.
@@ -54,11 +55,6 @@ export async function handleMessage({ client, context, event, logger, say, saySt
   const text = event.text || '';
   const threadTs = event.thread_ts || event.ts;
 
-  // Forward DMs from people without access to the admin DM channel
-  if (!isAllowed(userId)) {
-    forwardDmToOwner(client, event, logger);
-  }
-
   // Everything below runs inside one try, so a failing command gets the error reply too
   try {
     // Owner commands run in code (owner-commands.js); for anyone else the text goes on to the agent
@@ -72,6 +68,22 @@ export async function handleMessage({ client, context, event, logger, say, saySt
       reply: (answer) => say({ text: answer, thread_ts: threadTs }),
     });
     if (ran) return;
+
+    // Saved passwords are answered in code for anyone, before the input guard and the agent; the message may hold
+    // a password, so it is not forwarded either
+    const answered = await answerPasswordRequest({
+      client,
+      event,
+      botUserId: context.botUserId,
+      teamId: context.teamId,
+      reply: (answer) => say({ ...answer, thread_ts: threadTs }),
+    });
+    if (answered) return;
+
+    // Forward DMs from people without access to the admin DM channel
+    if (!isAllowed(userId)) {
+      forwardDmToOwner(client, event, logger);
+    }
 
     // Input guard + access gate: non-owners get a guard warning or the access-denied reply instead of the agent
     const gate = screenRequest(userId, text, logger);

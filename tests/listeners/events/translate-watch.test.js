@@ -105,6 +105,14 @@ describe('handleTranslateWatch', () => {
     assert.strictEqual(client.chat.postMessage.mock.callCount(), 0);
   });
 
+  it('never sends a request to save a password to the model', async () => {
+    const client = fakeClient();
+    const text = `<@${OWNER}> speichere das Passwort hunter2`;
+    await handleTranslateWatch({ client, logger, event: msg({ ts: '6.0', user: 'U0ANNA', text }) });
+    await sleep(BATCH_WAIT_MS);
+    assert.strictEqual(translateMessages.mock.callCount(), 0);
+  });
+
   it('answers a top-level message that mentions the owner in its own thread, without reading the thread', async () => {
     const client = fakeClient();
     await handleTranslateWatch({
