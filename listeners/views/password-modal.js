@@ -4,7 +4,7 @@ import { isAllowed, isBlocked } from '../../utils/input-guard.js';
 import { nameWords } from '../../utils/password-request.js';
 import { passwordNamed, savePassword } from '../../utils/password-store.js';
 import { endLabel } from '../../utils/time.js';
-import { INPUT, NAME_BLOCK, passwordNotice, UNTIL_BLOCK, VALUE_BLOCK } from './password-builder.js';
+import { FROM_MESSAGE, INPUT, NAME_BLOCK, passwordNotice, UNTIL_BLOCK, VALUE_BLOCK } from './password-builder.js';
 
 /** Letters, digits and plain punctuation, so a name is never a mention, link or formatting in a message. */
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} .,:/()+-]*$/u;
@@ -40,6 +40,9 @@ export async function handlePasswordModal({ ack, body, logger }) {
   }
 
   let text = `:lock: *${name}* is saved until ${endLabel(end.until)}, then deleted. Ask for it with \`password for ${name}\`.`;
+  if (body.view.private_metadata === FROM_MESSAGE) {
+    text += '\n:warning: The message you saved it from still shows it: delete that message.';
+  }
   try {
     savePassword({ name, password, savedBy: userId, until: end.until });
     logger.info(`Password saved: "${name}" by ${userId} until ${end.until.toISOString()}`);

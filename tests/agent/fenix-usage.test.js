@@ -44,6 +44,17 @@ const tokens = (input, output, cacheRead, cacheWrite, costUSD) => ({
   costUSD,
 });
 
+describe('runFenixAgent tools', () => {
+  it('offers the model no built-in tool and only its own', async () => {
+    nextResult = { subtype: 'success', total_cost_usd: 0, modelUsage: {} };
+    await runFenixAgent('hi', undefined, deps('29.0'));
+    const { tools, allowedTools, mcpServers } = seenOptions.at(-1);
+    assert.deepStrictEqual(tools, []);
+    assert.ok(allowedTools.length && allowedTools.every((t) => t.startsWith('mcp__fenix-tools__')));
+    assert.deepStrictEqual(Object.keys(mcpServers), ['fenix-tools']);
+  });
+});
+
 describe('runFenixAgent usage of a resumed thread', () => {
   it("logs the reply's own cost and hands back the thread's new running totals", async () => {
     nextResult = {

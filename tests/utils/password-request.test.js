@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
-import { asksToSavePassword, findByName, parsePasswordRequest } from '../../utils/password-request.js';
+import { asksToSavePassword, matchSaved, parsePasswordRequest } from '../../utils/password-request.js';
 
 const kind = (text) => parsePasswordRequest(text)?.kind ?? null;
 
@@ -47,6 +47,9 @@ describe('parsePasswordRequest', () => {
       'create a ticket: users cannot change their password after the last release went out',
       'save the password reset test results',
       'which tests failed in the last build?',
+      "what's the password policy?",
+      'fix the login password',
+      'why did the pw tests fail',
       'the login page rejects a correct password since the release this morning on web-01',
     ]) {
       assert.strictEqual(kind(text), null, text);
@@ -54,28 +57,36 @@ describe('parsePasswordRequest', () => {
   });
 });
 
-describe('findByName', () => {
-  const saved = [{ name: 'Staging DB' }, { name: 'Staging VPN password' }, { name: 'Wifi' }];
-  const find = (text) => findByName(/** @type {any} */ (parsePasswordRequest(text)), saved).map((p) => p.name);
+describe('matchSaved', () => {
+  const saved = ['Staging', 'Staging DB', 'VPN password', 'Demo server', 'GitLab token'].map((name) => ({ name }));
+  const match = (text) => {
+    const { found, rest, more } = matchSaved(text, saved);
+    return { found: found.map((p) => p.name), rest, more };
+  };
+  const clean = (...found) => ({ found, rest: '', more: false });
 
-  it('finds the one whose whole name was said', () => {
-    assert.deepStrictEqual(find('password for staging db'), ['Staging DB']);
-    assert.deepStrictEqual(find("what's the WIFI password?"), ['Wifi']);
-    assert.deepStrictEqual(find('staging vpn password'), ['Staging VPN password']);
+  it('finds the one whose whole name was said, and nothing else was', () => {
+    assert.deepStrictEqual(match('password for staging db'), clean('Staging DB'));
+    assert.deepStrictEqual(match("what's the STAGING-DB password please"), clean('Staging DB'));
+    assert.deepStrictEqual(match('was ist das Passwort für staging db'), clean('Staging DB'));
+    assert.deepStrictEqual(match('qual é a senha do demo server'), clean('Demo server'));
+    assert.deepStrictEqual(match('password for VPN password'), clean('VPN password'));
+    assert.deepStrictEqual(match('password for gitlab token'), clean('GitLab token'));
   });
 
-  it('offers those sharing a word when no whole name was said', () => {
-    assert.deepStrictEqual(find('staging password'), ['Staging DB', 'Staging VPN password']);
+  it('prefers the longer name, and finds two that were both said', () => {
+    assert.deepStrictEqual(match('staging password'), clean('Staging'));
+    assert.deepStrictEqual(match('password for staging db and demo server'), clean('Staging DB', 'Demo server'));
   });
 
-  it('needs the whole name in a long message', () => {
-    assert.deepStrictEqual(
-      find('show me every test on staging that checks whether the password is long enough for us'),
-      [],
-    );
+  it('never matches on part of a name', () => {
+    assert.deepStrictEqual(match("what's the pw for my server").found, []);
+    assert.deepStrictEqual(match('password for the db').found, []);
   });
 
-  it('finds nothing for another name', () => {
-    assert.deepStrictEqual(find('password for production'), []);
+  it('says what else was asked', () => {
+    assert.strictEqual(match('password for staging db and the root ssh key').rest, 'root ssh key');
+    assert.strictEqual(match('password for staging db and production').rest, 'production');
+    assert.ok(match('staging db password and the root password').more);
   });
 });

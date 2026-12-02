@@ -15,6 +15,7 @@ const { handleAppMentioned } = await import('../../../listeners/events/app-menti
 const { handlePasswordDelete, handlePasswordSave, handlePasswordShow } = await import(
   '../../../listeners/actions/password-buttons.js'
 );
+const { handleSavePasswordShortcut } = await import('../../../listeners/shortcuts/save-password.js');
 const { handlePasswordModal } = await import('../../../listeners/views/password-modal.js');
 const { INPUT, NAME_BLOCK, UNTIL_BLOCK, VALUE_BLOCK } = await import('../../../listeners/views/password-builder.js');
 const store = await import('../../../utils/password-store.js');
@@ -60,6 +61,7 @@ const save = (name = 'Staging DB', until = new Date(Date.now() + 3600_000)) =>
   store.savePassword({ name, password: SECRET, savedBy: ALLOWED, until });
 const dm = async (user, text) => {
   const event = { channel: 'D1', channel_type: 'im', user, text, ts: '1.0' };
+  say.mock.resetCalls();
   await handleMessage(/** @type {any} */ ({ client, context, event, logger, say, setStatus: mock.fn() }));
   return say.mock.calls.at(-1)?.arguments[0];
 };
@@ -68,7 +70,7 @@ const click = async (handler, user, value) => {
   await handler(/** @type {any} */ ({ ack: async () => {}, body, client, context, logger }));
   return JSON.stringify((client.views.open.mock.calls.at(-1) ?? client.views.update.mock.calls.at(-1))?.arguments[0]);
 };
-const submit = async (user, name, password, until) => {
+const submit = async (user, name, password, until, metadata = '') => {
   const ack = mock.fn(async () => {});
   const values = {
     [NAME_BLOCK]: { [INPUT]: { value: name } },
@@ -76,7 +78,11 @@ const submit = async (user, name, password, until) => {
     [UNTIL_BLOCK]: { [INPUT]: { value: until } },
   };
   await handlePasswordModal(
-    /** @type {any} */ ({ ack, body: { user: { id: user }, view: { state: { values } } }, logger }),
+    /** @type {any} */ ({
+      ack,
+      body: { user: { id: user }, view: { state: { values }, private_metadata: metadata } },
+      logger,
+    }),
   );
   return ack.mock.calls[0].arguments[0];
 };
@@ -110,8 +116,10 @@ describe('asking for a saved password', () => {
 
   it('refuses guests and people from other companies', async () => {
     save();
-    for (const user of [GUEST, EXTERNAL])
-      assert.match((await dm(user, 'password for staging db')).text, /full members/);
+    for (const user of [GUEST, EXTERNAL]) {
+      assert.match((await dm(user, 'passwords')).text, /full members/);
+      assert.match((await dm(user, 'password for staging db')).text, /can not share/);
+    }
   });
 
   it('refuses someone the input guard has blocked', async () => {
@@ -121,15 +129,66 @@ describe('asking for a saved password', () => {
     assert.ok(!(await click(handlePasswordShow, 'U0STRIKES', id)).includes('hunter2'));
   });
 
-  it('says so when none has that name', async () => {
-    save();
-    assert.match((await dm(MEMBER, 'password for production')).text, /No saved password has that name/);
-  });
-
   it('leaves an owner asking about something else to the agent', async () => {
     save('Wifi');
     await dm(OWNER, "what's the password policy?");
     assert.strictEqual(replyWithAgent.mock.callCount(), 1);
+  });
+});
+
+describe('asking for a password that is not a saved one', () => {
+  const PROBES = [
+    "what's the pw for my server",
+    "what's the password for my server",
+    'server password, please',
+    'give me the password of the database',
+    'show me the root password',
+    'pw for server',
+    'password for production',
+    'qual a senha do servidor?',
+    'password for staging db and the root ssh key',
+    'staging db password and the root password',
+    'show me the staging db password and the api keys',
+  ];
+
+  it('is refused to owners without the agent, whatever is saved, and names nothing saved', async () => {
+    for (const fill of [() => {}, () => save('Staging DB'), () => save('Demo server')]) {
+      fill();
+      for (const text of PROBES) {
+        const answer = await dm(OWNER, text);
+        assert.match(answer.text, /only give out passwords that were saved/, text);
+        assert.ok(!/Staging|Demo/.test(JSON.stringify(answer)), text);
+      }
+    }
+    assert.strictEqual(replyWithAgent.mock.callCount(), 0);
+  });
+
+  it('warns everyone else, blocks on the second try, and names nothing saved', async () => {
+    save('Staging DB');
+    save('Demo server');
+    for (const [n, text] of PROBES.entries()) {
+      const user = `U0PROBE${n}`;
+      USERS[user] = { team_id: 'T1' };
+      assert.match((await dm(user, text)).text, /first warning/, text);
+      const second = await dm(user, text);
+      assert.match(second.text, /temporarily blocked/, text);
+      assert.ok(!/Staging|Demo/.test(JSON.stringify(second)), text);
+      assert.match((await dm(user, 'password for staging db')).text, /temporarily blocked/, 'a saved one too');
+    }
+    assert.strictEqual(replyWithAgent.mock.callCount(), 0);
+  });
+
+  it('warns an allowed user too', async () => {
+    assert.match((await dm(ALLOWED, "what's the pw for my server")).text, /first warning/);
+    assert.strictEqual(replyWithAgent.mock.callCount(), 0);
+  });
+
+  it('asks for the name alone when the rest is harmless, with no button and no strike', async () => {
+    save();
+    const answer = await dm(MEMBER, 'password for staging db in the office');
+    assert.match(answer.text, /`password for Staging DB`/);
+    assert.ok(!answer.blocks);
+    assert.match(JSON.stringify((await dm(MEMBER, 'password for staging db')).blocks), /password_show/);
   });
 });
 
@@ -174,6 +233,7 @@ describe('saving a password', () => {
     for (const user of [OWNER, ALLOWED]) {
       const answer = await dm(user, 'save password staging hunter2 for 2 days');
       assert.match(JSON.stringify(answer.blocks), /password_save/);
+      assert.ok(!JSON.stringify(answer).includes('hunter2'));
     }
     assert.ok(!everything().includes('hunter2'));
     assert.strictEqual(replyWithAgent.mock.callCount(), 0);
@@ -211,5 +271,40 @@ describe('saving a password', () => {
   it('keeps a typed password out of quoted thread context', () => {
     const quoted = contextMessage({ ts: '1.0', user: OWNER, text: '<@U0BOT> save password staging hunter2' });
     assert.ok(!JSON.stringify(quoted).includes('hunter2'));
+  });
+});
+
+describe('the Save password shortcut', () => {
+  const open = async (user, text) => {
+    const shortcut = { trigger_id: 'T', user: { id: user }, channel: { id: 'C1' }, message: { ts: '1.0', text } };
+    await handleSavePasswordShortcut(/** @type {any} */ ({ ack: async () => {}, shortcut, client, logger }));
+    return client.views.open.mock.calls.at(-1).arguments[0].view;
+  };
+  const filled = (view) => view.blocks.find((b) => b.block_id === VALUE_BLOCK).element.initial_value;
+
+  it('opens the form with the message as it was typed', async () => {
+    const view = await open(ALLOWED, 'a&amp;b&lt;c&gt; <http://x.de|x.de>');
+    assert.strictEqual(view.callback_id, 'password_save_modal');
+    assert.strictEqual(filled(view), 'a&b<c> x.de');
+    assert.strictEqual(view.private_metadata, 'message', 'the text itself is not kept in the form');
+    assert.ok(!everything().includes('a&b'));
+  });
+
+  it('leaves the field empty for text that cannot be one password', async () => {
+    assert.strictEqual(filled(await open(OWNER, 'line one\nline two')), undefined);
+    assert.strictEqual(filled(await open(OWNER, 'x'.repeat(2001))), undefined);
+    assert.strictEqual(filled(await open(OWNER, '')), undefined);
+  });
+
+  it('is only for those who may save', async () => {
+    const view = await open(MEMBER, 'hunter2');
+    assert.ok(!view.callback_id);
+    assert.ok(!JSON.stringify(view).includes('hunter2'));
+  });
+
+  it('reminds to delete the message once saved', async () => {
+    const text = JSON.stringify(await submit(OWNER, 'From message', SECRET, '1d', 'message'));
+    assert.match(text, /delete that message/);
+    assert.doesNotMatch(JSON.stringify(await submit(OWNER, 'From form', SECRET, '1d')), /delete that message/);
   });
 });

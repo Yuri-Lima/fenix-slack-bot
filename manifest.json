@@ -30,6 +30,12 @@
         "type": "message",
         "callback_id": "translate_message",
         "description": "Translate this message into English or Portuguese"
+      },
+      {
+        "name": "Save password",
+        "type": "message",
+        "callback_id": "save_password",
+        "description": "Save a password with Fenix until a time you choose"
       }
     ]
   },

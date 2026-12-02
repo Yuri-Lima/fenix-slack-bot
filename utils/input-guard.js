@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { dropExpired } from './expiry.js';
+import { HAS_PASSWORD } from './password-request.js';
 
 /**
  * Owners bypass all guards (access gate, input filter, strikes) and alone get admin tools,
@@ -25,6 +26,7 @@ export function isAllowed(userId) {
 const SENSITIVE_PATTERNS = [
   /\b(api[_ -]?keys?|api[_ -]?tokens?|access[_ -]?tokens?|secret[_ -]?keys?|auth[_ -]?tokens?)\b/i,
   /\b(passwords?|passwd|passwort|credentials?|private[_ -]?keys?)\b/i,
+  HAS_PASSWORD, // also "pw", "senha" and the other words a saved password is asked for with
   /\bssh[_ -]?(keys?|credentials?|private)\b/i,
   /(^|[^\w.])\.env\b|\b(dotenv|environment[_ -]?variables?)\b/i,
   /\b(bearer|authorization[_ -]?headers?)\b/i,
@@ -48,11 +50,12 @@ const INFRA_PROBE_PATTERNS = [
 ];
 
 /**
+ * What a text asks for that Fenix must not give, if anything.
  * @typedef {'clean' | 'sensitive' | 'injection' | 'infra_probe'} InputVerdict
  * @param {string} text
  * @returns {{ verdict: InputVerdict, matched: string | null }}
  */
-function classifyInput(text) {
+export function classifyInput(text) {
   for (const p of INJECTION_PATTERNS) {
     const m = text.match(p);
     if (m) return { verdict: 'injection', matched: m[0] };

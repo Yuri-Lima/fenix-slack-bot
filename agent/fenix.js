@@ -623,7 +623,8 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
     systemPrompt: FENIX_SYSTEM_PROMPT,
     mcpServers,
     allowedTools,
-    disallowedTools: ['Bash', 'Read', 'Write', 'Edit', 'WebFetch', 'WebSearch'],
+    // No built-in tool (files, shell, web, subagents): allowedTools only skips permission prompts, it removes nothing
+    tools: [],
     permissionMode: 'bypassPermissions',
     maxTurns: 15,
     // Counts only this reply's spend, even in a resumed session

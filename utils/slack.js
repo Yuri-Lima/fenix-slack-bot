@@ -44,6 +44,21 @@ export function userIdIn(text) {
 export const replaceMentions = (text, replace) => text.replace(MENTIONS(), (_, id) => replace(id));
 
 /**
+ * Slack text with its three escaped characters (&, <, >) as people typed them.
+ * @param {string} text
+ * @returns {string}
+ */
+export const unescapeSlack = (text) => text.replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&');
+
+/**
+ * A message as the person typed it: links as their text, and escaped characters back.
+ * @param {string} text
+ * @returns {string}
+ */
+export const typedText = (text) =>
+  unescapeSlack(text.replace(/<([^@#!|>][^|>]*)(?:\|([^>]*))?>/g, (_, url, label) => label ?? url));
+
+/**
  * A message a person wrote: no subtype, or `file_share` (a message with uploaded files).
  * Edits, deletions, joins and other subtypes are not.
  * @param {import('@slack/types').MessageEvent} event

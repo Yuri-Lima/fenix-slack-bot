@@ -63,6 +63,7 @@ for this and assign it to me"* get answered in the thread where they were asked.
 | **App Home** | Open the Home tab | A summary of what Fenix can do and how to reach it. |
 | **Assistant panel** | *Add Agent → Fenix* | Suggested prompts for builds, flaky tests, and tickets. |
 | **Message shortcut** | ⋯ → *Create YouTrack Ticket* | Opens a ticket form pre-filled from the message. |
+| **Message shortcut** | ⋯ → *Save password* | Owners and allowed users: the form to save a password, with the message's text filled in to cut down. Delete the message afterwards. |
 | **Message shortcut** | ⋯ → *Translate message* | Owners in `translate.userIds`: translates the message from any language into theirs, in a window only they see (see *Translations*). |
 
 ### Commands
@@ -74,13 +75,13 @@ for this and assign it to me"* get answered in the thread where they were asked.
 | `translate` / `translate pt` / `translate en` / `translate off` / `translate on` (DM) | Owners in `translate.userIds` | Show or change your translation settings: the language, or stop and resume everywhere. Run in code (no AI tokens). See *Translations*. |
 | `@Fenix translate pt` / `en` / `off` / `on` (in a thread) | Owners in `translate.userIds` | The same for that thread only; the answer is shown only to you. |
 | `save a password` (DM, or after `@Fenix`) | Owners and allowed users | Opens a form to save a password until a day, a time or for a duration (`4h`, `1d`, `2w`). Type the password in the form, never in a message. |
-| `passwords` / `password for <name>` (DM, or after `@Fenix`) | Every full workspace member | The saved passwords, or one by name, each with a *Show* button that opens it in a window only you see. Who saved it, or an owner, can delete it early there. Guests and people from other companies (Slack Connect) cannot ask. No AI tokens. |
+| `passwords` / `password for <name>` (DM, or after `@Fenix`) | Every full workspace member | The saved passwords, or one by name, each with a *Show* button that opens it in a window only you see. Who saved it, or an owner, can delete it early there. Say its whole name and nothing else; any other request for a password is refused and, for anyone but owners, counts as probing (a warning, then a 24-hour block). Guests and people from other companies (Slack Connect) cannot ask. No AI tokens. |
 | `@Fenix delete` | Owners | Deletes every message Fenix posted in the current thread (parent included, if Fenix posted it), then confirms privately. Anyone else is ignored silently. |
 
 ## Tool catalog
 
-Fenix's agent can only call the tools below. It runs with Claude Code's built-in tools (`Bash`, `Read`, `Write`,
-`Edit`, `WebFetch`, `WebSearch`) explicitly disabled and an allowlist that contains nothing else.
+Fenix's agent can only call the tools below. All of Claude Code's built-in tools (files, shell, web, subagents) are
+turned off (`tools: []`), so nothing else is offered to the model.
 
 ### TeamCity CI/CD
 
@@ -590,7 +591,7 @@ conventions, goes here. See [`prompts/context.example.md`](prompts/context.examp
 ### Slack app
 
 [`manifest.json`](manifest.json) is the version-controlled definition of the app: Socket Mode, the App Home and
-Messages tabs, the agent view, the *Create YouTrack Ticket* and *Translate message* shortcuts, the bot scopes, and the bot events
+Messages tabs, the agent view, the *Create YouTrack Ticket*, *Translate message* and *Save password* shortcuts, the bot scopes, and the bot events
 `app_mention`, `app_home_opened`, `message.channels`, `message.groups`, and `message.im`. Create the app from it at
 [api.slack.com/apps](https://api.slack.com/apps) (*From a manifest*), install it to your workspace, and invite Fenix
 to the channels where TeamCity posts.
@@ -656,7 +657,7 @@ WantedBy=multi-user.target
 - **Input guard.** Every non-owner request is screened before the access check: probing for credentials or
   infrastructure, or attempting prompt injection, earns a warning, and a second attempt within 24 hours blocks the
   user. Owners are never screened.
-- **Least-privilege agent.** Built-in file, shell, and web tools are disabled. The agent can call only the tools in the
+- **Least-privilege agent.** Every built-in tool (files, shell, web, subagents) is off. The agent can call only the tools in the
   catalog above.
 - **Write confirmation.** YouTrack issues are never created or changed without explicit approval in the thread.
 - **Saved passwords.** Encrypted with a key kept outside `data/`, shown only in a private window, deleted when their
@@ -679,7 +680,7 @@ WantedBy=multi-user.target
 ├── listeners/
 │   ├── events/                  # DMs, mentions, @Fenix delete, TeamCity failure analysis, translations
 │   ├── actions/                 # Feedback, approval and translation buttons
-│   ├── shortcuts/               # Create YouTrack Ticket, Translate message
+│   ├── shortcuts/               # Create YouTrack Ticket, Translate message, Save password
 │   └── views/                   # App Home and modals
 ├── thread-context/              # Thread → agent session store
 ├── utils/                       # Input guard, stores, Slack helpers, token readers

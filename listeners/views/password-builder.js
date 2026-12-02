@@ -11,12 +11,16 @@ import { context, section } from './blocks.js';
 export const PASSWORD_SAVE_ACTION = 'password_save';
 export const PASSWORD_SHOW_ACTION = 'password_show';
 export const PASSWORD_DELETE_ACTION = 'password_delete';
+export const PASSWORD_SHORTCUT = 'save_password';
 export const PASSWORD_MODAL_CALLBACK = 'password_save_modal';
 
 /** Passwords shown in one list; Slack allows 50 blocks in a message. */
 const MAX_LISTED = 40;
 const NAME_MAX = 60;
 const PASSWORD_MAX = 2000;
+
+/** The form's private_metadata when it was opened on a message, which still shows the password. */
+export const FROM_MESSAGE = 'message';
 
 /** The form's blocks and inputs, read again on submit. */
 export const NAME_BLOCK = 'password_name';
@@ -89,9 +93,11 @@ const modal = (blocks, title) => ({
 
 /**
  * The form to save a password.
+ * @param {string} [messageText] - the message it was opened on, filled in as the password when it can be one
  * @returns {import('@slack/types').ModalView}
  */
-export function saveModal() {
+export function saveModal(messageText) {
+  const fill = messageText && messageText.length <= PASSWORD_MAX && !messageText.includes('\n') ? messageText : '';
   return {
     ...modal(
       [
@@ -106,7 +112,13 @@ export function saveModal() {
           type: 'input',
           block_id: VALUE_BLOCK,
           label: plain('Password'),
-          element: { type: 'plain_text_input', action_id: INPUT, max_length: PASSWORD_MAX },
+          ...(fill && { hint: plain('Taken from the message: leave only the password.') }),
+          element: {
+            type: 'plain_text_input',
+            action_id: INPUT,
+            max_length: PASSWORD_MAX,
+            ...(fill && { initial_value: fill }),
+          },
         },
         {
           type: 'input',
@@ -121,6 +133,7 @@ export function saveModal() {
     ),
     callback_id: PASSWORD_MODAL_CALLBACK,
     submit: plain('Save'),
+    private_metadata: messageText === undefined ? '' : FROM_MESSAGE,
   };
 }
 

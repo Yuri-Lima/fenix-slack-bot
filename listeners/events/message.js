@@ -76,6 +76,7 @@ export async function handleMessage({ client, context, event, logger, say, saySt
       event,
       botUserId: context.botUserId,
       teamId: context.teamId,
+      logger,
       reply: (answer) => say({ ...answer, thread_ts: threadTs }),
     });
     if (answered) return;

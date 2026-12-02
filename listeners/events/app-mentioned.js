@@ -43,6 +43,7 @@ export async function handleAppMentioned({ client, context, event, logger, say, 
       event,
       botUserId: context.botUserId,
       teamId: context.teamId,
+      logger,
       reply: replyPrivately,
     });
     if (answered) return;

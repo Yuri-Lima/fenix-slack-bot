@@ -9,7 +9,7 @@ import {
   VERDICT_STATUS,
 } from '../../integrations/host-health.js';
 import { andMore, clip, errorText } from '../../utils/helpers.js';
-import { channelHistory } from '../../utils/slack.js';
+import { channelHistory, unescapeSlack } from '../../utils/slack.js';
 import { DAY_SEC } from '../../utils/time.js';
 import { recordUsage, ruleBasedRun } from '../../utils/usage-store.js';
 import { context, section } from '../views/blocks.js';
@@ -47,9 +47,6 @@ const MAX_ERROR_CHARS = 220;
  * @property {AlertEntry[]} entries
  */
 
-/** @param {string} s */
-const decode = (s) => s.replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&');
-
 /**
  * Time range of a Grafana Explore link, in unix seconds.
  * @param {string} url
@@ -81,7 +78,7 @@ export function parseGrafanaAlert(message) {
   const entries = [];
   /** @type {'firing' | 'resolved' | null} */
   let section = null;
-  for (const raw of decode(att.text || '').split('\n')) {
+  for (const raw of unescapeSlack(att.text || '').split('\n')) {
     const line = raw.trim();
     if (/^\*Firing \(\d+\)\*/.test(line)) section = 'firing';
     else if (/^\*Resolved \(\d+\)\*/.test(line)) section = 'resolved';
