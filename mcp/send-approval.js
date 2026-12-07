@@ -11,7 +11,8 @@ import { nowSec } from '../utils/time.js';
 import { deleteUploadFile } from './uploads.js';
 
 // Messages from MCP clients whose sends need approval (clients that may run tools
-// without asking their user, like Grok in always-approve mode) wait here until an
+// without asking their user, like Grok in always-approve mode), and their edits of
+// Fenix's messages (a target with `editTs`), wait here until an
 // owner clicks Send or Discard in Slack. The tool call returns at once; the post
 // happens on the click (listeners/actions/mcp-send-approval.js). Drafts are saved
 // in data/ (an attachment's file stays in data/uploads/), so a restart or deploy
@@ -113,7 +114,7 @@ export async function requestSendApproval(slack, caller, target, text, attachmen
   saveDrafts();
   try {
     await dmOwners(slack, {
-      text: `${caller} wants to post as Fenix to ${target.where}. Send or discard it in Slack.`,
+      text: `${caller} wants to ${target.editTs ? 'change a message of Fenix' : `post as Fenix to ${target.where}`}. Send or discard it in Slack.`,
       blocks: buildSendApprovalBlocks(draft),
       unfurl_links: false,
     });
@@ -124,8 +125,8 @@ export async function requestSendApproval(slack, caller, target, text, attachmen
     return textResult(`Not sent: could not ask the owner for approval in Slack (${errorText(e)}).`, true);
   }
   return textResult(
-    `Not posted yet. Messages from ${caller} need the owner's approval: the draft is in their Slack DM with ` +
-      `Send / Discard buttons, and it is posted to ${target.where} when they click Send ` +
+    `Not ${target.editTs ? 'edited' : 'posted'} yet. Messages from ${caller} need the owner's approval: the draft is in their Slack DM with ` +
+      `Send / Discard buttons, and it is ${target.editTs ? 'made' : `posted to ${target.where}`} when they click Send ` +
       `(it expires in ${DRAFT_TTL_SEC / 60} minutes). Tell the user it is waiting for their approval in Slack.`,
   );
 }

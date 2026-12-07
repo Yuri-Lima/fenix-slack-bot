@@ -17,6 +17,7 @@ import {
 } from '../../integrations/teamcity.js';
 import { failedTests } from '../../integrations/test-history.js';
 import { clip, formatDuration, textResult, toolError } from '../../utils/helpers.js';
+import { maskSecrets } from '../../utils/mask-secrets.js';
 
 /** Example config ID for tool descriptions, from the deployment's key configs. */
 export const EXAMPLE_CONFIG = config.teamcity.keyConfigs[0]?.id || 'Project_Build';
@@ -36,7 +37,7 @@ export const listRecentBuildsTool = tool(
       .string()
       .describe(`Build configuration ID, e.g. '${EXAMPLE_CONFIG}'. Omit for all configs.`)
       .optional(),
-    count: z.number().describe('Number of builds to return (default 5).').optional(),
+    count: z.number().int().min(1).max(100).describe('Number of builds to return (default 5).').optional(),
     status: z
       .enum(['SUCCESS', 'FAILURE', 'any'])
       .describe("Filter by status: 'SUCCESS', 'FAILURE', or 'any' (default 'any').")
@@ -159,7 +160,7 @@ export const getTestDetailTool = tool(
       }
       if (tests.length === 0) return textResult(`No failed test matching "${test_name}" found in build ${build_id}.`);
       const lines = tests.map((t) => {
-        const details = t.details ? clip(t.details, 1500) : 'No details available';
+        const details = t.details ? clip(maskSecrets(t.details), 1500) : 'No details available';
         return `**${t.name}**\nNew failure: ${t.newFailure ? 'Yes' : 'No'}\n\`\`\`\n${details}\n\`\`\``;
       });
       return textResult(lines.join('\n\n'));

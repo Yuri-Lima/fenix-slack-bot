@@ -9,6 +9,8 @@ import { clip } from '../../utils/helpers.js';
 
 /** Characters Slack allows in a section's text. */
 const SECTION_TEXT_MAX = 3000;
+/** Longer than any escaped character Slack uses (&amp;). */
+const MAX_ENTITY_CHARS = 6;
 
 /**
  * A mrkdwn section; text longer than Slack allows is clipped (see sectionChunks to keep all of it).
@@ -25,14 +27,28 @@ export const section = (text) => ({ type: 'section', text: { type: 'mrkdwn', tex
 export const context = (text) => ({ type: 'context', elements: [{ type: 'mrkdwn', text }] });
 
 /**
- * Text split into as many sections as it needs, none over Slack's limit.
+ * Text split into as many sections as it needs, none over Slack's limit: between lines where it can, and never inside
+ * an escaped character or out of a quote.
  * @param {string} text
  * @returns {Block[]}
  */
 export function sectionChunks(text) {
   /** @type {Block[]} */
   const blocks = [];
-  for (let i = 0; i < text.length; i += SECTION_TEXT_MAX) blocks.push(section(text.slice(i, i + SECTION_TEXT_MAX)));
+  let rest = text;
+  while (rest.length > SECTION_TEXT_MAX) {
+    let at = rest.lastIndexOf('\n', SECTION_TEXT_MAX);
+    if (at < SECTION_TEXT_MAX / 2) at = SECTION_TEXT_MAX - MAX_ENTITY_CHARS;
+    // Not inside an escaped character (&amp;)
+    const entity = rest.lastIndexOf('&', at - 1);
+    if (entity > at - MAX_ENTITY_CHARS && !rest.slice(entity, at).includes(';')) at = entity;
+    blocks.push(section(rest.slice(0, at)));
+    const line = rest.slice(rest.lastIndexOf('\n', at - 1) + 1, at);
+    const cutLine = rest[at] !== '\n';
+    // The rest of a quoted line stays quoted, so it never reads as Fenix's own words
+    rest = `${cutLine && line.startsWith('>') ? '>' : ''}${rest.slice(cutLine ? at : at + 1)}`;
+  }
+  if (rest) blocks.push(section(rest));
   return blocks;
 }
 

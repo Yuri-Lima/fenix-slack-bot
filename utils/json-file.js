@@ -69,8 +69,14 @@ export function jsonStore(path, empty, { mode, key } = {}) {
   return {
     get,
     set: (next) => {
+      const before = get();
       value = next;
-      write();
+      try {
+        write();
+      } catch (e) {
+        value = before; // what could not be kept is not served either
+        throw e;
+      }
     },
     save: write,
   };

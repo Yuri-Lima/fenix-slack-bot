@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { config, resolvePath } from '../../config.js';
@@ -59,6 +59,39 @@ describe('storeUploadStream / takeUpload', () => {
     assert.strictEqual(takeUpload(r.upload.id, 'grok'), null, 'it can be used once');
     deleteUploadFile(r.upload.path);
     assert.ok(!existsSync(r.upload.path));
+  });
+
+  it('counts uploads that stream in at the same time toward the total', async () => {
+    /** A body that starts late, so every upload is admitted before any has bytes on disk. */
+    async function* late() {
+      await new Promise((r) => setTimeout(r, 30));
+      yield* chunks(Buffer.concat([MP4, Buffer.alloc(900 * 1024)]), 64 * 1024);
+    }
+    const all = await Promise.all(Array.from({ length: 8 }, () => storeUploadStream('grok', late(), 'x.mp4')));
+    const kept = all.filter((r) => r.ok);
+    assert.ok(kept.length <= 2, `${kept.length} kept`);
+    assert.ok(all.some((r) => !r.ok && r.status === 507));
+    for (const r of kept) if (r.ok) deleteUploadFile(/** @type {any} */ (takeUpload(r.upload.id, 'grok')).path);
+    // The room is free again once they are gone
+    const next = await storeUploadStream('grok', chunks(MP4), 'x.mp4');
+    assert.ok(next.ok);
+    if (next.ok) deleteUploadFile(/** @type {any} */ (takeUpload(next.upload.id, 'grok')).path);
+  });
+
+  it('reports a file it cannot write instead of ending the process', async () => {
+    const dir = join(resolvePath(config.dataDir), 'uploads');
+    const mode = statSync(dir).mode & 0o777;
+    chmodSync(dir, 0o500);
+    try {
+      const r = await storeUploadStream(
+        'grok',
+        chunks(Buffer.concat([MP4, Buffer.alloc(400 * 1024)]), 64 * 1024),
+        'x.mp4',
+      );
+      assert.deepStrictEqual(r, { ok: false, status: 507, error: 'Fenix could not store the file.' });
+    } finally {
+      chmodSync(dir, mode);
+    }
   });
 
   it('accepts files shorter than the sniffing window', async () => {

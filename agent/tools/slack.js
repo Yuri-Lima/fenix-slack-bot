@@ -4,11 +4,13 @@ import { config } from '../../config.js';
 import { cachedFor } from '../../utils/cache.js';
 import { errorText, settle, textResult, toolError } from '../../utils/helpers.js';
 import { displayName, slackList, USER_ID_RE, uploadFileToSlack } from '../../utils/slack.js';
-import { parseMessageLink } from '../../utils/slack-context.js';
+import { findMessage, parseMessageLink } from '../../utils/slack-context.js';
 import { clock, dayLabel, nowSec } from '../../utils/time.js';
 
 /** Longest message accepted; Slack truncates the display of longer text. */
 const MAX_MESSAGE_CHARS = 4000;
+/** Longest name or search text accepted: Slack's longest channel name is 80 characters. */
+const MAX_QUERY_CHARS = 200;
 /** How long the channel and member directories are reused before asking Slack again. */
 const DIRECTORY_TTL_MS = 10 * 60_000;
 /** Slack conversation and user IDs: C (channel), G (private group), D (DM), U/W (user). */
@@ -79,6 +81,13 @@ function explainSlackError(code, target, bot) {
       return `Slack cannot find ${target}. ${CHANNEL_RULES} If it is private, invite Fenix with ${inviteHint(bot)}.`;
     case 'is_archived':
       return `${target} is archived.`;
+    case 'message_not_found':
+      return 'That message does not exist any more.';
+    case 'cant_update_message':
+    case 'block_mismatch':
+      return 'Slack only lets Fenix edit plain messages Fenix posted itself; it cannot edit this one.';
+    case 'edit_window_closed':
+      return "This workspace's settings no longer allow editing a message this old.";
     case 'thread_not_found':
       return 'That thread does not exist in this channel.';
     default:
@@ -148,7 +157,7 @@ export function createSlackDirectory(client) {
 
   /** @param {string} name */
   async function similarChannels(name) {
-    const wanted = name.replace(/^#/, '').toLowerCase();
+    const wanted = name.replace(/^#/, '').toLowerCase().slice(0, MAX_QUERY_CHARS);
     return (await channels())
       .map((c) => ({ name: c.name, score: editDistance(wanted, c.name.toLowerCase()) }))
       .filter(
@@ -201,7 +210,11 @@ export function createSlackChannelsTool(directory) {
       'it is a member of, with their IDs. Use it to find the exact channel name before posting, or to check whether ' +
       'Fenix needs to be invited somewhere.',
     {
-      query: z.string().optional().describe('Only channels whose name contains this text. Leave out to list all.'),
+      query: z
+        .string()
+        .max(MAX_QUERY_CHARS)
+        .optional()
+        .describe('Only channels whose name contains this text. Leave out to list all.'),
     },
     async ({ query }) => {
       try {
@@ -251,6 +264,7 @@ export function createSlackUsersTool(client, directory = slackDirectory(client))
     {
       query: z
         .string()
+        .max(MAX_QUERY_CHARS)
         .optional()
         .describe('Only people whose name, handle or title contains this text. Leave out to list everyone.'),
     },
@@ -325,8 +339,9 @@ export function describeStatus(member) {
 }
 
 /**
- * Where a message goes, resolved from the tool arguments.
- * @typedef {{ channel: string, threadTs?: string, where: string }} SendTarget
+ * Where a message goes, resolved from the tool arguments; `editTs` is the message to change instead of posting one,
+ * and `before` its text, when it could be read.
+ * @typedef {{ channel: string, threadTs?: string, where: string, editTs?: string, before?: string }} SendTarget
  */
 
 /**
@@ -393,6 +408,71 @@ async function resolveRecipient(directory, to) {
 }
 
 /**
+ * The link to a message.
+ * @param {import('@slack/web-api').WebClient} client
+ * @param {string} channel
+ * @param {string} ts
+ * @returns {Promise<string | null>}
+ */
+const permalink = (client, channel, ts) =>
+  client.chat
+    .getPermalink({ channel, message_ts: ts })
+    .then((r) => r.permalink || null)
+    .catch(() => null);
+
+/**
+ * Replace the text of a message Fenix posted; returns the message link. Slack formats an edit differently from a new
+ * message unless told not to (`parse`).
+ * @param {import('@slack/web-api').WebClient} client
+ * @param {{ channel: string, editTs: string }} target
+ * @param {string} text
+ * @returns {Promise<string | null>}
+ */
+async function editText(client, { channel, editTs }, text) {
+  await client.chat.update({ channel, ts: editTs, text, parse: 'none' });
+  return permalink(client, channel, editTs);
+}
+
+/** Slack errors that mean Fenix may not read there, though it may have posted. */
+const UNREADABLE = new Set(['not_in_channel', 'channel_not_found', 'missing_scope']);
+
+/**
+ * Resolve slack_edit_message's link to the message, or explain why it cannot be edited. Slack itself refuses anyone
+ * else's message; a message with buttons or a card is refused here, because an edit would remove them. Where Fenix
+ * may not read (a channel it posts in without being a member), only Slack's own check applies.
+ * @param {import('@slack/web-api').WebClient} client
+ * @param {SlackDirectory} directory
+ * @param {string} link
+ * @returns {Promise<SendTarget | { error: string }>}
+ */
+async function resolveEditTarget(client, directory, link) {
+  const ref = parseMessageLink(link);
+  if (!ref) return { error: `"${link}" is not a Slack message link (Copy link on the message gives one).` };
+  // Rebuilt from its parts, so what an owner approves is this link and nothing the caller wrote around it
+  const thread = ref.threadTs ? `?thread_ts=${ref.threadTs}&cid=${ref.channel}` : '';
+  const { hostname } = new URL(link.trim());
+  const where = `https://${hostname}/archives/${ref.channel}/p${ref.ts.replace('.', '')}${thread}`;
+  const target = { channel: ref.channel, editTs: ref.ts, where };
+  /** @type {any} */
+  let m;
+  try {
+    m = await findMessage(client, ref);
+  } catch (e) {
+    if (!UNREADABLE.has(errorText(e))) return { error: `Could not look at the message: ${errorText(e)}` };
+    return target;
+  }
+  if (!m) return { error: 'That message does not exist any more.' };
+  const bot = await directory.bot();
+  if (bot && m.user !== bot.userId) return { error: 'Fenix did not post that message, and can only edit its own.' };
+  if ((m.blocks || []).some((/** @type {any} */ b) => b.type !== 'rich_text')) {
+    return {
+      error: 'That message has a card or buttons, which an edit would remove. Only plain messages can be edited.',
+    };
+  }
+  return { ...target, before: m.text || '' };
+}
+
+/**
  * Post text; returns the message link.
  * @param {import('@slack/web-api').WebClient} client
  * @param {SendTarget} target
@@ -406,10 +486,7 @@ async function postText(client, target, text) {
     thread_ts: target.threadTs,
     unfurl_links: false,
   });
-  return client.chat
-    .getPermalink({ channel: /** @type {string} */ (posted.channel), message_ts: /** @type {string} */ (posted.ts) })
-    .then((r) => r.permalink || null)
-    .catch(() => null);
+  return permalink(client, /** @type {string} */ (posted.channel), /** @type {string} */ (posted.ts));
 }
 
 /**
@@ -443,7 +520,7 @@ export async function conversationFor(client, channelOrUser) {
 }
 
 /**
- * Post a message to a resolved target as Fenix and describe the outcome (link, and the
+ * Post a message to a resolved target as Fenix, or edit the one it names, and describe the outcome (link, and the
  * recipient's status for a DM). Used by the tool and by the Slack approval button.
  * @param {import('@slack/web-api').WebClient} client
  * @param {SlackDirectory} directory
@@ -454,6 +531,10 @@ export async function conversationFor(client, channelOrUser) {
  */
 export async function deliverMessage(client, directory, target, text, attachment) {
   try {
+    if (target.editTs) {
+      const link = await editText(client, { channel: target.channel, editTs: target.editTs }, text);
+      return textResult(`Edited. ${link ?? target.where}`);
+    }
     const link = attachment
       ? await postAttachment(client, target, text, attachment)
       : await postText(client, target, text);
@@ -515,6 +596,7 @@ export function createSlackSendMessageTool(
     {
       to: z
         .string()
+        .max(MAX_QUERY_CHARS)
         .optional()
         .describe(
           "Where to post: 'me' (DM the bot owner), '#channel-name', '@person' (DM by handle or name), " +
@@ -570,6 +652,39 @@ export function createSlackSendMessageTool(
       } finally {
         file.release();
       }
+    },
+  );
+}
+
+/**
+ * Tool that replaces the text of a message Fenix posted. Like slack_send_message it changes something, so it is
+ * offered to the same connections only, with the same approval.
+ * @param {import('@slack/web-api').WebClient} client
+ * @param {SlackDirectory} [directory]
+ * @param {Pick<SendToolOptions, 'approve'>} [options]
+ */
+export function createSlackEditMessageTool(client, directory = slackDirectory(client), { approve } = {}) {
+  return tool(
+    'slack_edit_message',
+    "Replace the text of a message Fenix posted in Slack (never anyone else's, and not one with a card or buttons). " +
+      'Give the link to the message and the whole new text in Slack mrkdwn. Slack shows no "edited" label on a bot\'s ' +
+      'message and notifies nobody newly mentioned, so for a real correction people should notice, reply instead.' +
+      (approve
+        ? ' On this connection every edit first goes to the owner in Slack, who must click Send before it is made.'
+        : ''),
+    {
+      message: z
+        .string()
+        .max(500)
+        .describe('Link to the message (https://<workspace>.slack.com/archives/…), as slack_send_message returned it.'),
+      text: z.string().min(1).max(MAX_MESSAGE_CHARS).describe('The whole new message in Slack mrkdwn.'),
+    },
+    async ({ message, text }) => {
+      if (!text.trim()) return textResult('Give the new `text`.', true);
+      const target = await resolveEditTarget(client, directory, message);
+      if ('error' in target) return textResult(target.error, true);
+      if (target.before === text) return textResult('The message already says exactly that.', true);
+      return approve ? approve(target, text) : deliverMessage(client, directory, target, text);
     },
   );
 }

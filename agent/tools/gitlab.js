@@ -2,11 +2,21 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { DEFAULT_BRANCH, glProjectApi, glRawFile, isBlockedPath } from '../../integrations/gitlab.js';
 import { clip, textResult, toolError } from '../../utils/helpers.js';
+import { maskSecrets } from '../../utils/mask-secrets.js';
 import { utcDay } from '../../utils/time.js';
 
 const MAX_FILE_CHARS = 25_000;
 /** Entries one directory listing asks GitLab for (one page). */
 const TREE_PAGE = 100;
+/** Configuration files, where what follows "password:" is a value; in code it is usually an expression or a type. */
+const CONFIG_FILE = /\.(ya?ml|json|toml|ini|cfg|conf|properties|xml|config|txt|sh)$|(^|\/)Dockerfile[^/]*$/i;
+/**
+ * A file's content as the model may read it: configuration with every value of a secret's name masked; in source
+ * code textResult() masks tokens and literals.
+ * @param {string} path
+ * @param {string} content
+ */
+const readable = (path, content) => (CONFIG_FILE.test(path) ? maskSecrets(content) : content);
 const RESTRICTED = 'This path is restricted for security reasons.';
 
 export const searchCodeTool = tool(
@@ -35,7 +45,7 @@ export const searchCodeTool = tool(
       if (!results.length) return textResult(`No results found for "${query}"${hiddenNote}`);
 
       const lines = results.map((r) => {
-        const snippet = (r.data || '').trim();
+        const snippet = readable(r.path, (r.data || '').trim());
         const truncated = clip(snippet, 300);
         return `**${r.filename}** (line ${r.startline})\n\`${r.path}\`\n\`\`\`\n${truncated}\n\`\`\``;
       });
@@ -61,7 +71,7 @@ export const readFileTool = tool(
   async ({ path, ref, start_line, end_line }) => {
     try {
       if (isBlockedPath(path)) return textResult(RESTRICTED, true);
-      let content = await glRawFile(path, ref || DEFAULT_BRANCH);
+      let content = readable(path, await glRawFile(path, ref || DEFAULT_BRANCH));
 
       if (start_line || end_line) {
         const lines = content.split('\n');

@@ -344,3 +344,39 @@ describe('the Save password shortcut', () => {
     assert.doesNotMatch(JSON.stringify(await submit(OWNER, 'From form', SECRET, '1d')), /delete that message/);
   });
 });
+
+describe('a password typed in without a clear request to save it', () => {
+  const typed = [
+    'please save the test password Geheim123!',
+    'is it ok to save the staging password Geheim123! until Friday?',
+    'staging pw Geheim123!',
+    'The staging password is Geheim123!',
+    'save the password for the test db: Geheim123!',
+    'Bitte das Passwort Geheim123! speichern',
+  ];
+  it('never reaches the agent, a log or another person, and costs nobody a strike', async () => {
+    for (const text of typed) {
+      for (const user of [OWNER, ALLOWED]) {
+        const answer = await dm(user, text);
+        assert.match(answer.text, /Type the password in the form/, text);
+      }
+      assert.match((await dm(MEMBER, text)).text, /work in progress/, text);
+    }
+    assert.strictEqual(replyWithAgent.mock.callCount(), 0);
+    assert.strictEqual(client.chat.postMessage.mock.callCount(), 0, 'nothing is forwarded');
+    assert.ok(!JSON.stringify(logger.warn.mock.calls).includes('Geheim'));
+    assert.strictEqual(gateRequest(ALLOWED, 'which tests failed?'), null);
+  });
+
+  it('leaves questions about passwords in the product to the agent', async () => {
+    for (const text of [
+      'Users keep getting "invalid password" errors on staging, any idea?',
+      'can you check if we store passwords in plain text anywhere in the codebase?',
+      'Build 5.2.1 failed: password-reset.spec.ts on web-01',
+    ]) {
+      replyWithAgent.mock.resetCalls();
+      await dm(OWNER, text);
+      assert.strictEqual(replyWithAgent.mock.callCount(), 1, text);
+    }
+  });
+});

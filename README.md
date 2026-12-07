@@ -41,7 +41,7 @@ for this and assign it to me"* get answered in the thread where they were asked.
 | 🪵 | **Server logs on request** | Ask "what happened on web-01 in the last 5 minutes?" (or yesterday at 11:10) and Fenix reads that server's logs from Grafana Loki (read-only), resolves the name you typed, groups repeated lines into a timeline with secrets masked, and answers your question instead of pasting logs. |
 | 🖼️ | **Reads screenshots, PDFs and logs** | Attach a screenshot, a PDF or a log file to a DM or mention (an error dialog, a Grafana panel, a report, an exported log) and Fenix reads it with your question, then checks the servers or code it points to. |
 | ♻️ | **Flaky-test tracker** | Answers "what's flaky?", "what got worse this week?", and "when did this test start failing?" from TeamCity's test history. |
-| 🎫 | **YouTrack assistant** | Search, read, create, and update issues in natural language, with explicit confirmation before any write. |
+| 🎫 | **YouTrack assistant** | Search, read, create, and update issues in natural language, with a **Confirm** button under the exact change before any write. |
 | 🧭 | **Codebase navigator** | Read-only GitLab access to search code, read files, browse directories, and inspect recent commits. |
 | 📝 | **"Create YouTrack Ticket" shortcut** | Message shortcut that turns any Slack message (and its surrounding context) into a pre-filled ticket. |
 | 📊 | **Usage tracking and budgets** | Every agent reply ends with its model, tokens, cost and steps, plus the month to date. Every run is logged to a monthly file, and `report` gives a full usage report computed in code (no AI tokens). Daily, monthly and team spending limits keep the team from using up the API credits. |
@@ -76,6 +76,8 @@ for this and assign it to me"* get answered in the thread where they were asked.
 | `@Fenix translate pt` / `en` / `off` / `on` (in a thread) | Owners in `translate.userIds` | The same for that thread only; the answer is shown only to you. |
 | `save a password` (DM, or after `@Fenix`) | Owners and allowed users | Opens a form to save a password until a day, a time or for a duration (`4h`, `1d`, `2w`). Type the password in the form, never in a message. |
 | `passwords` / `password for <name>` (DM, or after `@Fenix`) | Every full workspace member | The saved passwords, or one by name, each with a *Show* button that opens it in a window only you see. Who saved it, or an owner, can delete it early there. Say its whole name and nothing else; any other request for a password is refused and, for anyone but owners, counts as probing (a warning, then a 24-hour block). Guests and people from other companies (Slack Connect) cannot ask. No AI tokens. |
+| `connect <code>` (DM, or after `@Fenix`) | Owners | The app sign-in whose page shows this code, to approve or deny (in your DM). |
+| `connections` (DM, or after `@Fenix`) | Owners | The apps signed in to Fenix's tools, with *Sign out* buttons (in your DM). |
 | `@Fenix delete` | Owners | Deletes every message Fenix posted in the current thread (parent included, if Fenix posted it), then confirms privately. Anyone else is ignored silently. |
 
 ## Tool catalog
@@ -116,9 +118,9 @@ turned off (`tools: []`), so nothing else is offered to the model.
 | `youtrack_search` | Search with YouTrack query syntax (`project: DEV State: {In Progress}`). |
 | `youtrack_get_issue` | Full issue details: description, fields, comments, links. |
 | `youtrack_my_issues` | Shortcut for someone's open issues. |
-| `youtrack_create_issue` | Create an issue with type, priority, and assignee. **Requires confirmation.** |
-| `youtrack_update_issue` | Change state, assignee, or priority, or add a comment. **Requires confirmation.** |
-| `youtrack_attach_files` | Attach the files people shared in the Slack thread (screenshots, PDFs, logs; up to 10, 10 MB each) to an issue, copied from Slack straight to YouTrack. Used right after creating a ticket from a thread with files. Slack only. |
+| `youtrack_create_issue` | Create an issue in the configured project with type, priority, and assignee, optionally with the thread's files. **Waits for your Confirm click.** |
+| `youtrack_update_issue` | Change state, assignee, or priority, or add a comment. **Waits for your Confirm click.** |
+| `youtrack_attach_files` | Attach the files people shared in the Slack thread (screenshots, PDFs, logs; up to 10, 10 MB each) to an issue, copied from Slack straight to YouTrack. For an existing ticket; a new one can take them with it. **Waits for your Confirm click.** Slack only. |
 
 ### Codebase (GitLab, read-only)
 
@@ -392,6 +394,10 @@ the Fenix server.
     and returns the message link. For a DM
     it also notes the recipient's status. It is not marked read-only, so Claude Code asks before each send; clients
     registered with Slack approval only draft, and OAuth sign-ins from Claude app connectors never get it.
+  - `slack_edit_message` (the same connections): replaces the text of a message **Fenix posted itself**, given its link;
+    never anyone else's, and not one with a card or buttons. Drafting clients' edits wait for **Send** too, with the
+    text before and after. Slack shows no "edited" label on a bot's message.
+
   Ask a session, for example: *"Write a short Slack message about today's failed builds and DM it to me."*
 - **One definition per tool:** the endpoint registers the same tool objects the Slack agent uses.
 - **Authenticated:** requests need `Authorization: Bearer <FENIX_MCP_TOKEN>` (constant-time check); anything else
@@ -406,11 +412,14 @@ the Fenix server.
   - **Client ID Metadata Document (CIMD)**, Claude's recommended option: the `client_id` is an HTTPS URL that Fenix
     fetches, only from `mcp.cimdOrigins` (Claude's origins). The document must name itself as `client_id`, be a
     public client, and list allowed redirect URIs (Claude's callback, or loopback on any port for Claude Code). The
-    approval DM shows the verified origin, since the document's name is self-asserted.
+    approval shows the verified origin, since the document's name is self-asserted.
   - **Dynamic client registration**, limited to `mcp.oauthRedirectUris` (Claude's callback URLs).
-- **Every app sign-in is approved in Slack:** `/authorize` shows a "approve in Slack" page and Fenix DMs each owner
-  an **Approve / Deny** button (only owners can decide; requests expire after 5 minutes). The page continues on its
-  own once approved.
+- **Every app sign-in is approved in Slack, by someone who sees its page:** `/authorize` shows a code; an owner sends
+  Fenix `connect <code>` and gets **Approve / Deny** buttons (requests expire after 5 minutes). The page continues on
+  its own once approved. Starting a sign-in is open to the internet, so by itself it sends nobody anything. **Never
+  send a code someone else gave you.**
+- **Signing out:** `connections` (owners) lists the signed-in apps with **Sign out** buttons. A sign-in also ends when
+  its approver is no longer an owner, and after 90 days.
 
 Enable it in `fenix.config.json` (`mcp.enabled`, `mcp.host`, `mcp.port`, `mcp.path`, and `mcp.publicUrl` for OAuth) and put it behind your HTTPS
 reverse proxy; bind it to an address the proxy can reach but the internet cannot (for example Docker's host
@@ -420,8 +429,8 @@ gateway). If the address does not exist yet at boot, Fenix retries every 30 s in
 claude mcp add --transport http fenix https://<your-fenix-domain>/mcp --header "Authorization: Bearer $(cat ~/.fenix_mcp_token)"
 ```
 
-In the Claude app: *Settings → Connectors → Add custom connector*, enter `https://<your-fenix-domain>/mcp`, and approve
-the request Fenix sends you in Slack.
+In the Claude app: *Settings → Connectors → Add custom connector*, enter `https://<your-fenix-domain>/mcp`, then send
+Fenix the `connect <code>` shown on the page and click **Approve**.
 
 ### Other MCP clients (Cursor, Grok, ...)
 
@@ -518,7 +527,7 @@ flowchart LR
 | **Agent** | `query()` from the Claude Agent SDK with a generated system prompt, `maxTurns: 15`, and a 120 s timeout. At most 3 agent runs execute concurrently, and one per thread. |
 | **Tools** | Defined with `tool()` and Zod schemas, served by an in-process MCP server (`createSdkMcpServer`). Slack-bound tools are closures over the current channel and thread. |
 | **Integrations** | `integrations/` holds the only TeamCity, YouTrack, GitLab, and Grafana clients (shared timeout and error format; TeamCity calls go through one limiter of 4 concurrent requests, at most 100 queued for up to 60 s). Agent tools and Slack listeners both import from it. |
-| **Conversation state** | Only SDK session IDs are stored, keyed by `channel:thread_ts` (24 h TTL, 1,000 entries). Each mention or DM resumes its thread's session. |
+| **Conversation state** | Only SDK session IDs are stored, keyed by `channel:thread_ts:user` (24 h TTL, 1,000 entries). Each mention or DM resumes that person's session in the thread; nobody continues someone else's. The conversations themselves are SDK files in `data/agent`, deleted a day after they were last continued. |
 | **Persistence** | Files under `data/`: feedback (last 500 entries), a per-configuration failure log, and monthly usage logs. |
 
 ## Configuration
@@ -621,12 +630,14 @@ Fenix is a single long-running Node.js process, which makes a small VPS with sys
 
 ```sh
 cp .env.deploy.sample .env.deploy   # VPS host, port, SSH key, install path
-npm run vps:deploy                  # rsync, npm ci --omit=dev, restart, status
+npm run vps:deploy                  # committed files only, npm ci without scripts, restart, status
 ```
 
 | Script | Effect |
 |---|---|
-| `npm run vps:deploy` | Syncs the project (excluding `.env`, `.env.deploy`, `data/`, `node_modules/`), installs production dependencies, and restarts the service. |
+| `npm run vps:deploy` | Copies the committed files (it refuses uncommitted changes), installs production dependencies without running their scripts, gives the code to root and `data/` to the service, and restarts it. |
+| `npm run vps:harden` | Installs the service limits in `deploy/hardening.conf` (it may write to `data/` only) and restarts it; takes them out again if the service does not stay up. |
+| `npm run vps:backup -- <file.tgz>` | Saves `data/` to a file only you can read. Keep `FENIX_PASSWORD_KEY` somewhere else. |
 | `npm run vps:status` / `vps:restart` / `vps:stop` | Manage the systemd service. |
 | `npm run vps:logs` / `vps:logs:follow` | Last 50 log lines, or follow the journal. |
 
@@ -659,11 +670,15 @@ WantedBy=multi-user.target
   user. Owners are never screened.
 - **Least-privilege agent.** Every built-in tool (files, shell, web, subagents) is off. The agent can call only the tools in the
   catalog above.
-- **Write confirmation.** YouTrack issues are never created or changed without explicit approval in the thread.
+- **Write confirmation.** The agent never makes a change by itself: Fenix shows the exact change, and the person who
+  asked clicks **Confirm**. Text in a ticket, log, file or thread cannot change anything.
+- **Separate conversations.** Each person has their own conversation in a thread, so nobody's words run with an
+  owner's tools, and nobody reads what an owner's tools returned.
 - **Saved passwords.** Encrypted with a key kept outside `data/`, shown only in a private window, deleted when their
   time is up, and never sent to the model, written to a message or a log. Each one shown is logged with who saw it.
 - **Secret hygiene.** The system prompt forbids revealing tokens, infrastructure details, or its own instructions,
-  and GitLab tools refuse sensitive paths in reads, searches, and listings.
+  and GitLab tools refuse sensitive paths in reads, searches, and listings. Tokens and keys are masked in every tool
+  result and answer, and the SDK's process gets none of Fenix's own tokens.
 
 ## Project structure
 
@@ -686,6 +701,7 @@ WantedBy=multi-user.target
 ├── utils/                       # Input guard, stores, Slack helpers, token readers
 ├── prompts/                     # Team context for the system prompt
 ├── scripts/vps.sh               # VPS management
+├── deploy/hardening.conf        # systemd limits (vps:harden)
 ├── tests/                       # node:test suites mirroring the source tree
 └── manifest.json                # Slack app manifest
 ```

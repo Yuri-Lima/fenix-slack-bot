@@ -12,6 +12,9 @@ import { answerPasswordRequest } from './password-request.js';
  * @returns {Promise<void>}
  */
 export async function handleAppMentioned({ client, context, event, logger, say, sayStream, setStatus }) {
+  // Apps post with a person's token too; only what people write themselves is answered, as in DMs
+  if (/** @type {any} */ (event).bot_id) return;
+
   try {
     const channelId = event.channel;
     const text = event.text || '';
@@ -74,7 +77,7 @@ export async function handleAppMentioned({ client, context, event, logger, say, 
       });
     }
 
-    const existingSessionId = sessionStore.getSession(channelId, threadTs);
+    const existingSessionId = sessionStore.getSession(channelId, threadTs, userId);
     const userName = await resolveUserName(client, userId);
 
     await replyWithAgent({

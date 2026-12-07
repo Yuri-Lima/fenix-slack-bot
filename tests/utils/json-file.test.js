@@ -40,3 +40,13 @@ describe('writeJsonFileQueued', () => {
     assert.deepStrictEqual(JSON.parse(readFileSync(path, 'utf-8')), { n: 2 });
   });
 });
+
+describe('jsonStore when a write fails', () => {
+  it('keeps serving what is on disk, not what could not be saved', () => {
+    const path = `${dir}blocked/store.json`;
+    writeFileSync(`${dir}blocked`, 'a file where the folder should be');
+    const store = jsonStore(path, () => ({ n: 1 }));
+    assert.throws(() => store.set({ n: 2 }));
+    assert.deepStrictEqual(store.get(), { n: 1 });
+  });
+});

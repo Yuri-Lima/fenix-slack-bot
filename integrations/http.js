@@ -51,14 +51,16 @@ const bearer = (token) => ({ Authorization: `Bearer ${token}` });
  * @param {() => string | null} spec.getToken - from createTokenReader()
  * @param {string} spec.configHint - the fenix.config.json keys to set when `base` is missing
  * @param {(token: string) => Record<string, string>} [spec.auth] - the auth header; Bearer by default
+ * @param {RequestRedirect} [spec.redirect] - 'error' for an auth header fetch would send on to another host
  * @returns {(path: string, init?: RequestInit & { timeoutMs?: number }) => Promise<Response>}
  */
-export function serviceClient({ service, base, getToken, configHint, auth = bearer }) {
+export function serviceClient({ service, base, getToken, configHint, auth = bearer, redirect }) {
   return (path, init = {}) => {
     const token = getToken();
     requireConfigured(service, { base, token, configHint });
     return httpRequest(service, `${base}${path}`, {
       ...init,
+      ...(redirect && { redirect }),
       headers: { ...auth(/** @type {string} */ (token)), .../** @type {Record<string, string>} */ (init.headers) },
     });
   };

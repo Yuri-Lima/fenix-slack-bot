@@ -1,4 +1,5 @@
 import { errorText } from '../../utils/helpers.js';
+import { mayHoldPassword } from '../../utils/password-request.js';
 import { fitMetadata, resolveUserName } from '../../utils/slack.js';
 import { settingsOf, translateUserIds } from '../../utils/translate-prefs.js';
 import { translateFor } from '../events/translate-watch.js';
@@ -8,6 +9,11 @@ import { MODAL_TEXT_CHARS, noticeModal, translationModal } from '../views/transl
 // (English unless they chose Brazilian Portuguese), in a modal only they see, with a button for the other
 // language. It works in any conversation, even ones Fenix is not in, because Slack sends the message's text with
 // the shortcut. For the owners in config.translate.userIds only.
+
+/** Shown instead of translating a message that may have a password typed in it. */
+const PASSWORD_NOTICE =
+  ':lock: This message may have a password typed in it, so I did not send it to be translated. ' +
+  'To keep a password, use *Save password* instead, and delete the message.';
 
 /**
  * What the modal keeps of the message: its author and text, cut so the JSON fits Slack's private_metadata.
@@ -69,6 +75,10 @@ export async function handleTranslateShortcut({ ack, shortcut, client, logger })
         trigger_id: sc.trigger_id,
         view: noticeModal('This message has no text to translate.'),
       });
+      return;
+    }
+    if (mayHoldPassword(text)) {
+      await client.views.open({ trigger_id: sc.trigger_id, view: noticeModal(PASSWORD_NOTICE) });
       return;
     }
     // Open the modal at once: the trigger expires after 3 seconds, and translating can take longer

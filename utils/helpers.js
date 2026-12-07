@@ -1,15 +1,17 @@
+import { maskTokens } from './mask-secrets.js';
+
 // The one home of small, pure helpers for text people and the model read: tool results, error text, cutting,
-// masking secrets, and numbers, money, percentages, sizes and durations. Use these instead of formatting by hand.
+// and numbers, money, percentages, sizes and durations. Use these instead of formatting by hand.
 
 /**
- * Wrap a message string in the standard MCP tool result shape.
+ * Wrap a message string in the standard MCP tool result shape, without any token or key it holds (maskTokens).
  * @param {string} text
  * @param {boolean} [isError]
  * @returns {{ content: Array<{type: 'text', text: string}>, isError?: boolean }}
  */
 export function textResult(text, isError = false) {
   /** @type {{ content: Array<{type: 'text', text: string}>, isError?: boolean }} */
-  const result = { content: [{ type: 'text', text }] };
+  const result = { content: [{ type: 'text', text: maskTokens(text) }] };
   if (isError) result.isError = true;
   return result;
 }
@@ -40,22 +42,6 @@ export const toolError = (what, e) => textResult(`${what}: ${errorText(e)}`, tru
  * @returns {Promise<T | null>}
  */
 export const settle = (promise) => promise.catch(() => null);
-
-/**
- * Text with its secrets replaced by "[redacted]": key=value and "key":"value" pairs (passwords, tokens, API keys,
- * authorization), bearer tokens, and passwords in URLs. Used for log lines and for text files read from Slack.
- * @param {string} text
- * @returns {string}
- */
-export function maskSecrets(text) {
-  return text
-    .replace(
-      /\b(password|passwd|pwd|secret|token|api[_-]?key|authorization)(["']?\s*[:=]\s*["']?)(?:Bearer\s+)?[^\s"',;&]+/gi,
-      '$1$2[redacted]',
-    )
-    .replace(/\bBearer\s+[\w.~+/-]+=*/g, 'Bearer [redacted]')
-    .replace(/(\b[a-z][\w+.-]*:\/\/[^:/\s@]+:)[^@/\s]+@/gi, '$1[redacted]@');
-}
 
 /**
  * Shorten text for display at a word boundary, marking the cut with "…", so a reader (or the model) can tell

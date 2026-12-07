@@ -5,7 +5,8 @@ import { pipeline } from 'node:stream/promises';
 import { config } from '../config.js';
 import { httpRequest as apiRequest, FETCH_TIMEOUT_MS } from '../integrations/http.js';
 import { sniffFile, textChecker } from './file-type.js';
-import { errorText, maskSecrets } from './helpers.js';
+import { clip, errorText } from './helpers.js';
+import { maskSecrets } from './mask-secrets.js';
 
 /** Longest a file upload to Slack may stall without progress before it is abandoned. */
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
@@ -49,6 +50,13 @@ export const replaceMentions = (text, replace) => text.replace(MENTIONS(), (_, i
  * @returns {string}
  */
 export const unescapeSlack = (text) => text.replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&');
+
+/**
+ * Text as Slack shows it literally: no mention, link or channel-wide notice can be made of it.
+ * @param {string} text
+ * @returns {string}
+ */
+export const escapeSlack = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /**
  * A message as the person typed it: links as their text, and escaped characters back.
@@ -266,14 +274,17 @@ const MB = 1024 * 1024;
 
 /** @typedef {{ name: string, mimetype?: string, url: string, size?: number }} SlackFileRef */
 
+/** Longest file name kept; the one Slack shows is far shorter. */
+const MAX_FILE_NAME_CHARS = 150;
+
 /**
  * The one way Fenix refers to a Slack file it will download: the name people see (falling back to its title or
- * ID) and the download link (`url_private_download`, else `url_private`; '' when Slack gave neither).
+ * ID) on one line, and the download link (`url_private_download`, else `url_private`; '' when Slack gave neither).
  * @param {SlackFileInfo} f
  * @returns {SlackFileRef}
  */
 export const slackFileRef = (f) => ({
-  name: f.name || f.title || f.id || 'file',
+  name: clip((f.name || f.title || f.id || 'file').replace(/\s+/g, ' '), MAX_FILE_NAME_CHARS),
   mimetype: f.mimetype,
   url: f.url_private_download || f.url_private || '',
   size: f.size,

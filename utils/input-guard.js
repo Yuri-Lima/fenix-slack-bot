@@ -149,9 +149,8 @@ export const GENERIC_ERROR_MESSAGE = `:warning: Something went wrong. Please try
 export function screenRequest(userId, text, logger) {
   const gate = gateRequest(userId, text);
   if (gate && gate.verdict !== 'clean') {
-    logger.warn(
-      `Input guard: user=${userId} verdict=${gate.verdict} strikes=${gate.strikes} text="${text.slice(0, 80)}"`,
-    );
+    // Never the text: it may hold the very secret it was stopped for
+    logger.warn(`Input guard: user=${userId} verdict=${gate.verdict} strikes=${gate.strikes} length=${text.length}`);
   }
   return gate;
 }

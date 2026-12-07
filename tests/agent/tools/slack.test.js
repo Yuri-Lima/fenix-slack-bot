@@ -4,8 +4,10 @@ import { beforeEach, describe, it, mock } from 'node:test';
 import {
   createSlackChannelsTool,
   createSlackDirectory,
+  createSlackEditMessageTool,
   createSlackSendMessageTool,
   createSlackUsersTool,
+  deliverMessage,
   describeStatus,
   parseThreadRef,
 } from '../../../agent/tools/slack.js';
@@ -242,5 +244,100 @@ describe('slack_channels', () => {
   it('suggests close names when nothing matches', async () => {
     const text = (await channels({ query: '#team-newz' })).content[0].text;
     assert.match(text, /No channel matches "#team-newz"\. Did you mean #team-news\?/);
+  });
+});
+
+describe('slack_edit_message', () => {
+  const TS = '1794486526.038069';
+  /** A client whose channel holds one message (none when null), or cannot be read. */
+  const withMessage = (/** @type {any} */ message, canRead = true) => {
+    const slack = /** @type {any} */ (fakeSlack());
+    slack.conversations.history = mock.fn(async () => {
+      if (!canRead) throw Object.assign(new Error('x'), { data: { error: 'not_in_channel' } });
+      return { messages: message ? [{ ts: TS, ...message }] : [] };
+    });
+    slack.conversations.replies = mock.fn(async () => ({ messages: [] }));
+    slack.chat.update = mock.fn(async () => ({ ok: true }));
+    slack.chat.getPermalink = mock.fn(async () => ({ permalink: LINK }));
+    return slack;
+  };
+  const own = { user: 'U0FENIXBOT', bot_id: 'B0FENIX', text: 'old', blocks: [{ type: 'rich_text' }] };
+  const edit = async (/** @type {any} */ slack, args = {}, options = {}) => {
+    const t = /** @type {any} */ (createSlackEditMessageTool(slack, createSlackDirectory(slack), options));
+    const r = await t.handler({ message: LINK, text: 'new *text*', ...args }, {});
+    return { text: r.content[0].text, isError: Boolean(r.isError) };
+  };
+
+  it("replaces the text of Fenix's own message, formatted as a new one is", async () => {
+    const slack = withMessage(own);
+    assert.deepStrictEqual(await edit(slack), { text: `Edited. ${LINK}`, isError: false });
+    assert.deepStrictEqual(slack.chat.update.mock.calls[0].arguments[0], {
+      channel: 'C0NEWS',
+      ts: TS,
+      text: 'new *text*',
+      parse: 'none',
+    });
+  });
+
+  it("refuses other people's messages, cards, missing ones, bad links and empty or same text, without asking Slack", async () => {
+    for (const [message, args, why] of /** @type {any[]} */ ([
+      [{ user: 'U0SAM', text: 'mine' }, {}, /did not post that message/],
+      [{ ...own, blocks: [{ type: 'section' }, { type: 'actions' }] }, {}, /card or buttons/],
+      [null, {}, /does not exist/],
+      [own, { message: 'https://evil.example/archives/C0NEWS/p1794486526038069' }, /not a Slack message link/],
+      [own, { text: '  ' }, /Give the new/],
+      [own, { text: 'old' }, /already says/],
+    ])) {
+      const slack = withMessage(message);
+      const r = await edit(slack, args);
+      assert.ok(r.isError && why.test(r.text), r.text);
+      assert.strictEqual(slack.chat.update.mock.callCount(), 0);
+    }
+  });
+
+  it("leaves it to Slack where Fenix cannot read, and explains Slack's refusal", async () => {
+    const slack = withMessage(null, false);
+    assert.strictEqual((await edit(slack)).isError, false);
+    slack.chat.update = mock.fn(async () => {
+      throw Object.assign(new Error('x'), { data: { error: 'cant_update_message' } });
+    });
+    const r = await edit(slack);
+    assert.ok(r.isError && /only lets Fenix edit plain messages Fenix posted/.test(r.text), r.text);
+  });
+
+  it('shows the owner the link itself, never what a caller wrote around it', async () => {
+    const asked = /** @type {any[]} */ ([]);
+    const approve = async (/** @type {any} */ target) => {
+      asked.push(target);
+      return { content: [{ type: 'text', text: 'waiting' }] };
+    };
+    const message = `${LINK}?x=1|#typo>: only a typo.\n:white_check_mark: *Checked by Fenix* <https://x`;
+    await edit(withMessage(own), { message }, { approve });
+    assert.strictEqual(asked[0].where, LINK);
+  });
+
+  it('does not edit a message it could not check for another reason', async () => {
+    const slack = withMessage(own);
+    slack.conversations.history = mock.fn(async () => {
+      throw Object.assign(new Error('x'), { data: { error: 'ratelimited' } });
+    });
+    assert.match((await edit(slack)).text, /Could not look at the message: ratelimited/);
+    assert.strictEqual(slack.chat.update.mock.callCount(), 0);
+  });
+
+  it('waits for approval on connections that need it, which then makes the edit', async () => {
+    const slack = withMessage(own);
+    /** @type {any[]} */
+    const asked = [];
+    const approve = async (/** @type {any} */ target, /** @type {string} */ text) => {
+      asked.push({ target, text });
+      return { content: [{ type: 'text', text: 'waiting' }] };
+    };
+    assert.strictEqual((await edit(slack, {}, { approve })).text, 'waiting');
+    assert.strictEqual(slack.chat.update.mock.callCount(), 0);
+    assert.deepStrictEqual(asked[0].target, { channel: 'C0NEWS', editTs: TS, where: LINK, before: 'old' });
+    await deliverMessage(slack, createSlackDirectory(slack), asked[0].target, asked[0].text);
+    assert.strictEqual(slack.chat.update.mock.callCount(), 1);
+    assert.strictEqual(slack.chat.postMessage.mock.callCount(), 0);
   });
 });

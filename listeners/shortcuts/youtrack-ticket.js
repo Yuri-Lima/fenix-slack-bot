@@ -1,6 +1,7 @@
 import { DEFAULT_PRIORITY, DEFAULT_TYPE, ISSUE_TYPES, PRIORITIES } from '../../integrations/youtrack.js';
 import { clip, errorText } from '../../utils/helpers.js';
 import { ACCESS_DENIED_MESSAGE, isAllowed } from '../../utils/input-guard.js';
+import { mayHoldPassword, PASSWORD_TEXT } from '../../utils/password-request.js';
 import { fitMetadata, resolveUserName, slackFileRef } from '../../utils/slack.js';
 import { contextMessage, readThread } from '../../utils/slack-context.js';
 
@@ -178,7 +179,7 @@ export async function handleYouTrackShortcut({ ack, shortcut, client, logger }) 
         messageTs: sc.message?.ts || '',
         threadTs: sc.message?.thread_ts || '',
         messageUser: sc.message?.user || '',
-        messageText: sc.message?.text || '',
+        messageText: mayHoldPassword(sc.message?.text || '') ? PASSWORD_TEXT : sc.message?.text || '',
       },
       'messageText',
     );

@@ -3,12 +3,13 @@ import { resolveUserName } from '../../utils/slack.js';
 import { handleLimitCommand, parseLimitCommand } from './budget-limit-command.js';
 import { commandText } from './command-text.js';
 import { handleDeleteCommand, isDeleteCommand } from './delete-thread.js';
+import { handleConnectCommand, parseConnectCommand } from './mcp-connect-command.js';
 import { parseTranslateCommand, runTranslateCommand } from './translate-command.js';
 import { handleReportCommand, parseReportCommand } from './usage-report-command.js';
 
 // The one path for the commands Fenix runs in code, without AI tokens, for owners: `delete` (its messages in a
-// thread), `report [period]`, `limits` / `limit @name …`, and `translate […]`. A mention and a DM run them
-// the same way; for anyone who is not an owner the text is an ordinary message for the agent.
+// thread), `report [period]`, `limits` / `limit @name …`, `translate […]`, and `connect <code>` / `connections` for
+// apps signing in to Fenix's tools. A mention and a DM run them the same way; for anyone who is not an owner the text is an ordinary message for the agent.
 
 /**
  * @typedef {Object} CommandMessage
@@ -57,6 +58,11 @@ export async function runOwnerCommand({ client, event, botUserId, botId, logger,
       command: limit,
       actor: await resolveUserName(client, userId),
     });
+    return true;
+  }
+  const connect = parseConnectCommand(text);
+  if (connect) {
+    await handleConnectCommand({ client, userId, command: connect, inDm: channel.startsWith('D'), reply });
     return true;
   }
   const translate = parseTranslateCommand(text);

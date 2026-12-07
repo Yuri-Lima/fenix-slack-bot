@@ -6,6 +6,7 @@ import { describe, it, mock } from 'node:test';
 const sdk = await import('@anthropic-ai/claude-agent-sdk');
 const seenOptions = [];
 let nextResult = {};
+let nextText = 'Partial answer';
 mock.module('@anthropic-ai/claude-agent-sdk', {
   namedExports: {
     ...sdk,
@@ -13,8 +14,10 @@ mock.module('@anthropic-ai/claude-agent-sdk', {
       seenOptions.push(options);
       return (async function* () {
         if (nextResult.throw) throw new Error(nextResult.throw);
-        yield { type: 'assistant', message: { content: [{ type: 'text', text: 'Partial answer' }] } };
+        yield { type: 'assistant', message: { content: [{ type: 'text', text: nextText }] } };
         yield { type: 'result', session_id: 'sess-9', num_turns: 3, duration_ms: 5000, ...nextResult };
+        // Like the SDK: an error result is followed by an exception
+        if (nextResult.is_error) throw new Error(`Claude Code returned an error result: ${nextResult.subtype}`);
       })();
     },
   },
@@ -55,6 +58,27 @@ describe('runFenixAgent tools', () => {
   });
 });
 
+describe('runFenixAgent safety', () => {
+  it("gives the SDK's process none of Fenix's own secrets, and its own folder", async () => {
+    const secrets = ['SLACK_BOT_TOKEN', 'FENIX_PASSWORD_KEY', 'GITLAB_TOKEN', 'ANTHROPIC_ADMIN_KEY', 'FENIX_MCP_TOKEN'];
+    for (const k of secrets) process.env[k] ??= 'secret';
+    process.env.ANTHROPIC_API_KEY ??= 'sk-test';
+    nextResult = { subtype: 'success', total_cost_usd: 0, modelUsage: {} };
+    await runFenixAgent('hi', undefined, deps('29.1'));
+    const { env } = seenOptions.at(-1);
+    for (const k of secrets) assert.ok(!(k in env), k);
+    assert.ok(env.PATH && env.ANTHROPIC_API_KEY);
+    assert.match(env.CLAUDE_CONFIG_DIR, /tests\/.data\/agent$/);
+  });
+
+  it('never repeats a token in its answer', async () => {
+    nextText = 'the token is glpat-abcdefghij1234567890';
+    const run = await runFenixAgent('hi', undefined, deps('29.2'));
+    nextText = 'Partial answer';
+    assert.strictEqual(run.responseText, 'the token is [redacted]');
+  });
+});
+
 describe('runFenixAgent usage of a resumed thread', () => {
   it("logs the reply's own cost and hands back the thread's new running totals", async () => {
     nextResult = {
@@ -84,6 +108,7 @@ describe('runFenixAgent usage of a resumed thread', () => {
     assert.strictEqual(seenOptions.at(-1).maxBudgetUsd, 1);
     assert.strictEqual(run.usage.outcome, 'error');
     assert.strictEqual(run.usage.error, 'error_max_budget_usd');
+    assert.strictEqual(run.usage.costUsd, 1.02, 'what it spent is logged, so it counts toward the limits');
     assert.strictEqual(run.responseText, `Partial answer\n${replyBudgetMessage(1)}`);
   });
 });

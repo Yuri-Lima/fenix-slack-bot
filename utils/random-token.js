@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 
 // The one way Fenix makes and checks random strings: record IDs (feedback, uploads, drafts, OAuth clients) and
 // secrets (OAuth codes and tokens, MCP client tokens), how a secret is hashed for storage, and how two secrets
@@ -11,6 +11,18 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
  */
 export function randomToken(bytes = 32) {
   return randomBytes(bytes).toString('base64url');
+}
+
+/** Letters and digits that are not mistaken for one another when read off a screen. */
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+/**
+ * A short code a person reads on one screen and types on another, e.g. "K7QM-2XWD" (about 39 bits).
+ * @returns {string}
+ */
+export function randomCode() {
+  const half = () => Array.from({ length: 4 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
+  return `${half()}-${half()}`;
 }
 
 /**

@@ -2,7 +2,7 @@ import { mightBeGerman, TRANSLATE_MODEL, translateMessages } from '../../agent/t
 import { config } from '../../config.js';
 import { threadKey } from '../../thread-context/index.js';
 import { errorText } from '../../utils/helpers.js';
-import { asksToSavePassword } from '../../utils/password-request.js';
+import { mayHoldPassword } from '../../utils/password-request.js';
 import { isUserMessage, plainMentions, resolveUserName, threadMessages } from '../../utils/slack.js';
 import { languageFor, translateUserIds } from '../../utils/translate-prefs.js';
 import { noModelRun, recordUsage, whereOf } from '../../utils/usage-store.js';
@@ -88,9 +88,9 @@ const checkable = (text) =>
 
 /**
  * Translate messages for a person and record the run in the usage log (as their agent usage, so it shows in
- * reports and counts toward their spend).
+ * reports and counts toward their spend). A message that may have a password typed in it is never translated.
  * @param {import('@slack/web-api').WebClient} client
- * @param {SourceMessage[]} items
+ * @param {SourceMessage[]} given
  * @param {import('../../utils/translate-prefs.js').TranslateLanguage} language
  * @param {string} personId
  * @param {{ anyLanguage?: boolean, channel?: string }} [options] - anyLanguage: see translateMessages; channel: where
@@ -98,7 +98,9 @@ const checkable = (text) =>
  * @returns {Promise<{ shown: import('../views/translation-builder.js').TranslatedMessage[], ts: string[] }>} the
  *   messages that needed translating, translated, and their ts
  */
-export async function translateFor(client, items, language, personId, { channel, ...options } = {}) {
+export async function translateFor(client, given, language, personId, { channel, ...options } = {}) {
+  const items = given.filter((m) => !mayHoldPassword(m.text));
+  if (!items.length) return { shown: [], ts: [] };
   const userName = await resolveUserName(client, personId);
   const base = { kind: /** @type {const} */ ('agent'), userId: personId, userName, where: whereOf(channel) };
   const started = Date.now();
@@ -209,7 +211,7 @@ export async function handleTranslateWatch({ client, event, logger }) {
   const key = threadKey(e.channel, threadTs);
   const mentioned = people.filter((id) => text.includes(`<@${id}>`));
   noteParticipants(key, [...(people.includes(e.user) ? [e.user] : []), ...mentioned], !e.thread_ts);
-  if (!mightBeGerman(checkable(text)) || asksToSavePassword(text)) return;
+  if (!mightBeGerman(checkable(text)) || mayHoldPassword(text)) return;
 
   try {
     const inThread = e.thread_ts ? [...(await threadParticipants(client, e.channel, threadTs))] : [];

@@ -1,4 +1,4 @@
-import { maskSecrets } from '../utils/helpers.js';
+import { maskSecrets } from '../utils/mask-secrets.js';
 
 // The one place Fenix reads log lines from Loki: which lines report a problem, how a line is made readable
 // (colour codes, timestamps, client addresses and secrets removed), how repeats are grouped, and how many lines

@@ -4,6 +4,7 @@ import 'dotenv/config';
 
 import { App, LogLevel } from '@slack/bolt';
 
+import { startConversationSweep } from './agent/sessions.js';
 import { registerListeners } from './listeners/index.js';
 import { startMcpServer } from './mcp/server.js';
 import { startBillingSync } from './utils/billing.js';
@@ -48,6 +49,7 @@ process.on('SIGTERM', async () => {
   mcpServer = startMcpServer(app.logger, app.client);
   startBillingSync(app.logger);
   startPasswordSweep(app.logger);
+  startConversationSweep(app.logger);
 })().catch((err) => {
   console.error('Failed to start Fenix:', err);
   process.exit(1);

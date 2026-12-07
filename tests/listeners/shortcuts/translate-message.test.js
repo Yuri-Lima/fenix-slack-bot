@@ -120,3 +120,29 @@ describe('modalSource', () => {
     assert.strictEqual(modalSource('U0A', 'x'.repeat(MODAL_TEXT_CHARS + 1)).t.length, MODAL_TEXT_CHARS);
   });
 });
+
+describe('Translate message on a message with a password', () => {
+  it('sends nothing to be translated and keeps nothing of it', async () => {
+    const opened = [];
+    await handleTranslateShortcut({
+      ack: async () => {},
+      shortcut: {
+        user: { id: 'U0OWNER' },
+        trigger_id: 'T',
+        message: { user: 'U1', text: 'Passwort für Staging: Geheim1' },
+      },
+      client: {
+        views: {
+          open: async (v) => {
+            opened.push(v);
+            return { view: { id: 'V1' } };
+          },
+        },
+      },
+      logger: { error: (m) => assert.fail(m) },
+    });
+    assert.strictEqual(opened.length, 1);
+    assert.match(JSON.stringify(opened), /may have a password typed in it/);
+    assert.ok(!JSON.stringify(opened).includes('Geheim'));
+  });
+});

@@ -2,8 +2,10 @@ import { config } from '../../config.js';
 import { sessionStore } from '../../thread-context/index.js';
 import { errorText } from '../../utils/helpers.js';
 import { GENERIC_ERROR_MESSAGE, isAllowed, screenRequest } from '../../utils/input-guard.js';
+import { mayHoldPassword, PASSWORD_TEXT } from '../../utils/password-request.js';
 import { isUserMessage, resolveUserName } from '../../utils/slack.js';
 import { replyWithAgent } from '../reply-with-agent.js';
+import { quote } from '../views/blocks.js';
 import { runOwnerCommand } from './owner-commands.js';
 import { answerPasswordRequest } from './password-request.js';
 
@@ -21,7 +23,7 @@ async function forwardDmToOwner(client, event, logger) {
     const text = event.text || '(no text)';
     await client.chat.postMessage({
       channel: adminChannel,
-      text: `*${name}* replied in DM:\n> ${text}`,
+      text: `*${name}* replied in DM:\n${quote(mayHoldPassword(text) ? PASSWORD_TEXT : text)}`,
     });
   } catch (e) {
     logger.error(`Failed to forward DM to owner: ${errorText(e)}`);
@@ -94,7 +96,7 @@ export async function handleMessage({ client, context, event, logger, say, saySt
     }
 
     const channelId = event.channel;
-    const existingSessionId = sessionStore.getSession(channelId, threadTs);
+    const existingSessionId = sessionStore.getSession(channelId, threadTs, userId);
 
     // Add eyes reaction only to the first message of the conversation
     if (!existingSessionId) {

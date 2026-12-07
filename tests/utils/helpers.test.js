@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { clip, errorText, formatBytes, formatDuration, maskSecrets, percent, toolError } from '../../utils/helpers.js';
+import { clip, errorText, formatBytes, formatDuration, percent, toolError } from '../../utils/helpers.js';
 
 describe('errorText', () => {
   it('prefers a Slack API error code, then the message, then the value as text', () => {
@@ -26,13 +26,6 @@ describe('text helpers', () => {
   it('clips at a word boundary and marks the cut', () => {
     assert.strictEqual(clip('short', 10), 'short');
     assert.strictEqual(clip('the quick brown fox jumps', 16), 'the quick brown…');
-  });
-
-  it('masks secrets in key=value pairs, bearer tokens and URLs', () => {
-    assert.strictEqual(
-      maskSecrets('password=hunter2 Authorization: Bearer abc.def https://bob:pw@db.example/x'),
-      'password=[redacted] Authorization: [redacted] https://bob:[redacted]@db.example/x',
-    );
   });
 });
 

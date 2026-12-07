@@ -125,3 +125,15 @@ describe('handleYouTrackTicketModal', () => {
     assert.ok(description.includes('**Name-U0P49:**'), 'the last message of the thread is in the ticket');
   });
 });
+
+describe('a ticket from a message with a password', () => {
+  it('leaves its text out, also when Fenix cannot read the conversation', async () => {
+    const client = fakeClient();
+    const sc = shortcut('U0OWNER');
+    sc.message.text = 'Passwort für Staging: Geheim1';
+    await handleYouTrackShortcut(/** @type {any} */ ({ ack: async () => {}, shortcut: sc, client, logger }));
+    const shown = JSON.stringify(client.views.update.mock.calls.map((c) => c.arguments));
+    assert.match(shown, /may have a password typed in it/);
+    assert.ok(!shown.includes('Geheim1'));
+  });
+});

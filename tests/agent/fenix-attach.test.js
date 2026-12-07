@@ -22,6 +22,7 @@ mock.module('@anthropic-ai/claude-agent-sdk', {
 });
 
 const { runFenixAgent } = await import('../../agent/fenix.js');
+const { takeAction } = await import('../../utils/pending-actions.js');
 const { attachSlackFiles } = await import('../../integrations/youtrack.js');
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
@@ -61,12 +62,21 @@ describe('attachSlackFiles', () => {
   });
 });
 
+/** @type {any} the confirmation posted last */
+let posted = null;
+let shown = '';
+
 describe('youtrack_attach_files', () => {
   /** The tool from a run in a thread whose messages are `messages`. */
   const toolFor = async (/** @type {any[]} */ messages) => {
     const client = {
       token: 'xoxb-test',
-      chat: { postMessage: async () => ({ ok: true }) },
+      chat: {
+        postMessage: async (/** @type {any} */ m) => {
+          posted = m;
+          return { ok: true };
+        },
+      },
       conversations: { replies: mock.fn(async () => ({ messages })) },
     };
     const thread = `${Date.now() / 1000}`;
@@ -81,7 +91,14 @@ describe('youtrack_attach_files', () => {
     return captured.find((x) => x.name === 'youtrack_attach_files');
   };
   const text = async (/** @type {any} */ tool, /** @type {object} */ args) => {
-    const r = await tool.handler(args, {});
+    posted = null;
+    const asked = await tool.handler(args, {});
+    if (asked.isError) return { text: asked.content[0].text, isError: true };
+    shown = posted.blocks.map((/** @type {any} */ b) => b.text?.text ?? '').join('\n');
+    assert.match(asked.content[0].text, /^Not done yet/);
+    const value = posted.blocks.find((/** @type {any} */ b) => b.type === 'actions').elements[0].value;
+    const action = /** @type {any} */ (takeAction(value, 'U0OWNER'));
+    const r = await action.run();
     return { text: r.content[0].text, isError: Boolean(r.isError) };
   };
 
@@ -93,7 +110,7 @@ describe('youtrack_attach_files', () => {
       { user: 'U0OWNER', text: 'create it', files: [slackFile('F1', 'error.png')] },
     ]);
     assert.deepStrictEqual(await text(tool, { issue_id: 'dev-3559' }), {
-      text: 'Attached to dev-3559: error.png, grafana.png.',
+      text: 'Attached to DEV-3559: error.png, grafana.png.',
       isError: false,
     });
   });
@@ -102,9 +119,21 @@ describe('youtrack_attach_files', () => {
     fakeNetwork(t);
     const tool = await toolFor([{ user: 'U1', files: [slackFile('F1', 'error.png'), slackFile('F2', 'log.txt')] }]);
     const r = await text(tool, { issue_id: 'DEV-1', files: ['log.txt', 'missing.pdf'] });
-    assert.strictEqual(r.text, 'Attached to DEV-1: log.txt. Not in this thread: missing.pdf.');
+    assert.strictEqual(r.text, 'Attached to DEV-1: log.txt.');
+    assert.match(shown, /log\.txt\n_Not in this thread: missing\.pdf\._/);
     const none = await text(tool, { issue_id: 'DEV-1', files: ['nope.png'] });
     assert.ok(none.isError && /Files here: error\.png, log\.txt\./.test(none.text), none.text);
+  });
+
+  it('attaches what was shown, not a file shared after it', async (t) => {
+    fakeNetwork(t);
+    const messages = [{ user: 'U1', files: [slackFile('F1', 'error.png')] }];
+    const tool = await toolFor(messages);
+    await tool.handler({ issue_id: 'DEV-1' }, {});
+    messages.push({ user: 'U0STRANGER', files: [slackFile('F9', 'planted.png')] });
+    const value = posted.blocks.find((/** @type {any} */ b) => b.type === 'actions').elements[0].value;
+    const r = await /** @type {any} */ (takeAction(value, 'U0OWNER')).run();
+    assert.strictEqual(r.content[0].text, 'Attached to DEV-1: error.png.');
   });
 
   it('says so when nobody shared a file', async () => {

@@ -3,7 +3,9 @@ import { z } from 'zod';
 import { findPerson, listLimits, notFoundText, resetLimits, setLimits } from '../../utils/budget-limits.js';
 import { END_FORMS } from '../../utils/expiry.js';
 import { textResult, toolError } from '../../utils/helpers.js';
+import { escapeSlack } from '../../utils/slack.js';
 import { formatUsageSummary, usageStatsFor } from '../../utils/usage-report.js';
+import { confirmed } from './confirmed.js';
 
 /** Fenix's own AI usage, pre-aggregated in code so the model reads a short summary, never the raw log. */
 export const usageReportTool = tool(
@@ -58,3 +60,33 @@ export function createBudgetLimitsTool(actor, nameOf) {
     },
   );
 }
+
+/**
+ * The budget_limits tool of one agent run: listing answers at once, a change waits for the owner's click.
+ * @param {import('./confirmed.js').ConfirmDeps & { userName: string }} deps
+ * @param {(userId: string) => boolean} may
+ * @param {import('../../utils/budget-limits.js').NameOf} nameOf
+ */
+export const createConfirmedBudgetLimitsTool = (deps, may, nameOf) =>
+  confirmed(
+    createBudgetLimitsTool(() => deps.userName || deps.userId, nameOf),
+    async ({ action, person, daily_usd: dailyUsd, monthly_usd: monthlyUsd, until }) => {
+      if (action === 'list') return null;
+      if (!person) return { error: 'Say whose limits to change (`person`).' };
+      const found = await findPerson(person, nameOf);
+      if ('candidates' in found) return { error: await notFoundText(person, found.candidates, nameOf) };
+      const name = `*${escapeSlack(found.name)}* (${found.id})`;
+      if (action === 'reset') return { what: `*Reset the spending limits* of ${name}` };
+      const limits = [
+        dailyUsd !== undefined && `$${dailyUsd} a day`,
+        monthlyUsd !== undefined && `$${monthlyUsd} a month`,
+        until && `until ${escapeSlack(until)}`,
+      ].filter(Boolean);
+      if (dailyUsd === undefined && monthlyUsd === undefined) {
+        return { error: 'Give a daily and/or a monthly limit in USD, e.g. 5 a day.' };
+      }
+      return { what: `*Set the spending limits* of ${name}: ${limits.join(', ')}` };
+    },
+    deps,
+    may,
+  );

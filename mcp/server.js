@@ -1,14 +1,13 @@
 import { createServer } from 'node:http';
+import { BlockList, isIP } from 'node:net';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createIgnoreHostsTool } from '../agent/tools/grafana.js';
 import { createSlackMcpTools, READ_ONLY_TOOLS } from '../agent/tools/index.js';
 import { config } from '../config.js';
-import { buildApprovalBlocks } from '../listeners/views/mcp-oauth-approval-builder.js';
 import packageJson from '../package.json' with { type: 'json' };
 import { errorText } from '../utils/helpers.js';
 import { safeEqual } from '../utils/random-token.js';
-import { dmOwners } from '../utils/slack.js';
 import { createTokenReader } from '../utils/tokens.js';
 import { recordUsage, ruleBasedRun } from '../utils/usage-store.js';
 import { clientForToken, STATIC_CLIENT_NAME } from './clients.js';
@@ -25,7 +24,7 @@ import { requestSendApproval } from './send-approval.js';
 import { deleteUploadFile, storeUploadStream, takeUpload, UPLOAD_TTL_SEC } from './uploads.js';
 
 // MCP server for Claude Code: Fenix's read-only tools over Streamable HTTP, plus
-// owner-only tools (slack_send_message) for the static-token connection.
+// owner-only tools (slack_send_message, slack_edit_message) for the static-token connection.
 // Stateless (a fresh server per request), protected by a bearer token, and
 // every tool call is recorded in the usage log as kind 'mcp'. It reuses the
 // exact tool definitions the Slack agent uses, so there is one source per tool.
@@ -62,7 +61,8 @@ const OWNER_INSTRUCTIONS =
   'slack_send_message posts as Fenix to a channel, a DM or a thread. Use it when the user asks to send, post or DM ' +
   'something in Slack; write the finished message in Slack mrkdwn first. If a channel name is not found, check ' +
   'slack_channels for the exact name before suggesting an invite. Before DMing someone, use slack_users to ' +
-  'pick the right person and mention it to the user if they are away, on vacation or otherwise unavailable.';
+  'pick the right person and mention it to the user if they are away, on vacation or otherwise unavailable. ' +
+  'slack_edit_message replaces the text of a message Fenix posted, by its link.';
 
 /**
  * Constant-time check of an Authorization header against the expected token.
@@ -204,17 +204,19 @@ const escapeHtml = (s) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] || c);
 
 /**
- * Page shown while an owner approves the sign-in in Slack; it polls and then
+ * Page shown while an owner approves the sign-in in Slack, with the code they send Fenix; it polls and then
  * follows the redirect back to the client.
  * @param {import('./oauth.js').PendingRequest} request
  * @returns {string}
  */
 function waitingPage(request) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Approve in Slack · Fenix</title>
-<style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#1d1c1d}h1{font-size:1.4rem}p{line-height:1.5}#s{color:#616061}</style></head>
-<body><h1>Approve the sign-in in Slack</h1>
-<p><strong>${escapeHtml(request.clientName)}</strong> wants to use Fenix's read-only tools. Fenix sent the owners an <strong>Approve</strong> button in Slack.</p>
+<title>Connect in Slack · Fenix</title>
+<style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#1d1c1d}h1{font-size:1.4rem}p{line-height:1.5}#s{color:#616061}code{display:inline-block;font-size:1.4rem;background:#f4f4f4;padding:.4rem .8rem;border-radius:.4rem;user-select:all}</style></head>
+<body><h1>Connect in Slack</h1>
+<p><strong>${escapeHtml(request.clientName)}</strong> wants to use Fenix's read-only tools. A Fenix owner sends this to Fenix in a Slack DM and then clicks <strong>Approve</strong>:</p>
+<p><code>connect ${request.code}</code></p>
+<p>Never send a code someone else gave you: it would sign in their computer.</p>
 <p id="s">Waiting for approval… this page continues on its own.</p>
 <script>
 const id=${JSON.stringify(request.id)};
@@ -229,24 +231,46 @@ poll();
 </script></body></html>`;
 }
 
+/** Addresses of a proxy or container in between, which stand for everyone. */
+const PRIVATE = new BlockList();
+for (const [net, prefix] of /** @type {Array<[string, number]>} */ ([
+  ['10.0.0.0', 8],
+  ['172.16.0.0', 12],
+  ['192.168.0.0', 16],
+  ['127.0.0.0', 8],
+])) {
+  PRIVATE.addSubnet(net, prefix, 'ipv4');
+}
+PRIVATE.addSubnet('fc00::', 7, 'ipv6');
+PRIVATE.addSubnet('fe80::', 10, 'ipv6');
+PRIVATE.addAddress('::1', 'ipv6');
+
 /**
- * DM every owner an Approve/Deny button for a pending sign-in.
- * @param {any} slack - Slack WebClient
- * @param {import('./oauth.js').PendingRequest} request
+ * The address a request comes from, for the sign-in limits: what the HTTPS proxy in front saw (the last entry of
+ * X-Forwarded-For, which a caller cannot forge), an IPv6 address by its /64 network. Null without a proxy, or when
+ * it saw only another proxy's address; the limits per address do not apply then.
+ * @param {import('node:http').IncomingMessage} req
+ * @returns {string | null}
  */
-async function notifyOwners(slack, request) {
-  await dmOwners(slack, {
-    text: `${request.clientName} wants to connect to Fenix. Approve or deny in Slack.`,
-    blocks: buildApprovalBlocks(request),
-  });
+export function proxiedAddress(req) {
+  const last = String(req.headers['x-forwarded-for'] ?? '')
+    .split(',')
+    .at(-1)
+    ?.trim();
+  if (!last || !isIP(last) || PRIVATE.check(last, isIP(last) === 6 ? 'ipv6' : 'ipv4')) return null;
+  if (isIP(last) === 4) return last;
+  const [head, tail = ''] = last.split('::');
+  const groups = (/** @type {string} */ part) => (part ? part.split(':') : []);
+  const zeros = last.includes('::') ? 8 - groups(head).length - groups(tail).length : 0;
+  return [...groups(head), ...Array(Math.max(zeros, 0)).fill('0'), ...groups(tail)].slice(0, 4).join(':');
 }
 
 /**
  * Start the HTTP endpoint when enabled in config. Refuses to start without a token.
  * Serves the MCP endpoint plus, when mcp.publicUrl is set, the OAuth endpoints
- * Claude app connectors use to sign in (approved by an owner in Slack).
+ * Claude app connectors use to sign in (an owner sends Fenix the page's code in Slack and approves).
  * @param {{ info: (msg: string) => void, error: (msg: string) => void }} logger
- * @param {any} [slack] - Slack WebClient used to ask owners for approval
+ * @param {any} [slack] - Slack WebClient, for the Slack tools and an owner's approval of drafts and sign-ins
  * @returns {import('node:http').Server | null}
  */
 export function startMcpServer(logger, slack) {
@@ -264,7 +288,9 @@ export function startMcpServer(logger, slack) {
   const uploadBase = publicUrl || `http://${host}:${port}`;
 
   const http = createServer(async (req, res) => {
-    const url = new URL(req.url || '/', 'http://localhost');
+    // A request target that is no path ("//") is answered too, not left to fail outside the try below
+    const target = req.url || '/';
+    const url = new URL(URL.canParse(target, 'http://localhost') ? target : '/', 'http://localhost');
     const { pathname } = url;
     const started = Date.now();
     /** Extra detail for the request log (client id, error code); never tokens or the query string. */
@@ -272,7 +298,7 @@ export function startMcpServer(logger, slack) {
     res.on('finish', () => {
       if (QUIET_PATHS.has(pathname)) return;
       logger.info(
-        `MCP ${req.method} ${pathname} ${res.statusCode} ${Date.now() - started}ms ua="${logSafe(req.headers['user-agent'])}"${detail}`,
+        `MCP ${req.method} ${logSafe(pathname)} ${res.statusCode} ${Date.now() - started}ms ua="${logSafe(req.headers['user-agent'])}"${detail}`,
       );
     });
     try {
@@ -294,20 +320,19 @@ export function startMcpServer(logger, slack) {
           return;
         }
         if (pathname === '/register' && req.method === 'POST') {
-          const r = registerClient(JSON.parse((await readBody(req)) || '{}'));
+          const r = registerClient(JSON.parse((await readBody(req)) || '{}'), proxiedAddress(req));
           detail = oauthErrorDetail(r.body);
           sendJson(res, r.status, r.body);
           return;
         }
         if (pathname === '/authorize' && req.method === 'GET') {
-          const r = await startAuthorization(url.searchParams);
+          const r = await startAuthorization(url.searchParams, { address: proxiedAddress(req) });
           detail = ` client="${logSafe(url.searchParams.get('client_id'))}"${r.ok ? '' : ` error="${logSafe(r.error)}"`}`;
           if (!r.ok) {
             if (r.redirect) res.writeHead(302, { Location: r.redirect }).end();
             else res.writeHead(r.status, { 'Content-Type': 'text/plain' }).end(r.error);
             return;
           }
-          await notifyOwners(slack, r.request);
           res
             .writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
             .end(waitingPage(r.request));
@@ -376,21 +401,19 @@ export function startMcpServer(logger, slack) {
       /** @type {any[]} */
       const owner =
         slackTools && caller.scopes.includes('send')
-          ? [
-              slackTools.send({
-                approve:
-                  caller.sendApproval === 'slack'
-                    ? (target, text, attachment) => requestSendApproval(slack, caller.name, target, text, attachment)
-                    : undefined,
-                takeAttachment: (id) => {
-                  const u = takeUpload(id, caller.name);
-                  if (!u) return null;
-                  const { path, size, filename, mimeType, kind } = u;
-                  return { path, size, filename, mimeType, kind, release: () => deleteUploadFile(path) };
-                },
-                uploadHint: uploadHint(uploadBase, caller.name),
-              }),
-            ]
+          ? slackTools.send({
+              approve:
+                caller.sendApproval === 'slack'
+                  ? (target, text, attachment) => requestSendApproval(slack, caller.name, target, text, attachment)
+                  : undefined,
+              takeAttachment: (id) => {
+                const u = takeUpload(id, caller.name);
+                if (!u) return null;
+                const { path, size, filename, mimeType, kind } = u;
+                return { path, size, filename, mimeType, kind, release: () => deleteUploadFile(path) };
+              },
+              uploadHint: uploadHint(uploadBase, caller.name),
+            })
           : [];
       // Changing what Fenix analyses is for connections that act without Slack approval (Claude Code,
       // which asks its user before each tool call); clients that only draft never get it
@@ -406,7 +429,7 @@ export function startMcpServer(logger, slack) {
       await server.connect(transport);
       await transport.handleRequest(req, res);
     } catch (e) {
-      logger.error(`MCP request ${req.method} ${pathname} failed: ${errorText(e)}`);
+      logger.error(`MCP request ${req.method} ${logSafe(pathname)} failed: ${logSafe(errorText(e))}`);
       if (res.headersSent) return;
       if (e instanceof BodyTooLarge)
         sendJson(res, 413, { error: 'invalid_request', error_description: 'body too large' });

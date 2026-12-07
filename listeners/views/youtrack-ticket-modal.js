@@ -7,6 +7,7 @@ import {
 } from '../../integrations/youtrack.js';
 import { errorText } from '../../utils/helpers.js';
 import { isAllowed } from '../../utils/input-guard.js';
+import { escapeSlack } from '../../utils/slack.js';
 import { ticketContext } from '../shortcuts/youtrack-ticket.js';
 
 /**
@@ -50,7 +51,7 @@ export async function handleYouTrackTicketModal({ ack, body, client, context, lo
 
     const userId = body.user.id;
     const attachNote = uploadedCount ? ` (${uploadedCount} attachment${uploadedCount > 1 ? 's' : ''})` : '';
-    const confirmText = `<@${userId}> created YouTrack ticket *<${issueUrl}|${issue.idReadable}>*: ${summary}${attachNote}`;
+    const confirmText = `<@${userId}> created YouTrack ticket *<${issueUrl}|${issue.idReadable}>*: ${escapeSlack(summary)}${attachNote}`;
 
     let posted = false;
     if (channelId && messageTs) {
@@ -72,7 +73,7 @@ export async function handleYouTrackTicketModal({ ack, body, client, context, lo
       if (dmChannel) {
         await client.chat.postMessage({
           channel: dmChannel,
-          text: `Ticket created: *<${issueUrl}|${issue.idReadable}>* - ${summary}${attachNote}`,
+          text: `Ticket created: *<${issueUrl}|${issue.idReadable}>* - ${escapeSlack(summary)}${attachNote}`,
         });
       }
     }

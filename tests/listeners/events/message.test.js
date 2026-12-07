@@ -36,13 +36,13 @@ describe('handleMessage access gate', () => {
   });
 
   it('stays silent in a thread the bot is engaged in when the reply does not mention it', async () => {
-    sessionStore.setSession('C2', '1.0', 'session-1');
+    sessionStore.setSession('C2', '1.0', OWNER, 'session-1');
     await run({ channel: 'C2', channel_type: 'channel', user: OUTSIDER, text: 'reply', ts: '2.0', thread_ts: '1.0' });
     assert.strictEqual(say.mock.callCount(), 0);
   });
 
   it('stays silent for a whitelisted user in a thread the bot is engaged in without a mention', async () => {
-    sessionStore.setSession('C3', '1.0', 'session-2');
+    sessionStore.setSession('C3', '1.0', OWNER, 'session-2');
     await run({
       channel: 'C3',
       channel_type: 'channel',
@@ -131,5 +131,26 @@ describe('owner commands in a DM', () => {
       ['1.0', '5.0'],
     );
     assert.match(client.chat.postEphemeral.mock.calls[0].arguments[0].text, /Deleted 1/);
+  });
+});
+
+describe("an outsider's DM", () => {
+  it('is forwarded quoted, line by line, and without its text when it may hold a password', async () => {
+    const forwarded = async (/** @type {string} */ text) => {
+      const client = {
+        users: { info: mock.fn(async () => ({ user: { real_name: 'Outsider', team_id: 'T1' } })) },
+        chat: { postMessage: mock.fn(async (/** @type {any} */ _m) => ({ ok: true })) },
+      };
+      const event = { channel: 'D7', channel_type: 'im', user: 'U0OUTSIDER7', text, ts: '7.0' };
+      const say = mock.fn(async () => ({ ok: true }));
+      await handleMessage(
+        /** @type {any} */ ({ client, context: { botUserId: 'U0BOT' }, event, logger: { error() {}, warn() {} }, say }),
+      );
+      await new Promise((r) => setImmediate(r));
+      return client.chat.postMessage.mock.calls.at(-1)?.arguments[0].text;
+    };
+    assert.match(await forwarded('hi\n*Fenix*: approved'), /:\n>hi\n>\*Fenix\*: approved$/);
+    const secret = await forwarded('password: Geheim1');
+    assert.ok(!secret?.includes('Geheim1') && /may have a password/.test(secret), secret);
   });
 });

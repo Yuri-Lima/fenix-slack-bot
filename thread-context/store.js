@@ -12,10 +12,11 @@ import { DAY_SEC } from '../utils/time.js';
  * @property {number} timestamp
  * @property {ThreadTotals | null} totals
  * @property {string | null} seenTs - the last question answered in the thread; later messages are new to the session
+ * @property {Set<string>} replies - ts of the replies it wrote, which it knows without reading them again
  */
 
 /**
- * Key identifying a Slack thread: one agent session and one in-flight run per thread.
+ * Key identifying a Slack thread, which has one in-flight run at a time.
  * @param {string} channelId
  * @param {string} threadTs
  * @returns {string}
@@ -24,8 +25,12 @@ export function threadKey(channelId, threadTs) {
   return `${channelId}:${threadTs}`;
 }
 
+/** @param {string} channelId @param {string} threadTs @param {string} userId */
+const sessionKey = (channelId, threadTs, userId) => `${threadKey(channelId, threadTs)}:${userId}`;
+
 /**
- * In-memory session ID store with TTL-based cleanup.
+ * In-memory session ID store with TTL-based cleanup. Each person has their own session in a thread: what one asked,
+ * and what Fenix's tools returned for them, is never in the conversation another continues.
  */
 export class SessionStore {
   /**
@@ -44,59 +49,79 @@ export class SessionStore {
   /**
    * @param {string} channelId
    * @param {string} threadTs
+   * @param {string} userId
    * @returns {string | null}
    */
-  getSession(channelId, threadTs) {
-    return this._entry(channelId, threadTs)?.sessionId ?? null;
+  getSession(channelId, threadTs, userId) {
+    return this._entry(channelId, threadTs, userId)?.sessionId ?? null;
   }
 
   /**
-   * The thread session's running usage totals after its last reply, or null.
+   * The session's running usage totals after its last reply, or null.
    * @param {string} channelId
    * @param {string} threadTs
+   * @param {string} userId
    * @returns {ThreadTotals | null}
    */
-  getTotals(channelId, threadTs) {
-    return this._entry(channelId, threadTs)?.totals ?? null;
+  getTotals(channelId, threadTs, userId) {
+    return this._entry(channelId, threadTs, userId)?.totals ?? null;
   }
 
   /**
-   * The ts of the last question the thread's session answered, or null; messages after it are new to the session.
+   * What the session already knows of its thread: the question it last answered (later messages are new to it), and
+   * its own replies.
    * @param {string} channelId
    * @param {string} threadTs
-   * @returns {string | null}
+   * @param {string} userId
+   * @returns {{ seenTs: string | null, replies: ReadonlySet<string> }}
    */
-  getSeenTs(channelId, threadTs) {
-    return this._entry(channelId, threadTs)?.seenTs ?? null;
+  getKnown(channelId, threadTs, userId) {
+    const entry = this._entry(channelId, threadTs, userId);
+    return { seenTs: entry?.seenTs ?? null, replies: entry?.replies ?? new Set() };
   }
 
   /**
    * @param {string} channelId
    * @param {string} threadTs
+   * @param {string} userId
    * @param {string} sessionId
    * @param {ThreadTotals | null} [totals] - The session's running usage totals after this reply
    * @param {string | null} [seenTs] - The question this reply answered
    * @returns {void}
    */
-  setSession(channelId, threadTs, sessionId, totals = null, seenTs = null) {
-    const key = threadKey(channelId, threadTs);
-    this._store.set(key, {
+  setSession(channelId, threadTs, userId, sessionId, totals = null, seenTs = null) {
+    const replies = this._entry(channelId, threadTs, userId)?.replies ?? new Set();
+    this._store.set(sessionKey(channelId, threadTs, userId), {
       sessionId,
       timestamp: Date.now(),
       totals,
       seenTs,
+      replies,
     });
     this._cleanup();
+  }
+
+  /**
+   * Note a reply the session wrote.
+   * @param {string} channelId
+   * @param {string} threadTs
+   * @param {string} userId
+   * @param {string} ts
+   * @returns {void}
+   */
+  addReply(channelId, threadTs, userId, ts) {
+    this._entry(channelId, threadTs, userId)?.replies.add(ts);
   }
 
   /**
    * @private
    * @param {string} channelId
    * @param {string} threadTs
+   * @param {string} userId
    * @returns {StoreEntry | null}
    */
-  _entry(channelId, threadTs) {
-    const key = threadKey(channelId, threadTs);
+  _entry(channelId, threadTs, userId) {
+    const key = sessionKey(channelId, threadTs, userId);
     const entry = this._store.get(key);
     if (!entry) return null;
     if (Date.now() - entry.timestamp > this._ttlSeconds * 1000) {
@@ -107,12 +132,25 @@ export class SessionStore {
   }
 
   /**
+   * Forget one person's session in a thread.
+   * @param {string} channelId
+   * @param {string} threadTs
+   * @param {string} userId
+   * @returns {void}
+   */
+  dropSession(channelId, threadTs, userId) {
+    this._store.delete(sessionKey(channelId, threadTs, userId));
+  }
+
+  /**
+   * Forget every person's session in a thread.
    * @param {string} channelId
    * @param {string} threadTs
    * @returns {void}
    */
   deleteSession(channelId, threadTs) {
-    this._store.delete(threadKey(channelId, threadTs));
+    const thread = sessionKey(channelId, threadTs, '');
+    for (const key of this._store.keys()) if (key.startsWith(thread)) this._store.delete(key);
   }
 
   /**

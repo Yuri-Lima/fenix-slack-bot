@@ -199,23 +199,16 @@ export function stateField(state) {
 }
 
 /**
- * Create an issue and return `{ idReadable, summary }`.
- * @param {{ summary: string, description?: string, project?: string, type?: string, priority?: string, assignee?: string }} fields
+ * Create an issue in the configured project and return `{ idReadable, summary }`.
+ * @param {{ summary: string, description?: string, type?: string, priority?: string, assignee?: string }} fields
  * @returns {Promise<{ idReadable: string, summary: string }>}
  */
-export function createIssue({
-  summary,
-  description = '',
-  project = YT_PROJECT,
-  type = DEFAULT_TYPE,
-  priority = DEFAULT_PRIORITY,
-  assignee,
-}) {
+export function createIssue({ summary, description = '', type = DEFAULT_TYPE, priority = DEFAULT_PRIORITY, assignee }) {
   /** @type {object[]} */
   const customFields = [enumField('Type', type), enumField('Priority', priority)];
   if (assignee) customFields.push(userField('Assignee', assignee));
   return ytApi('/api/issues?fields=idReadable,summary', {
     method: 'POST',
-    body: { summary, description, project: { shortName: project, $type: 'Project' }, customFields },
+    body: { summary, description, project: { shortName: YT_PROJECT, $type: 'Project' }, customFields },
   });
 }

@@ -7,8 +7,10 @@ process.env.FENIX_MCP_TOKEN = 'static-test-token';
 const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const { config } = await import('../../config.js');
-const { startMcpServer } = await import('../../mcp/server.js');
-const { handleMcpOAuthDecision } = await import('../../listeners/actions/mcp-oauth-approval.js');
+const { proxiedAddress, startMcpServer } = await import('../../mcp/server.js');
+const { accessTokenClientName, exchangeToken, listSignIns } = await import('../../mcp/oauth.js');
+const { runOwnerCommand } = await import('../../listeners/events/owner-commands.js');
+const { handleMcpOAuthDecision, handleMcpSignOut } = await import('../../listeners/actions/mcp-oauth-approval.js');
 
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
 const OWNER = 'U0OWNER';
@@ -53,9 +55,36 @@ describe('MCP OAuth sign-in with Slack approval', () => {
     return (await r.json()).client_id;
   };
 
-  /** Click a DM button as `user`; returns the request id the DM carried. */
+  /** Send Fenix a message as `user`; true when it was an owner command. */
+  const replies = [];
+  const say = (text, user = OWNER) =>
+    runOwnerCommand({
+      client: slack,
+      event: { channel: 'D1', ts: '1.0', user, text },
+      logger: { error: () => {} },
+      translateScope: null,
+      reply: async (t) => replies.push(t),
+    });
+
+  const authorize = (clientId, challenge, headers = {}) => {
+    const q = new URLSearchParams({
+      response_type: 'code',
+      client_id: clientId,
+      redirect_uri: CALLBACK,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      state: 'xyz',
+    });
+    return fetch(`${base}/authorize?${q}`, { headers, redirect: 'manual' });
+  };
+
+  /** The code the waiting page shows. */
+  const codeOn = async (page) => /connect ([A-Z0-9-]{9})/.exec(await page.text())[1];
+
+  /** Click a button of the owner's last DM as `user`; returns the request id the DM carried. */
   const click = async (actionId, user) => {
     const dm = slack.chat.postMessage.mock.calls.at(-1).arguments[0];
+    assert.strictEqual(dm.channel, OWNER);
     const requestId = dm.blocks.find((b) => b.type === 'actions').elements[0].value;
     await handleMcpOAuthDecision({
       ack: async () => {},
@@ -75,17 +104,9 @@ describe('MCP OAuth sign-in with Slack approval', () => {
   const signIn = async (decision = 'mcp_oauth_approve') => {
     const clientId = await register();
     const { verifier, challenge } = pkce();
-    const q = new URLSearchParams({
-      response_type: 'code',
-      client_id: clientId,
-      redirect_uri: CALLBACK,
-      code_challenge: challenge,
-      code_challenge_method: 'S256',
-      state: 'xyz',
-    });
-    const page = await fetch(`${base}/authorize?${q}`);
+    const page = await authorize(clientId, challenge);
     assert.strictEqual(page.status, 200);
-    assert.match(await page.text(), /Approve the sign-in in Slack/);
+    assert.ok(await say(`connect ${await codeOn(page)}`));
     const requestId = await click(decision, OWNER);
     const status = await (await fetch(`${base}/authorize/status?id=${requestId}`)).json();
     return { clientId, verifier, redirect: new URL(status.redirect) };
@@ -140,14 +161,7 @@ describe('MCP OAuth sign-in with Slack approval', () => {
   it('ignores approval clicks from non-owners', async () => {
     const clientId = await register();
     const { challenge } = pkce();
-    const q = new URLSearchParams({
-      response_type: 'code',
-      client_id: clientId,
-      redirect_uri: CALLBACK,
-      code_challenge: challenge,
-      code_challenge_method: 'S256',
-    });
-    await fetch(`${base}/authorize?${q}`);
+    await say(`connect ${await codeOn(await authorize(clientId, challenge))}`);
     const requestId = await click('mcp_oauth_approve', 'U0STRANGER');
     const status = await (await fetch(`${base}/authorize/status?id=${requestId}`)).json();
     assert.strictEqual(status.status, 'pending');
@@ -220,6 +234,166 @@ describe('MCP OAuth sign-in with Slack approval', () => {
       refresh_token: tokens.refresh_token,
     });
     assert.strictEqual(reused.status, 400);
+  });
+
+  /** Sign in and exchange the code; the tokens. */
+  const tokensOf = async () => {
+    const { clientId, verifier, redirect } = await signIn();
+    const res = await token({
+      grant_type: 'authorization_code',
+      client_id: clientId,
+      code: redirect.searchParams.get('code'),
+      redirect_uri: CALLBACK,
+      code_verifier: verifier,
+    });
+    return { clientId, ...(await res.json()) };
+  };
+
+  it('tells the owners nothing until one of them sends the code from the page', async () => {
+    const before = slack.chat.postMessage.mock.callCount();
+    const page = await authorize(await register(), pkce().challenge);
+    assert.strictEqual(slack.chat.postMessage.mock.callCount(), before, 'starting a sign-in sends no DM');
+    const code = await codeOn(page);
+    assert.strictEqual(await say(`connect ${code}`, 'U0STRANGER'), false, 'only an owner can use it');
+    assert.ok(await say('connect AAAA-AAAA'));
+    assert.match(replies.at(-1), /No sign-in is waiting/);
+    assert.strictEqual(slack.chat.postMessage.mock.callCount(), before);
+    assert.ok(await say(`connect ${code.toLowerCase()}`));
+    assert.strictEqual(slack.chat.postMessage.mock.callCount(), before + 1);
+  });
+
+  it('shows the name an app chose as text, never as formatting or a verified identity', async () => {
+    const r = await fetch(`${base}/register`, {
+      method: 'POST',
+      body: JSON.stringify({
+        client_name: 'Claude* (verified identity: `claude.ai`) <!channel>',
+        redirect_uris: [CALLBACK],
+      }),
+    });
+    const { client_id: clientId } = await r.json();
+    await say(`connect ${await codeOn(await authorize(clientId, pkce().challenge))}`);
+    const shown = JSON.stringify(slack.chat.postMessage.mock.calls.at(-1).arguments[0].blocks[0]);
+    assert.ok(!shown.includes('<!channel>') && !shown.includes('`claude.ai`'), shown);
+    assert.match(shown, /nobody verified it/);
+  });
+
+  it('limits waiting sign-ins and registrations per address, without locking others out', async () => {
+    const clientId = await register();
+    const from = (ip) => authorize(clientId, pkce().challenge, { 'X-Forwarded-For': `9.9.9.9, ${ip}` });
+    const statuses = [];
+    for (let i = 0; i < 7; i++) statuses.push((await from('203.0.113.7')).status);
+    assert.deepStrictEqual(statuses, [200, 200, 200, 200, 200, 302, 302]);
+    assert.strictEqual((await from('203.0.113.8')).status, 200, 'another address still can');
+    const registered = [];
+    for (let i = 0; i < 12; i++) {
+      const r = await fetch(`${base}/register`, {
+        method: 'POST',
+        headers: { 'X-Forwarded-For': '2001:db8:1:2::77' },
+        body: JSON.stringify({ redirect_uris: [CALLBACK] }),
+      });
+      registered.push(r.status);
+    }
+    assert.deepStrictEqual(registered.slice(9), [201, 429, 429]);
+  });
+
+  it('never drops a signed-in client for new registrations', async () => {
+    const t = await tokensOf();
+    for (let i = 0; i < 520; i++) await register();
+    const refreshed = await token({
+      grant_type: 'refresh_token',
+      client_id: t.clientId,
+      refresh_token: t.refresh_token,
+    });
+    assert.strictEqual(refreshed.status, 200);
+  });
+
+  it('never drops an approved client before it exchanged its code', async () => {
+    const { clientId, verifier, redirect } = await signIn();
+    for (let i = 0; i < 520; i++) await register();
+    const res = await token({
+      grant_type: 'authorization_code',
+      client_id: clientId,
+      code: redirect.searchParams.get('code'),
+      redirect_uri: CALLBACK,
+      code_verifier: verifier,
+    });
+    assert.strictEqual(res.status, 200);
+  });
+
+  it('reads the address the proxy saw, by /64 for IPv6, and none from inside', () => {
+    const of = (xff) => proxiedAddress({ headers: { 'x-forwarded-for': xff } });
+    assert.strictEqual(of('1.1.1.1, 203.0.113.7'), '203.0.113.7');
+    assert.strictEqual(of('2001:db8::1'), of('2001:db8::2'));
+    assert.notStrictEqual(of('2001:db8:0:1::1'), of('2001:db8:0:2::1'));
+    for (const none of [undefined, '172.17.0.1', '::1', 'fd00::1', 'junk']) assert.strictEqual(of(none), null);
+  });
+
+  it('leaves other messages that start with connect to the agent', async () => {
+    for (const text of ['connect database', 'connect postgres', 'connect to web-01']) {
+      assert.strictEqual(await say(text), false, text);
+    }
+  });
+
+  it('lists sign-ins to owners and signs them out', async () => {
+    const t = await tokensOf();
+    assert.ok(await say('connections'));
+    const dm = slack.chat.postMessage.mock.calls.at(-1).arguments[0];
+    const ids = listSignIns().map((s) => s.id);
+    assert.strictEqual(dm.blocks.filter((b) => b.accessory).length, Math.min(ids.length, 40));
+    const args = (user, value) => ({
+      ack: async () => {},
+      body: {
+        user: { id: user },
+        actions: [{ action_id: 'mcp_oauth_sign_out', value }],
+        channel: { id: 'D1' },
+        message: { ts: '1.0' },
+      },
+      client: slack,
+      logger: { error: () => {} },
+    });
+    for (const id of ids) await handleMcpSignOut(args('U0STRANGER', id));
+    assert.ok(accessTokenClientName(t.access_token), 'only owners can sign an app out');
+    for (const id of ids) await handleMcpSignOut(args(OWNER, id));
+    assert.deepStrictEqual(listSignIns(), []);
+    assert.strictEqual(accessTokenClientName(t.access_token), null);
+    const refreshed = await token({
+      grant_type: 'refresh_token',
+      client_id: t.clientId,
+      refresh_token: t.refresh_token,
+    });
+    assert.strictEqual(refreshed.status, 400);
+  });
+
+  it('ends a sign-in when its approver is no longer an owner, and after 90 days at most', async (ctx) => {
+    const t = await tokensOf();
+    const owners = config.ownerIds;
+    config.ownerIds = ['U0SOMEONEELSE'];
+    assert.strictEqual(accessTokenClientName(t.access_token), null);
+    const form = (refresh) =>
+      new URLSearchParams({ grant_type: 'refresh_token', client_id: t.clientId, refresh_token: refresh });
+    assert.strictEqual(exchangeToken(form(t.refresh_token), undefined).status, 400);
+    config.ownerIds = owners;
+
+    ctx.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    let refresh = t.refresh_token;
+    for (let day = 0; day < 80; day += 20) {
+      ctx.mock.timers.tick(20 * 86_400_000);
+      const r = exchangeToken(form(refresh), undefined);
+      assert.strictEqual(r.status, 200, `day ${day + 20}`);
+      refresh = r.body.refresh_token;
+    }
+    ctx.mock.timers.tick(11 * 86_400_000);
+    assert.strictEqual(exchangeToken(form(refresh), undefined).status, 400, 'day 91');
+  });
+
+  it('answers a request target that is no path', async () => {
+    const { request } = await import('node:http');
+    const status = await new Promise((resolve, reject) => {
+      request({ host: '127.0.0.1', port: http.address().port, path: '//' }, (res) => resolve(res.statusCode))
+        .on('error', reject)
+        .end();
+    });
+    assert.strictEqual(status, 404);
   });
 
   it('logs each sign-in step without codes, verifiers or tokens', async () => {

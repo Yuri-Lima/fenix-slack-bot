@@ -1,8 +1,9 @@
 import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
 import { dropExpired } from '../utils/expiry.js';
+import { isOwner } from '../utils/input-guard.js';
 import { jsonStore } from '../utils/json-file.js';
-import { hashSecret, randomToken, safeEqual } from '../utils/random-token.js';
+import { hashSecret, randomCode, randomToken, safeEqual } from '../utils/random-token.js';
 import { nowSec } from '../utils/time.js';
 
 // OAuth 2.1 authorization server for the MCP endpoint, so Claude app connectors
@@ -10,8 +11,13 @@ import { nowSec } from '../utils/time.js';
 // authorization spec: protected-resource and authorization-server metadata,
 // dynamic client registration restricted to allowed redirect URIs, PKCE (S256)
 // authorization codes, and short-lived access tokens with rotating refresh
-// tokens. A human approves every sign-in: Fenix DMs an owner Approve/Deny
-// buttons (listeners/actions/mcp-oauth-approval.js).
+// tokens. An owner approves every sign-in: the page in their browser shows a code,
+// they send Fenix `connect <code>` in Slack, and only then get Approve/Deny buttons
+// (listeners/events/mcp-connect-command.js). Starting a sign-in is open to anyone, so
+// it must not reach an owner by itself: whoever approves has the code from the very
+// browser that will be signed in, and strangers cannot fill the owners' DMs.
+// A sign-in ends when its approver is no longer an owner, when an owner signs it out
+// (`connections`), and after SIGN_IN_TTL_SEC at the latest.
 //
 // Clients and tokens are persisted (tokens only as SHA-256 hashes) so deploys
 // do not sign Claude out; pending approvals and authorization codes live in
@@ -21,8 +27,15 @@ const ACCESS_TOKEN_TTL_SEC = 60 * 60;
 const REFRESH_TOKEN_TTL_SEC = 30 * 24 * 60 * 60;
 const AUTH_CODE_TTL_SEC = 60;
 const PENDING_TTL_SEC = 5 * 60;
-const MAX_PENDING = 20;
-const MAX_CLIENTS = 50;
+/** Longest a sign-in lasts, however often its tokens are refreshed. */
+const SIGN_IN_TTL_SEC = 90 * 24 * 60 * 60;
+/** Sign-ins waiting at once, in all and from one address. */
+const MAX_PENDING = 1000;
+const MAX_PENDING_PER_ADDRESS = 5;
+const MAX_CLIENTS = 500;
+/** Clients one address may register in REGISTER_WINDOW_SEC. */
+const MAX_REGISTRATIONS_PER_ADDRESS = 10;
+const REGISTER_WINDOW_SEC = 60 * 60;
 /** How a client may authenticate at the token endpoint; also what discovery advertises. */
 const AUTH_METHODS = ['none', 'client_secret_post', 'client_secret_basic'];
 
@@ -44,6 +57,9 @@ const STORE_FILE = join(resolvePath(config.dataDir), 'mcp-oauth.json');
  * @property {string} clientId
  * @property {number} expiresAt
  * @property {string} approvedBy - Slack user who approved the sign-in
+ * @property {string} [signInId] - the sign-in it belongs to; tokens from before there were IDs have none
+ * @property {number} [signedInAt] - epoch seconds of the approval
+ * @property {number} [issuedAt] - epoch seconds
  */
 
 /** @typedef {{ clients: Record<string, OAuthClient>, accessTokens: Record<string, TokenRecord>, refreshTokens: Record<string, TokenRecord> }} OAuthStore */
@@ -62,6 +78,18 @@ function pruneExpired() {
   const now = nowSec();
   for (const table of [db().accessTokens, db().refreshTokens]) dropExpired(table, (t) => t.expiresAt <= now);
 }
+
+/** The sign-in a token belongs to; before sign-ins had IDs, all of one client's approver. @param {TokenRecord} t */
+const signInOf = (t) => t.signInId ?? hashSecret(`${t.clientId}|${t.approvedBy}`).slice(0, 16);
+
+/** Whether a token may be used: not expired, and approved by someone who is still an owner. @param {TokenRecord} t */
+const isLive = (t) => t.expiresAt > nowSec() && isOwner(t.approvedBy);
+
+/** Clients that have a live token. */
+const signedInClients = () =>
+  new Set(
+    [...Object.values(db().accessTokens), ...Object.values(db().refreshTokens)].filter(isLive).map((t) => t.clientId),
+  );
 
 /**
  * Whether a redirect URI is one the deployment allows (exact match).
@@ -221,23 +249,37 @@ export function authorizationServerMetadata() {
 
 // ── Dynamic client registration (RFC 7591) ──────────────────────────────
 
+/** @type {Map<string, { count: number, since: number }>} registrations per address in the current window */
+const registrations = new Map();
+
 /**
- * Register a client. Only allowed redirect URIs are accepted.
+ * Count a registration against its address.
+ * @param {string} address
+ * @returns {boolean} whether it may register
+ */
+function mayRegister(address) {
+  const now = nowSec();
+  dropExpired(registrations, (r) => now - r.since >= REGISTER_WINDOW_SEC);
+  const entry = registrations.get(address) ?? { count: 0, since: now };
+  entry.count++;
+  registrations.set(address, entry);
+  return entry.count <= MAX_REGISTRATIONS_PER_ADDRESS;
+}
+
+/**
+ * Register a client. Only allowed redirect URIs are accepted. When there are too many, the oldest without a sign-in
+ * goes; a client that is signed in is never dropped.
  * @param {any} body - Registration request
+ * @param {string | null} [address] - where it came from, when known
  * @returns {{ status: number, body: Record<string, unknown> }}
  */
-export function registerClient(body) {
+export function registerClient(body, address = null) {
   const redirectUris = Array.isArray(body?.redirect_uris) ? body.redirect_uris.map(String) : [];
   if (redirectUris.length === 0 || !redirectUris.every(isAllowedRedirect)) {
     return {
       status: 400,
       body: { error: 'invalid_redirect_uri', error_description: 'redirect_uris must be allowed Claude callback URLs' },
     };
-  }
-  if (Object.keys(db().clients).length >= MAX_CLIENTS) {
-    // Oldest registration goes first; a real client re-registers if it needs to
-    const oldest = Object.values(db().clients).sort((a, b) => a.createdAt - b.createdAt)[0];
-    delete db().clients[oldest.clientId];
   }
   const asked = body?.token_endpoint_auth_method ?? 'none';
   if (!AUTH_METHODS.includes(asked)) {
@@ -248,6 +290,22 @@ export function registerClient(body) {
         error_description: `token_endpoint_auth_method must be one of ${AUTH_METHODS.join(', ')}`,
       },
     };
+  }
+  const busy = { status: 429, body: { error: 'temporarily_unavailable' } };
+  if (address && !mayRegister(address)) return busy;
+  if (Object.keys(db().clients).length >= MAX_CLIENTS) {
+    const inUse = signedInClients();
+    for (const p of pending.values()) if (p.status === 'approved') inUse.add(p.clientId);
+    for (const c of authCodes.values()) inUse.add(c.clientId);
+    // A client only waiting for its owner goes last, but goes: strangers can keep any number waiting
+    const waitsFor = new Set([...pending.values()].map((p) => p.clientId));
+    const oldest = Object.values(db().clients)
+      .filter((c) => !inUse.has(c.clientId))
+      .sort(
+        (a, b) => Number(waitsFor.has(a.clientId)) - Number(waitsFor.has(b.clientId)) || a.createdAt - b.createdAt,
+      )[0];
+    if (!oldest) return busy;
+    delete db().clients[oldest.clientId];
   }
   const method = asked;
   const clientId = `fenix-${randomToken(12)}`;
@@ -279,7 +337,9 @@ export function registerClient(body) {
 
 /**
  * @typedef {Object} PendingRequest
- * @property {string} id
+ * @property {string} id - known to the waiting browser only
+ * @property {string} code - shown in that browser, for an owner to send Fenix in Slack
+ * @property {string | null} address
  * @property {string} clientId
  * @property {string} clientName
  * @property {string | null} clientOrigin - CIMD clients: verified origin of the client_id URL
@@ -305,10 +365,11 @@ function prunePending() {
 /**
  * Validate an /authorize request and create a pending approval.
  * @param {URLSearchParams} params
- * @param {typeof fetch} [fetchImpl] - Used to read Client ID Metadata Documents (tests inject one)
+ * @param {{ fetchImpl?: typeof fetch, address?: string | null }} [options] - fetchImpl: reads Client ID Metadata
+ *   Documents (tests inject one); address: where the request came from, when known
  * @returns {Promise<{ ok: true, request: PendingRequest } | { ok: false, status: number, error: string, redirect?: string }>}
  */
-export async function startAuthorization(params, fetchImpl) {
+export async function startAuthorization(params, { fetchImpl, address = null } = {}) {
   prunePending();
   const client = await resolveClient(params.get('client_id') || '', fetchImpl);
   const redirectUri = params.get('redirect_uri') || '';
@@ -331,11 +392,14 @@ export async function startAuthorization(params, fetchImpl) {
   if (params.get('code_challenge_method') !== 'S256' || !/^[A-Za-z0-9_-]{43,128}$/.test(codeChallenge)) {
     return fail('invalid_request');
   }
-  if (pending.size >= MAX_PENDING) return fail('temporarily_unavailable');
+  const fromAddress = address ? [...pending.values()].filter((p) => p.address === address).length : 0;
+  if (pending.size >= MAX_PENDING || fromAddress >= MAX_PENDING_PER_ADDRESS) return fail('temporarily_unavailable');
 
   /** @type {PendingRequest} */
   const request = {
     id: randomToken(16),
+    code: randomCode(),
+    address,
     clientId: client.clientId,
     clientName: client.name,
     clientOrigin: client.origin ?? null,
@@ -348,6 +412,18 @@ export async function startAuthorization(params, fetchImpl) {
   };
   pending.set(request.id, request);
   return { ok: true, request };
+}
+
+/**
+ * The waiting sign-in whose browser shows this code.
+ * @param {string} code - as typed, any case
+ * @returns {PendingRequest | null} null when unknown, expired, or already decided
+ */
+export function authorizationByCode(code) {
+  prunePending();
+  const wanted = code.toUpperCase();
+  for (const p of pending.values()) if (p.status === 'pending' && p.code === wanted) return p;
+  return null;
 }
 
 /**
@@ -419,16 +495,21 @@ function authenticateClient(form, authorization) {
 }
 
 /**
- * Issue a new access/refresh token pair.
- * @param {string} clientId
- * @param {string} approvedBy
+ * Issue a new access/refresh token pair of a sign-in.
+ * @param {Required<Omit<TokenRecord, 'expiresAt' | 'issuedAt'>>} signIn
  */
-function issueTokens(clientId, approvedBy) {
+function issueTokens(signIn) {
   pruneExpired();
+  const issuedAt = nowSec();
+  const record = (/** @type {number} */ ttl) => ({
+    ...signIn,
+    issuedAt,
+    expiresAt: Math.min(issuedAt + ttl, signIn.signedInAt + SIGN_IN_TTL_SEC),
+  });
   const accessToken = randomToken();
   const refreshToken = randomToken();
-  db().accessTokens[hashSecret(accessToken)] = { clientId, approvedBy, expiresAt: nowSec() + ACCESS_TOKEN_TTL_SEC };
-  db().refreshTokens[hashSecret(refreshToken)] = { clientId, approvedBy, expiresAt: nowSec() + REFRESH_TOKEN_TTL_SEC };
+  db().accessTokens[hashSecret(accessToken)] = record(ACCESS_TOKEN_TTL_SEC);
+  db().refreshTokens[hashSecret(refreshToken)] = record(REFRESH_TOKEN_TTL_SEC);
   file.save();
   return {
     access_token: accessToken,
@@ -461,17 +542,22 @@ export function exchangeToken(form, authorization) {
     if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) || !safeEqual(hashSecret(verifier), entry.codeChallenge)) {
       return { status: 400, body: { error: 'invalid_grant', error_description: 'PKCE verification failed' } };
     }
-    return { status: 200, body: issueTokens(client.clientId, entry.approvedBy) };
+    const { clientId, approvedBy } = entry;
+    return {
+      status: 200,
+      body: issueTokens({ clientId, approvedBy, signInId: randomToken(12), signedInAt: nowSec() }),
+    };
   }
 
   if (grant === 'refresh_token') {
     const hash = hashSecret(form.get('refresh_token') || '');
     const entry = db().refreshTokens[hash];
-    if (!entry || entry.clientId !== client.clientId || entry.expiresAt <= nowSec()) {
+    if (!entry || entry.clientId !== client.clientId || !isLive(entry)) {
       return { status: 400, body: { error: 'invalid_grant' } };
     }
     delete db().refreshTokens[hash]; // rotation: every refresh token works once
-    return { status: 200, body: issueTokens(client.clientId, entry.approvedBy) };
+    const { clientId, approvedBy, signedInAt = nowSec() } = entry;
+    return { status: 200, body: issueTokens({ clientId, approvedBy, signInId: signInOf(entry), signedInAt }) };
   }
 
   return { status: 400, body: { error: 'unsupported_grant_type' } };
@@ -484,6 +570,50 @@ export function exchangeToken(form, authorization) {
  */
 export function accessTokenClientName(token) {
   const entry = db().accessTokens[hashSecret(token)];
-  if (!entry || entry.expiresAt <= nowSec()) return null;
+  if (!entry || !isLive(entry)) return null;
   return db().clients[entry.clientId]?.name || entry.clientId;
+}
+
+/**
+ * A signed-in app.
+ * @typedef {{ id: string, name: string, origin: string | null, approvedBy: string, signedInAt: number | null, lastUsedAt: number, endsAt: number }} SignIn
+ *   lastUsedAt: when it last renewed its access, to the hour
+ */
+
+/**
+ * The apps signed in now, newest first.
+ * @returns {SignIn[]}
+ */
+export function listSignIns() {
+  /** @type {Map<string, SignIn>} */
+  const found = new Map();
+  for (const t of Object.values(db().refreshTokens)) {
+    if (!isLive(t)) continue;
+    const id = signInOf(t);
+    const client = db().clients[t.clientId];
+    const known = found.get(id);
+    if (known && known.endsAt >= t.expiresAt) continue;
+    found.set(id, {
+      id,
+      name: client?.name || t.clientId,
+      origin: client?.origin ?? null,
+      approvedBy: t.approvedBy,
+      signedInAt: t.signedInAt ?? null,
+      lastUsedAt: t.issuedAt ?? t.expiresAt - REFRESH_TOKEN_TTL_SEC,
+      endsAt: t.expiresAt,
+    });
+  }
+  return [...found.values()].sort((a, b) => b.endsAt - a.endsAt);
+}
+
+/**
+ * Sign an app out: its tokens stop working at once.
+ * @param {string} id - SignIn id
+ * @returns {boolean} whether it was signed in
+ */
+export function revokeSignIn(id) {
+  const tables = [db().accessTokens, db().refreshTokens];
+  const dropped = tables.map((table) => dropExpired(table, (t) => signInOf(t) === id)).some(Boolean);
+  if (dropped) file.save();
+  return dropped;
 }

@@ -77,7 +77,7 @@ describe('deleteBotMessagesInThread', () => {
   });
 
   it('forgets the thread session', async () => {
-    sessionStore.setSession('C1', '1.0', 'session-1');
+    sessionStore.setSession('C1', '1.0', 'U0OWNER', 'session-1');
     await deleteBotMessagesInThread({
       client: fakeClient,
       channelId: 'C1',
@@ -86,7 +86,7 @@ describe('deleteBotMessagesInThread', () => {
       botId: BOT_ID,
       logger: fakeLogger,
     });
-    assert.strictEqual(sessionStore.getSession('C1', '1.0'), null);
+    assert.strictEqual(sessionStore.getSession('C1', '1.0', 'U0OWNER'), null);
   });
 });
 

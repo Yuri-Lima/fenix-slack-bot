@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
-import { asksToSavePassword, matchSaved, parsePasswordRequest } from '../../utils/password-request.js';
+import { bareNameRequest, matchSaved, mayHoldPassword, parsePasswordRequest } from '../../utils/password-request.js';
 
 const kind = (text) => parsePasswordRequest(text)?.kind ?? null;
 
@@ -16,9 +16,15 @@ describe('parsePasswordRequest', () => {
       '<@U0BOT123> keep a password for me',
       'speichere das Passwort hunter2',
       'guarda a senha hunter2',
+      'Bitte das Passwort hunter2 für staging speichern',
+      "I'd like to save the staging password hunter2",
+      'Quero salvar a senha hunter2',
+      'kannst du das neue Passwort hinterlegen: hunter2',
+      'please save the test password Geheim123!',
+      'save the password for the test db: Geheim123!',
     ]) {
       assert.strictEqual(kind(text), 'save', text);
-      assert.ok(asksToSavePassword(text), text);
+      assert.ok(mayHoldPassword(text) || !/hunter2/.test(text), text);
     }
   });
 
@@ -49,12 +55,88 @@ describe('parsePasswordRequest', () => {
       'which tests failed in the last build?',
       "what's the password policy?",
       'fix the login password',
+      'how do we store the password in the login code?',
+      'where is the password saved?',
+      'Users keep getting "invalid password" errors on staging, any idea?',
+      'can you check if we store passwords in plain text anywhere in the codebase?',
+      'explain what happens when we store the password in the DB',
+      'Kannst du prüfen, wo wir Passwörter speichern?',
+      'In welcher Tabelle werden Passwörter gespeichert?',
+      'O que faz o método que guarda a senha?',
+      'Create a YouTrack task: saving the password in the profile dialog fails',
       'why did the pw tests fail',
       'the login page rejects a correct password since the release this morning on web-01',
     ]) {
       assert.strictEqual(kind(text), null, text);
     }
   });
+});
+
+describe('mayHoldPassword', () => {
+  it('is true when one may be typed in', () => {
+    for (const text of [
+      'new staging password: sommer',
+      'das Passwort lautet sommer',
+      'the pw is sommer',
+      'senha é sommer',
+      'use Tr0ub4dor as the password there',
+      'neues Passwort Geheim!2026x fürs Staging',
+      'please keep the password',
+      'is it ok to save the staging password Geheim123! until Friday?',
+      'staging pw Geheim123!',
+      'The staging password is Geheim123!',
+      'the pw hunter2 works',
+      'Kennwort für Staging: Geheim123!',
+    ]) {
+      assert.ok(mayHoldPassword(text), text);
+    }
+  });
+
+  it('is false when a message only talks about passwords', () => {
+    for (const text of [
+      'the password reset page is broken',
+      'Der Kunde hat sein Passwort vergessen',
+      'DEV-1234 users cannot change their password',
+      'the build is red since r1234',
+      'Login password label overlaps on iPhone 15 (iOS17)',
+      'Build 5.2.1 failed: password-reset.spec.ts on web-01',
+      'user-password.service.ts changed in a1b2c3d4e5f6',
+      'The user could not save the password change, error 500',
+      'Users keep getting "invalid password" errors on staging, any idea?',
+      'can you check if we store passwords in plain text anywhere?',
+      'the password is wrong since yesterday',
+      'ask jane1@example.com about the password policy, DEV-1234',
+    ]) {
+      assert.ok(!mayHoldPassword(text), text);
+    }
+  });
+});
+
+describe('long text', () => {
+  it('is checked quickly when its accents are out of order', () => {
+    const text = `a${'\u0301'.repeat(100_000)}${'\u0316'.repeat(100_000)} password`;
+    const started = performance.now();
+    mayHoldPassword(text);
+    assert.ok(performance.now() - started < 500);
+  });
+
+  for (const [name, unit] of Object.entries({
+    words: 'password ',
+    saves: 'save password ',
+    plain: 'a b ',
+    one: 'x',
+    equals: 'pw a',
+    colons: ': ',
+  })) {
+    it(`is checked quickly (${name})`, () => {
+      const text = `password ${unit.repeat(200_000 / unit.length)}`;
+      const started = performance.now();
+      mayHoldPassword(text);
+      parsePasswordRequest(text);
+      bareNameRequest(text, [{ name: 'staging' }]);
+      assert.ok(performance.now() - started < 500);
+    });
+  }
 });
 
 describe('matchSaved', () => {

@@ -23,7 +23,9 @@ import { collectPostgresEvidence, postgresLine, postgresVerdicts } from '../../i
 import { END_FORMS, parseEnd } from '../../utils/expiry.js';
 import { clip, settle, textResult, toolError } from '../../utils/helpers.js';
 import { addedIgnoreParts, addIgnorePart, removeIgnorePart } from '../../utils/ignore-hosts-store.js';
+import { escapeSlack } from '../../utils/slack.js';
 import { clock, dayLabel, endLabel, nowSec, parseLocalTime, utcDay } from '../../utils/time.js';
+import { confirmed } from './confirmed.js';
 
 /** How far back to look for a server that sent nothing in the requested window. */
 const LOOKBACK_DAYS = 7;
@@ -166,6 +168,7 @@ export const hostLogsTool = tool(
 
 /** A server name part: lowercase letters, digits, dots, dashes and underscores, 2-63 characters. */
 const NAME_PART = /^[a-z0-9][a-z0-9._-]{1,62}$/;
+const NAME_PART_HELP = 'Give `part`: 2-63 lowercase letters, digits, dots, dashes or underscores, e.g. "staging".';
 
 /**
  * @typedef {Object} ServerMatches
@@ -280,12 +283,7 @@ export function createIgnoreHostsTool(actor) {
         }
 
         const value = (part || '').trim().toLowerCase();
-        if (!NAME_PART.test(value)) {
-          return textResult(
-            'Give `part`: 2-63 lowercase letters, digits, dots, dashes or underscores, e.g. "staging".',
-            true,
-          );
-        }
+        if (!NAME_PART.test(value)) return textResult(NAME_PART_HELP, true);
 
         if (action === 'remove') {
           if (removeIgnorePart(value)) return textResult(`Removed "${value}": matching servers are analysed again.`);
@@ -335,3 +333,25 @@ export function createIgnoreHostsTool(actor) {
     },
   );
 }
+
+/**
+ * The grafana_ignore_hosts tool of one agent run: listing answers at once, a change waits for the owner's click.
+ * @param {import('./confirmed.js').ConfirmDeps & { userName: string }} deps
+ * @param {(userId: string) => boolean} may
+ */
+export const createConfirmedIgnoreHostsTool = (deps, may) =>
+  confirmed(
+    createIgnoreHostsTool(() => deps.userName || deps.userId),
+    async ({ action, part = '', exact = false, duration, until }) => {
+      if (action === 'list') return null;
+      const value = part.trim().toLowerCase();
+      if (!NAME_PART.test(value)) return { error: NAME_PART_HELP };
+      const name = `\`${value}\``;
+      if (action === 'remove') return { what: `*Analyse servers again* that were excluded as ${name}` };
+      const which = exact ? `the server named exactly ${name}` : `every server whose name contains ${name}`;
+      const end = until ? `until ${escapeSlack(until)}` : duration ? `for ${escapeSlack(duration)}` : 'until removed';
+      return { what: `*Stop analysing alerts* of ${which}, ${end}` };
+    },
+    deps,
+    may,
+  );

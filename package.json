@@ -15,6 +15,8 @@
     "vps:logs": "scripts/vps.sh logs",
     "vps:logs:follow": "scripts/vps.sh logs:follow",
     "vps:deploy": "scripts/vps.sh deploy",
+    "vps:harden": "scripts/vps.sh harden",
+    "vps:backup": "scripts/vps.sh backup",
     "svc:status": "systemctl status fenix-bot",
     "svc:restart": "systemctl restart fenix-bot && sleep 2 && systemctl status fenix-bot",
     "svc:stop": "systemctl stop fenix-bot && echo stopped",

@@ -54,13 +54,21 @@ const uploads = new Map(
     .map((u) => [u.id, u]),
 );
 
+/** Bytes of finished files in UPLOAD_DIR, counted by each sweep and raised as uploads finish. */
+let heldBytes = 0;
+/** Bytes received so far of the uploads still streaming in, by upload ID. */
+/** @type {Map<string, number>} */
+const inFlight = new Map();
+/** Whether everything held and streaming in, together, is over the total limit. */
+const overTotal = () => heldBytes + [...inFlight.values()].reduce((sum, n) => sum + n, 0) > maxTotalBytes();
+
 function saveIndex() {
   writeJsonFile(INDEX_FILE, { uploads: [...uploads.values()] }, { mode: 0o600 });
 }
 
 /**
- * Remove expired uploads and their files, and any file older than ORPHAN_AGE_MS, in one pass over the folder.
- * @returns {number} bytes still held on disk
+ * Remove expired uploads and their files, and any file older than ORPHAN_AGE_MS, in one pass over the folder, and
+ * count the bytes finished files hold.
  */
 function sweep() {
   const now = nowSec();
@@ -74,6 +82,7 @@ function sweep() {
     saveIndex();
   let held = 0;
   for (const name of readdirSync(UPLOAD_DIR)) {
+    if (inFlight.has(name)) continue; // counted as it streams
     const path = join(UPLOAD_DIR, name);
     try {
       const { mtimeMs, size } = statSync(path);
@@ -83,7 +92,7 @@ function sweep() {
       // already gone
     }
   }
-  return held;
+  heldBytes = held;
 }
 
 /**
@@ -116,12 +125,30 @@ function safeFilename(name, ext) {
  * @returns {Promise<{ ok: true, upload: Upload } | { ok: false, status: number, error: string }>}
  */
 export async function storeUploadStream(owner, body, filename) {
-  const held = sweep();
+  sweep();
   const limit = maxUploadBytes();
-  const room = maxTotalBytes() - held;
   const id = `up_${randomToken(12)}`;
   const path = join(UPLOAD_DIR, id);
   const file = createWriteStream(path, { mode: 0o600 });
+  inFlight.set(id, 0);
+  try {
+    return await receive({ id, owner, path, file, body, filename, limit });
+  } finally {
+    inFlight.delete(id);
+  }
+}
+
+/**
+ * The streaming part of storeUploadStream(), while the upload counts as in flight.
+ * @param {{ id: string, owner: string, path: string, file: import('node:fs').WriteStream, body: AsyncIterable<Buffer>, filename: string | null, limit: number }} upload
+ * @returns {ReturnType<typeof storeUploadStream>}
+ */
+async function receive({ id, owner, path, file, body, filename, limit }) {
+  /** @type {Error | null} a failed write (disk full, no permission), which would otherwise end the process */
+  let diskError = null;
+  file.on('error', (e) => {
+    diskError = e;
+  });
   /** @type {{ status: number, error: string } | null} */
   let failure = null;
   /** @type {FileType | null} */
@@ -148,7 +175,8 @@ export async function storeUploadStream(owner, body, filename) {
         rejected = true;
         continue;
       }
-      if (size > room) {
+      inFlight.set(id, size);
+      if (overTotal()) {
         failure = { status: 507, error: 'Too many uploads are waiting; try again later.' };
         rejected = true;
         continue;
@@ -169,6 +197,7 @@ export async function storeUploadStream(owner, body, filename) {
         rejected = true;
         continue;
       }
+      if (diskError) throw diskError;
       if (!file.write(chunk)) await once(file, 'drain');
     }
     if (!rejected && !type && head.length) type = recognise(Buffer.concat(head)); // short files
@@ -177,7 +206,8 @@ export async function storeUploadStream(owner, body, filename) {
     failure = { status: 400, error: `Upload interrupted (${errorText(e)}).` };
   }
   file.end();
-  await once(file, 'close');
+  if (!file.closed) await new Promise((resolve) => file.once('close', resolve));
+  if (diskError) failure = { status: 507, error: 'Fenix could not store the file.' };
 
   if (!failure && size === 0) failure = { status: 400, error: 'Empty upload. Send the file as the request body.' };
   if (!failure && !type) {
@@ -204,6 +234,7 @@ export async function storeUploadStream(owner, body, filename) {
     expiresAt: nowSec() + UPLOAD_TTL_SEC,
   };
   uploads.set(id, upload);
+  heldBytes += size;
   saveIndex();
   return { ok: true, upload };
 }

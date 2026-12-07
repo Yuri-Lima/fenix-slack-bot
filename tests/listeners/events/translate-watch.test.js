@@ -241,3 +241,30 @@ describe('translation buttons', () => {
     assert.ok(!blocks.some((/** @type {any} */ b) => b.type === 'actions'));
   });
 });
+
+describe('translating a message with a password again', () => {
+  it('sends only the other messages to be translated', async () => {
+    resetTranslatePrefs();
+    translateMessages.mock.resetCalls();
+    const client = fakeClient([
+      { ts: '1.0', user: 'U0ANNA', text: 'Das Passwort lautet Geheim1' },
+      { ts: '2.0', user: 'U0ANNA', text: 'Guten Morgen' },
+    ]);
+    const ref = { c: 'C1', t: '1.0', ts: ['1.0', '2.0'], o: OWNER, to: 'pt-BR' };
+    await handleTranslateLanguage(
+      /** @type {any} */ ({
+        ack: async () => {},
+        body: {
+          user: { id: OWNER },
+          actions: [{ value: JSON.stringify(ref) }],
+          channel: { id: 'C1' },
+          message: { ts: '3.0', thread_ts: '1.0' },
+        },
+        client,
+        logger,
+      }),
+    );
+    assert.strictEqual(translateMessages.mock.callCount(), 1);
+    assert.ok(!JSON.stringify(translateMessages.mock.calls[0].arguments).includes('Geheim1'));
+  });
+});

@@ -1,5 +1,6 @@
 import { ACCESS_DENIED_MESSAGE, classifyInput, isAllowed, isBlocked, isOwner } from '../../utils/input-guard.js';
-import { bareNameRequest, matchSaved, parsePasswordRequest } from '../../utils/password-request.js';
+import { maskSecrets } from '../../utils/mask-secrets.js';
+import { bareNameRequest, matchSaved, mayHoldPassword, parsePasswordRequest } from '../../utils/password-request.js';
 import { passwordsEnabled, savedPasswords } from '../../utils/password-store.js';
 import { isWorkspaceMember } from '../../utils/slack.js';
 import { passwordList, savePrompt } from '../views/password-builder.js';
@@ -58,7 +59,11 @@ export async function answerPasswordRequest({ client, event, botUserId, teamId, 
   const userId = event.user ?? '';
   const text = commandText(event.text || '', botUserId);
   const saved = passwordsEnabled() ? savedPasswords() : [];
-  const request = parsePasswordRequest(text) ?? bareNameRequest(text, saved);
+  const request =
+    parsePasswordRequest(text) ??
+    bareNameRequest(text, saved) ??
+    // One typed in without asking: what masking does not take out must not reach the agent either
+    (mayHoldPassword(maskSecrets(text)) ? { kind: /** @type {const} */ ('save') } : null);
   if (!request) return false;
 
   // Never left to the agent, whoever asks: the password may be typed in the message

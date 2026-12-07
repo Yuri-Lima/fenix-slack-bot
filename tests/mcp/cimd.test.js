@@ -80,7 +80,7 @@ describe('startAuthorization with a client metadata document', () => {
   it('accepts Claude Code and records its verified origin for the approver', async () => {
     const r = await startAuthorization(
       authorizeParams(CLAUDE_CODE_ID, 'http://localhost:54321/callback', pkce().challenge),
-      serving(claudeCodeDoc),
+      { fetchImpl: serving(claudeCodeDoc) },
     );
     assert.ok(r.ok, r.error);
     assert.strictEqual(r.request.clientName, 'Claude Code');
@@ -91,7 +91,7 @@ describe('startAuthorization with a client metadata document', () => {
     const fetchImpl = serving({ ...claudeCodeDoc, client_id: 'https://evil.example/client' });
     const r = await startAuthorization(
       authorizeParams('https://evil.example/client', 'https://claude.ai/api/mcp/auth_callback', pkce().challenge),
-      fetchImpl,
+      { fetchImpl },
     );
     assert.strictEqual(r.ok, false);
     assert.strictEqual(fetchImpl.mock.callCount(), 0);
@@ -99,10 +99,9 @@ describe('startAuthorization with a client metadata document', () => {
 
   it('rejects a document whose client_id is not its own URL', async () => {
     const id = 'https://claude.ai/oauth/mismatch';
-    const r = await startAuthorization(
-      authorizeParams(id, 'http://localhost:5000/callback', pkce().challenge),
-      serving({ ...claudeCodeDoc, client_id: 'https://claude.ai/oauth/other' }),
-    );
+    const r = await startAuthorization(authorizeParams(id, 'http://localhost:5000/callback', pkce().challenge), {
+      fetchImpl: serving({ ...claudeCodeDoc, client_id: 'https://claude.ai/oauth/other' }),
+    });
     assert.strictEqual(r.ok, false);
   });
 
@@ -110,22 +109,29 @@ describe('startAuthorization with a client metadata document', () => {
     const confidential = 'https://claude.ai/oauth/confidential';
     const r1 = await startAuthorization(
       authorizeParams(confidential, 'http://localhost:5000/callback', pkce().challenge),
-      serving({ ...claudeCodeDoc, client_id: confidential, token_endpoint_auth_method: 'private_key_jwt' }),
+      {
+        fetchImpl: serving({
+          ...claudeCodeDoc,
+          client_id: confidential,
+          token_endpoint_auth_method: 'private_key_jwt',
+        }),
+      },
     );
     assert.strictEqual(r1.ok, false);
 
     const foreign = 'https://claude.ai/oauth/foreign-redirect';
-    const r2 = await startAuthorization(
-      authorizeParams(foreign, 'https://evil.example/cb', pkce().challenge),
-      serving({ ...claudeCodeDoc, client_id: foreign, redirect_uris: ['https://evil.example/cb'] }),
-    );
+    const r2 = await startAuthorization(authorizeParams(foreign, 'https://evil.example/cb', pkce().challenge), {
+      fetchImpl: serving({ ...claudeCodeDoc, client_id: foreign, redirect_uris: ['https://evil.example/cb'] }),
+    });
     assert.strictEqual(r2.ok, false);
   });
 
   it('completes sign-in for a public CIMD client after owner approval', async () => {
     const { verifier, challenge } = pkce();
     const redirectUri = 'http://127.0.0.1:3118/callback';
-    const r = await startAuthorization(authorizeParams(CLAUDE_CODE_ID, redirectUri, challenge), serving(claudeCodeDoc));
+    const r = await startAuthorization(authorizeParams(CLAUDE_CODE_ID, redirectUri, challenge), {
+      fetchImpl: serving(claudeCodeDoc),
+    });
     assert.ok(r.ok, r.error);
     decideAuthorization(r.request.id, 'approved', 'U0OWNER');
     const outcome = authorizationOutcome(r.request.id);

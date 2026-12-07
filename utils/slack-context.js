@@ -1,6 +1,7 @@
-import { clip, errorText, maskSecrets } from './helpers.js';
-import { asksToSavePassword } from './password-request.js';
-import { plainMentions, resolveUserName, slackList, threadMessages } from './slack.js';
+import { clip, errorText } from './helpers.js';
+import { maskSecrets } from './mask-secrets.js';
+import { mayHoldPassword, PASSWORD_TEXT } from './password-request.js';
+import { plainMentions, resolveUserName, slackFileRef, slackList, threadMessages } from './slack.js';
 import { clock, dayLabel } from './time.js';
 
 // The one way Fenix reads Slack messages as context: a message from a link, the messages of a thread, each in one
@@ -22,8 +23,6 @@ const SAID = new Set(['file_share', 'thread_broadcast', 'bot_message']);
 const LINK_PATH = /\/archives\/([A-Z0-9]+)\/p(\d{10})(\d{6})$/;
 /** Message links in Slack text, bare or as <url|label>. */
 const LINKS = () => /https:\/\/[a-z0-9-]+\.slack\.com\/archives\/[A-Z0-9]+\/p\d{16}(?:\?[^\s|>]*)?/g;
-/** Quoted in place of a request to save a password, which may have the password typed in it. */
-const PASSWORD_REQUEST = '(a request to save a password; its text is not read)';
 const TS = /^\d{10}\.\d{6}$/;
 
 /**
@@ -97,7 +96,8 @@ export function contextMessage(m) {
     ...(m.user && { user: m.user }),
     bot: Boolean(m.bot_id),
     ...(m.bot_id && { botName: m.username || m.bot_profile?.name || 'an app' }),
-    text: asksToSavePassword(text) ? PASSWORD_REQUEST : text,
+    // Apps' messages (builds, alerts, Fenix's own) name files and errors, and nobody types a password in them
+    text: !m.bot_id && mayHoldPassword(text) ? PASSWORD_TEXT : text,
     files: m.files || [],
   };
 }
@@ -121,19 +121,30 @@ export async function readThread(client, channel, threadTs, { token } = {}) {
 }
 
 /**
- * The message a link points at, or null when it is gone. A reply is read from its thread; a link to a reply that
+ * The message a link points at as Slack has it, or null when it is gone. A reply is read from its thread; a link to a reply that
  * lacks the thread is tried as a parent first, then as a reply.
  * @param {import('@slack/web-api').WebClient} client
  * @param {MessageRef} ref
- * @returns {Promise<ContextMessage | null>}
+ * @returns {Promise<any>}
  */
-export async function readMessage(client, { channel, ts, threadTs }) {
+export async function findMessage(client, { channel, ts, threadTs }) {
   const only = { channel, oldest: ts, latest: ts, inclusive: true };
   const found = (/** @type {{ messages?: any[] }} */ res) => res.messages?.find((m) => m.ts === ts);
   let m = threadTs
     ? found(await client.conversations.replies({ ...only, ts: threadTs }))
     : found(await client.conversations.history({ ...only, limit: 1 }));
   if (!m && !threadTs) m = found(await client.conversations.replies({ ...only, ts }));
+  return m ?? null;
+}
+
+/**
+ * The message a link points at, or null when it is gone or says nothing.
+ * @param {import('@slack/web-api').WebClient} client
+ * @param {MessageRef} ref
+ * @returns {Promise<ContextMessage | null>}
+ */
+export async function readMessage(client, ref) {
+  const m = await findMessage(client, ref);
   return m ? contextMessage(m) : null;
 }
 
@@ -225,7 +236,9 @@ export async function contextText(client, blocks) {
     const author = m.user ? await resolveUserName(client, m.user) : m.botName;
     const sec = Number(m.ts);
     const text = m.text ? clip(maskSecrets(await plainMentions(client, m.text)), MAX_MESSAGE_CHARS) : '(no text)';
-    const files = m.files.length ? `\n  files: ${m.files.map((f) => f.name || f.title || 'file').join(', ')}` : '';
+    const files = m.files.length
+      ? `\n  files: ${maskSecrets(m.files.map((f) => slackFileRef(f).name).join(', '))}`
+      : '';
     return `${author}, ${dayLabel(sec)} ${clock(sec)}: ${text.replace(/\n/g, '\n  ')}${files}`;
   };
   const quoted = await Promise.all(
@@ -255,9 +268,9 @@ export async function contextText(client, blocks) {
  */
 
 /**
- * What a question in Slack needs from around it: the thread messages Fenix has not seen yet (before the question,
- * and after `seenTs`, the question of its previous reply; Fenix's own left out), and the messages the question
- * links to, each checked with mayRead(). Links that cannot be read are noted with the reason.
+ * What a question in Slack needs from around it: the thread messages the asker's session has not seen yet (before the
+ * question, and after `seenTs`, the question of its previous reply; the session's own `replies` left out, what Fenix
+ * wrote to others or in code included), and the messages the question links to, each checked with mayRead(). Links that cannot be read are noted with the reason.
  * @param {import('@slack/web-api').WebClient} client
  * @param {Object} question
  * @param {string} question.text
@@ -265,13 +278,14 @@ export async function contextText(client, blocks) {
  * @param {string} question.threadTs
  * @param {string} question.messageTs
  * @param {string} question.userId
- * @param {string} [question.botUserId] - Fenix's own user ID, whose messages the session already has
- * @param {string | null} [question.seenTs] - the thread's last question Fenix answered; null on a first mention
+ * @param {string} [question.botUserId] - Fenix's own user ID, whose messages are marked as its own
+ * @param {string | null} [question.seenTs] - the last question the session answered; null when it has none
+ * @param {ReadonlySet<string>} [question.replies] - ts of the replies the session wrote
  * @returns {Promise<PromptContext>}
  */
 export async function promptContext(
   client,
-  { text, channelId, threadTs, messageTs, userId, botUserId, seenTs = null },
+  { text, channelId, threadTs, messageTs, userId, botUserId, seenTs = null, replies = new Set() },
 ) {
   const inThread = threadTs !== messageTs;
   const links = messageLinksIn(text);
@@ -279,7 +293,9 @@ export async function promptContext(
     inThread ? readThread(client, channelId, threadTs).catch(() => []) : [],
     Promise.all(links.slice(0, MAX_LINKS_PER_MESSAGE).map((ref) => readLinked(client, ref, { userId, channelId }))),
   ]);
-  const unseen = thread.filter((m) => m.ts < messageTs && (!seenTs || m.ts > seenTs) && m.user !== botUserId);
+  const unseen = thread
+    .filter((m) => m.ts < messageTs && (!seenTs || m.ts > seenTs) && !replies.has(m.ts))
+    .map((m) => (botUserId && m.user === botUserId ? { ...m, user: undefined, botName: 'You (Fenix)' } : m));
   const kept = unseen.length > MAX_THREAD_MESSAGES ? [unseen[0], ...unseen.slice(1 - MAX_THREAD_MESSAGES)] : unseen;
 
   /** @type {ContextBlock[]} */

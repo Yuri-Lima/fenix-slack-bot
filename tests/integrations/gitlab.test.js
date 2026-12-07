@@ -15,13 +15,39 @@ describe('isBlockedPath', () => {
       '.gitlab-ci.yml',
       'keys/id_ed25519.pub',
       'home/.npmrc',
+      'compose.yaml',
+      'compose.prod.yml',
+      '.envrc',
+      '.env-prod',
+      'db/.pgpass',
+      'kubeconfig',
+      'ops/.kube/config',
+      'infra/terraform.tfstate',
+      'infra/terraform.tfstate.backup',
+      'infra/prod.tfvars',
+      'passwords.yml',
+      'tokens.json',
+      'ansible/vault.yml',
+      'deploy.p8',
+      '.env~',
+      'ops/.vault_pass',
+      'service-account.json',
+      'src/../../x',
     ]) {
       assert.ok(isBlockedPath(p), p);
     }
   });
 
   it('allows ordinary source files', () => {
-    for (const p of ['packages/core/src/invoice.service.ts', 'packages/env-utils/index.ts', 'docs/environment.md']) {
+    for (const p of [
+      'packages/core/src/invoice.service.ts',
+      'packages/env-utils/index.ts',
+      'docs/environment.md',
+      'theme/design-tokens.json',
+      'src/compose.ts',
+      'src/KubeConfigForm.ts',
+      'i18n/password-reset.json',
+    ]) {
       assert.ok(!isBlockedPath(p), p);
     }
   });
@@ -75,5 +101,21 @@ describe('codebase tools', () => {
 
     const read = await call(readFileTool, { path: 'config/secrets/app.yml' });
     assert.strictEqual(read.isError, true);
+  });
+});
+
+describe('GitLab requests', () => {
+  it('never follow a redirect, which would send the token to another host', async (t) => {
+    process.env.GITLAB_TOKEN = 'test-token';
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () => new Response('[]'));
+    await listFilesTool.handler({ path: 'src' }, {});
+    assert.strictEqual(/** @type {any} */ (fetchMock.mock.calls[0].arguments[1]).redirect, 'error');
+  });
+
+  it('mask the values in configuration files', async (t) => {
+    process.env.GITLAB_TOKEN = 'test-token';
+    t.mock.method(globalThis, 'fetch', async () => new Response('db:\n  password: sommer\n'));
+    const r = /** @type {any} */ (await readFileTool.handler({ path: 'config/app.yml' }, {}));
+    assert.match(r.content[0].text, /password: \[redacted\]/);
   });
 });

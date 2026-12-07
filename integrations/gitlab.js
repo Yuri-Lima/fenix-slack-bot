@@ -14,6 +14,8 @@ const request = serviceClient({
   getToken: createTokenReader('GITLAB_TOKEN', '.gitlab_token'),
   configHint: 'gitlab.url and gitlab.project',
   auth: (token) => ({ 'PRIVATE-TOKEN': token }),
+  // fetch drops an Authorization header when it follows a redirect to another host, but not this one
+  redirect: 'error',
 });
 
 /**
@@ -34,20 +36,35 @@ const withQuery = (path, params) => {
  * @type {Array<[RegExp, string]>}
  */
 const BLOCKED_PATHS = [
-  [/\.env($|\.)/i, '.env files'],
-  [/\.(pem|key|p12|pfx|jks|keystore)$/i, 'keys and certificates (.pem, .key, .p12, .pfx, .jks, .keystore)'],
+  [/\.env(rc)?($|[^a-z0-9])/i, '.env files and .envrc'],
+  [
+    /\.(pem|key|p12|pfx|p8|jks|keystore|kdbx|ppk|asc|gpg|ovpn)$/i,
+    'keys and certificates (.pem, .key, .p12, .pfx, .p8, .jks, .keystore, .ppk, .ovpn, ...)',
+  ],
   [/secret/i, 'anything named *secret*'],
   [/credential/i, 'anything named *credential*'],
   [/\.gitlab-ci/i, 'GitLab CI config'],
-  [/docker-compose/i, 'docker-compose files'],
-  [/\.(netrc|npmrc|pypirc)$/i, '.netrc, .npmrc, .pypirc'],
-  [/id_(rsa|ed25519|ecdsa)/i, 'SSH keys (id_rsa, id_ed25519, id_ecdsa)'],
+  [/docker-compose|^compose([.-].*)?\.ya?ml$/i, 'docker-compose and compose files'],
+  [
+    /\.(netrc|npmrc|pypirc|pgpass|yarnrc(\.yml)?|htpasswd|my\.cnf)$/i,
+    '.netrc, .npmrc, .pypirc, .pgpass, .htpasswd, ...',
+  ],
+  [/id_(rsa|ed25519|ecdsa|dsa)/i, 'SSH keys (id_rsa, id_ed25519, id_ecdsa)'],
+  [
+    /^kube_?config($|\.)|\.kubeconfig$|^\.(kube|aws|ssh|docker|dockerconfigjson|gnupg)$/i,
+    'kubeconfig, .aws, .ssh and .docker folders',
+  ],
+  [/\.tfstate($|\.)|\.tfvars/i, 'Terraform state and variables'],
+  [/^\.?(password|passwd|token)s?\.(ya?ml|json|txt|ini|toml|csv|properties|conf|cfg)$/i, 'password and token files'],
+  [/^\.?vault.*(\.ya?ml|pass(word)?)$/i, 'vault files'],
+  [/^service[-_]?account.*\.json$/i, 'service account keys'],
 ];
 
 /** Human-readable list of blocked paths, for the system prompt. */
 export const BLOCKED_PATHS_DESCRIPTION = BLOCKED_PATHS.map(([, d]) => d).join(', ');
 
 /**
+ * Whether a path is one of them, or no plain path at all (".." segments).
  * @param {string} filePath - Repository-relative path
  * @returns {boolean}
  */
@@ -55,7 +72,7 @@ export function isBlockedPath(filePath) {
   return filePath
     .split('/')
     .filter(Boolean)
-    .some((segment) => BLOCKED_PATHS.some(([pattern]) => pattern.test(segment)));
+    .some((segment) => segment === '..' || BLOCKED_PATHS.some(([pattern]) => pattern.test(segment)));
 }
 
 /**

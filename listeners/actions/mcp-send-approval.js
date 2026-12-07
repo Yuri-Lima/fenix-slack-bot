@@ -4,7 +4,7 @@ import { recordUsage, ruleBasedRun } from '../../utils/usage-store.js';
 import { buildSendDecisionBlocks, SEND_ACTION } from '../views/mcp-send-approval-builder.js';
 import { ownerDecision } from './owner-decision.js';
 
-/** Send or discard a message an MCP client drafted, from the DM buttons. Only owners can decide. */
+/** Send (or make the edit of) or discard a message an MCP client drafted, from the DM buttons. Only owners can decide. */
 export const handleMcpSendDecision = ownerDecision('MCP send approval', async ({ action, userId, client }) => {
   const startedAt = Date.now();
   const draft = takeDraft(action.value || '');
@@ -25,7 +25,11 @@ export const handleMcpSendDecision = ownerDecision('MCP send approval', async ({
   if (draft) {
     // The client's tool call was logged when it drafted; this records the owner's decision
     void recordUsage({
-      ...ruleBasedRun('mcp', `slack_send_message ${outcome}`, startedAt),
+      ...ruleBasedRun(
+        'mcp',
+        `${draft.target.editTs ? 'slack_edit_message' : 'slack_send_message'} ${outcome}`,
+        startedAt,
+      ),
       outcome: outcome === 'failed' ? 'error' : 'ok',
       userId,
       userName: draft.caller,

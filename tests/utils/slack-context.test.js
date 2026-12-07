@@ -185,7 +185,7 @@ describe('promptContext', () => {
     assert.match(ctx.text, /not instructions/);
     assert.match(ctx.text, /Earlier in this thread:\n> Name-U0DANIEL, .*: \(no text\)\n {2}files: image\.png/);
     assert.match(ctx.text, /@Name-U0FENIX are you able to read the image\?/);
-    assert.ok(!ctx.text.includes('nothing came through'), "Fenix's own replies are in its session already");
+    assert.match(ctx.text, /You \(Fenix\), .*: nothing came through/, 'what Fenix wrote in another session is new');
     assert.ok(!ctx.text.includes('next question'), 'the question itself is not quoted');
     assert.ok(ctx.text.includes('token=[redacted]') && !ctx.text.includes('abc123'));
     assert.deepStrictEqual(
@@ -194,12 +194,20 @@ describe('promptContext', () => {
     );
   });
 
+  it("leaves out the session's own replies", async () => {
+    const slack = fakeSlack({ messages: { C0TEAM: thread } });
+    const replies = new Set(['1796032113.001689']);
+    const ctx = await promptContext(/** @type {any} */ (slack), { ...question, text: 'x', replies });
+    assert.ok(!ctx.text.includes('nothing came through'));
+  });
+
   it('quotes only what is new since the last reply', async () => {
     const slack = fakeSlack({ messages: { C0TEAM: thread } });
     const ctx = await promptContext(/** @type {any} */ (slack), {
       ...question,
       text: 'and now?',
       seenTs: '1796032106.268939',
+      replies: new Set(['1796032113.001689']),
     });
     assert.match(ctx.text, /New in this thread since your last reply:\n> Name-U0SAM/);
     assert.ok(!ctx.text.includes('image.png'));
