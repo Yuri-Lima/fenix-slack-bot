@@ -78,6 +78,10 @@ for this and assign it to me"* get answered in the thread where they were asked.
 | `passwords` / `password for <name>` (DM, or after `@Fenix`) | Every full workspace member | The saved passwords, or one by name, each with a *Show* button that opens it in a window only you see. Who saved it, or an owner, can delete it early there. Say its whole name and nothing else; any other request for a password is refused and, for anyone but owners, counts as probing (a warning, then a 24-hour block). Guests and people from other companies (Slack Connect) cannot ask. No AI tokens. |
 | `connect <code>` (DM, or after `@Fenix`) | Owners | The app sign-in whose page shows this code, to approve or deny (in your DM). |
 | `connections` (DM, or after `@Fenix`) | Owners | The apps signed in to Fenix's tools, with *Sign out* buttons (in your DM). |
+| `holidays [year]` (DM, or after `@Fenix`) | Owners | Your holiday card: days left, taken, planned, carried over and until when, your bookings with *Delete* buttons, and the next public holidays. In your DM. |
+| `holiday 21.12. - 31.12.` / `holiday 24.12. half` / `sick 2.3. - 4.3.` | Owners | Book days off, or note sick leave (it gives back the holiday it falls on). Only working days that are not public holidays count. |
+| `holidays calendar [year]` / `holidays add 16.8.2027 <name>` / `holidays remove 15.8.2027` | Owners | The year's public holidays (country and region, from Nager.Date), corrected by you: add your town's own days, and fix the API where the official calendar differs. |
+| `holidays settings 28 days ES-AS [carry 31.03. \| carry none] [since 1.3.2026] [from 2027] [carried 5] [taken 20] [workdays mon-fri]` | Owners | Your yearly working days, region (ISO 3166-2), carry-over deadline, start date, first year tracked, days carried into it, days already taken this year before Fenix, and work days. |
 | `@Fenix delete` | Owners | Deletes every message Fenix posted in the current thread (parent included, if Fenix posted it), then confirms privately. Anyone else is ignored silently. |
 
 ## Tool catalog
@@ -142,6 +146,7 @@ turned off (`tools: []`), so nothing else is offered to the model.
 |---|---|
 | `add_emoji_reaction` | Acknowledge a message with a topic-appropriate reaction. |
 | `mark_resolved` | Add ✅ to the thread's parent once an issue is resolved. |
+| `holidays` / `holiday_book` | Owners, in their DM with Fenix: their own holiday balance and bookings; booking and deleting wait for a **Confirm** click under the exact days. |
 | `save_user_feedback` | Store structured feedback (summary, category, sentiment, actionable): at once when the user asks to record something as feedback or a reminder, otherwise after they confirm Fenix's paraphrase. |
 | `list_user_feedback` | *Owner only.* Review stored feedback with filters. |
 | `feedback_stats` | *Owner only.* Aggregate feedback by category and sentiment. |

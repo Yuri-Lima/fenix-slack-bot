@@ -8,6 +8,7 @@ import { startConversationSweep } from './agent/sessions.js';
 import { registerListeners } from './listeners/index.js';
 import { startMcpServer } from './mcp/server.js';
 import { startBillingSync } from './utils/billing.js';
+import { startHolidayReminders } from './utils/holiday-reminders.js';
 import { startPasswordSweep } from './utils/password-store.js';
 import { flushUsage } from './utils/usage-store.js';
 
@@ -50,6 +51,7 @@ process.on('SIGTERM', async () => {
   startBillingSync(app.logger);
   startPasswordSweep(app.logger);
   startConversationSweep(app.logger);
+  startHolidayReminders(app.client, app.logger);
 })().catch((err) => {
   console.error('Failed to start Fenix:', err);
   process.exit(1);

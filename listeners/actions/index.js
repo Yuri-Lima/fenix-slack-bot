@@ -1,6 +1,7 @@
 import { handleTranslateModalLanguage } from '../shortcuts/translate-message.js';
 import { CANCEL_ACTION, CONFIRM_ACTION } from '../views/confirm-builder.js';
 import { FEEDBACK_ACTION } from '../views/feedback-builder.js';
+import { HOLIDAY_DELETE_ACTION } from '../views/holiday-builder.js';
 import { APPROVE_ACTION, DENY_ACTION, SIGN_OUT_ACTION } from '../views/mcp-oauth-approval-builder.js';
 import { DISCARD_ACTION, SEND_ACTION } from '../views/mcp-send-approval-builder.js';
 import { PASSWORD_DELETE_ACTION, PASSWORD_SAVE_ACTION, PASSWORD_SHOW_ACTION } from '../views/password-builder.js';
@@ -11,6 +12,7 @@ import {
 } from '../views/translation-builder.js';
 import { handleConfirmDecision } from './confirm-buttons.js';
 import { handleFeedbackButton } from './feedback-buttons.js';
+import { handleHolidayDelete } from './holiday-buttons.js';
 import { handleMcpOAuthDecision, handleMcpSignOut } from './mcp-oauth-approval.js';
 import { handleMcpSendDecision } from './mcp-send-approval.js';
 import { handlePasswordDelete, handlePasswordSave, handlePasswordShow } from './password-buttons.js';
@@ -25,6 +27,7 @@ export function register(app) {
   app.action(FEEDBACK_ACTION, handleFeedbackButton);
   app.action(CONFIRM_ACTION, handleConfirmDecision);
   app.action(CANCEL_ACTION, handleConfirmDecision);
+  app.action(HOLIDAY_DELETE_ACTION, handleHolidayDelete);
   app.action(APPROVE_ACTION, handleMcpOAuthDecision);
   app.action(DENY_ACTION, handleMcpOAuthDecision);
   app.action(SIGN_OUT_ACTION, handleMcpSignOut);

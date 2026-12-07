@@ -23,6 +23,7 @@ import { noModelRun, recordUsage, whereOf } from '../utils/usage-store.js';
 import { agentEnv } from './sessions.js';
 import { feedbackStatsTool, listFeedbackTool } from './tools/feedback.js';
 import { createConfirmedIgnoreHostsTool } from './tools/grafana.js';
+import { createHolidayTools } from './tools/holidays.js';
 import { READ_TOOLS } from './tools/index.js';
 import { createConfirmedBudgetLimitsTool, usageReportTool } from './tools/usage.js';
 import { createYouTrackWriteTools } from './tools/youtrack.js';
@@ -213,6 +214,12 @@ If a user clicks a "Bad Response" button and is prompted to elaborate, follow th
 If the \`list_user_feedback\` or \`feedback_stats\` tools are available, you may use them \
 when asked about feedback. If they are not available, tell the user that only the \
 bot administrator can view feedback.
+
+## HOLIDAYS
+If an admin asks about their own holidays or days off (how many are left, what is booked, when the next public holiday \
+is), call \`holidays\` (only in their DM with Fenix; elsewhere, ask them to DM you). To book days off, note sick leave or delete a booking, call \`holiday_book\`; Fenix shows the \
+exact days with a Confirm button. Weekends and public holidays never use a holiday. They can also send \`holidays\` \
+for their card, which costs no tokens.
 
 ## YOUR OWN USAGE
 If an admin asks how many tokens, how much money, or which models you used, call \`usage_report\` and \
@@ -562,6 +569,7 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
       usageReportTool,
       createConfirmedIgnoreHostsTool(deps, isOwner),
       createConfirmedBudgetLimitsTool(deps, isOwner, (id) => resolveUserName(deps.client, id)),
+      ...createHolidayTools(deps, isOwner),
     );
   }
 

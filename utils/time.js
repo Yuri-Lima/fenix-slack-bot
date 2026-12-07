@@ -168,3 +168,74 @@ export function endLabel(end) {
 export function dateLabel(date, { month = 'short' } = {}) {
   return formatter('en-GB', { day: 'numeric', month, timeZone: 'UTC' }).format(date);
 }
+
+/** A calendar day as `YYYY-MM-DD`, with no time or zone: what holidays and other whole days are stored as. */
+const DAY_KEY = /^(\d{4})-(\d\d)-(\d\d)$/;
+
+/**
+ * Whether text is a real day `YYYY-MM-DD` (not 2026-02-30).
+ * @param {string} day
+ * @returns {boolean}
+ */
+export const isDay = (day) => DAY_KEY.test(day) && utcDay(new Date(`${day}T00:00:00Z`)) === day;
+
+/**
+ * The day `n` days after (or before) a day.
+ * @param {string} day - `YYYY-MM-DD`
+ * @param {number} n
+ * @returns {string}
+ */
+export const addDays = (day, n) => utcDay(new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS));
+
+/**
+ * The weekday of a day: 0 Sunday … 6 Saturday.
+ * @param {string} day - `YYYY-MM-DD`
+ * @returns {number}
+ */
+export const weekdayOf = (day) => new Date(`${day}T00:00:00Z`).getUTCDay();
+
+/**
+ * "Mon 21 Dec" (or "Mon 21 Dec 2026") for a day.
+ * @param {string} day - `YYYY-MM-DD`
+ * @param {{ year?: boolean }} [options]
+ * @returns {string}
+ */
+export const dayKeyLabel = (day, { year = false } = {}) =>
+  formatter('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    ...(year && { year: 'numeric' }),
+    timeZone: 'UTC',
+  }).format(new Date(`${day}T00:00:00Z`));
+
+/**
+ * A day as people write it: `2026-12-24`, `24.12.2026`, `24.12.26`, `24.12.` or `24.12` (the next 24 December, unless that
+ * was at most a month ago: someone who writes "24.12." on 7 January means the one just past).
+ * @param {string} text
+ * @param {string} today - `YYYY-MM-DD`, in config.timeZone
+ * @param {{ past?: boolean }} [options] - past: a day without a year is the last one that was not more than a month
+ *   ahead (sick leave is noted afterwards)
+ * @returns {string | null}
+ */
+export function parseDay(text, today, { past = false } = {}) {
+  const t = text.trim();
+  if (DAY_KEY.test(t)) return isDay(t) ? t : null;
+  const m = /^(\d{1,2})\.(\d{1,2})(?:\.(\d{2}|\d{4})?)?$/.exec(t);
+  if (!m) return null;
+  const pad = (/** @type {string} */ n) => n.padStart(2, '0');
+  const on = (/** @type {number} */ year) => `${year}-${pad(m[2])}-${pad(m[1])}`;
+  const thisYear = Number(today.slice(0, 4));
+  let day;
+  if (m[3]) day = on(m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]));
+  else {
+    const monthAgo = addDays(today, -31);
+    const lastYear = on(thisYear - 1);
+    day = on(thisYear);
+    if (past) {
+      if (day > addDays(today, 31)) day = lastYear;
+    } else if (isDay(lastYear) && lastYear >= monthAgo) day = lastYear;
+    else if (day < monthAgo) day = on(thisYear + 1);
+  }
+  return isDay(day) ? day : null;
+}
