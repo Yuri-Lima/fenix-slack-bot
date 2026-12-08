@@ -12,7 +12,7 @@ import { context, section, sectionChunks } from './blocks.js';
 
 export const HOLIDAY_DELETE_ACTION = 'holiday_delete';
 
-/** Bookings listed in one card; Slack allows 50 blocks in a message. */
+/** Bookings listed in one card, over all its years; Slack allows 50 blocks in a message. */
 const MAX_LISTED = 35;
 
 /**
@@ -87,49 +87,91 @@ export const comingText = (calendar, today) =>
     .join(' · ');
 
 /**
- * Someone's holidays in a year: the balance, the bookings with Delete buttons, and the next public holidays.
+ * The years a holiday card shows: the one asked for; else this year, the next one when something is booked in it,
+ * and the year of a booking just made or deleted.
+ * @param {HolidayEntry[]} entries
+ * @param {string} today - `YYYY-MM-DD`
+ * @param {{ year?: number, entry?: Pick<HolidayEntry, 'from'> | null }} [about]
+ * @returns {number[]}
+ */
+export function cardYears(entries, today, { year, entry } = {}) {
+  if (year) return [year];
+  const thisYear = Number(today.slice(0, 4));
+  const years = new Set([thisYear]);
+  if (entriesIn(entries, thisYear + 1).length) years.add(thisYear + 1);
+  if (entry) years.add(Number(entry.from.slice(0, 4)));
+  return [...years].sort((a, b) => a - b);
+}
+
+/**
+ * Someone's holidays in one or more years: each year's balance and bookings with Delete buttons, then the next
+ * public holidays. A booking that runs into another year shown is listed in both, with the days of each.
  * @param {import('../../utils/holiday-store.js').HolidayPerson} person
- * @param {Calendar} calendar - from yearCalendar()
- * @param {number} year
+ * @param {Calendar} calendar - from yearCalendar() for the last of the years
+ * @param {number[]} years - from cardYears()
  * @param {string} today - `YYYY-MM-DD`
  * @param {string} [note] - what was just done, shown first
  * @returns {{ text: string, blocks: Block[] }}
  */
-export function holidayCard(person, calendar, year, today, note) {
-  const balance = yearBalance(person.settings, person.entries, calendar, year, today);
-  const inYear = entriesIn(person.entries, year);
-  const listed = inYear.slice(-MAX_LISTED);
+export function holidayCard(person, calendar, years, today, note) {
+  const perYear = Math.floor(MAX_LISTED / years.length);
+  const shown = years.map((year) => ({
+    year,
+    balance: yearBalance(person.settings, person.entries, calendar, year, today),
+    inYear: entriesIn(person.entries, year),
+  }));
   const next = comingText(calendar, today);
   return {
-    text: `Holidays ${year}: ${daysText(balance.left)} left`,
+    text: `Holidays ${shown.map(({ year, balance }) => `${year}: ${daysText(balance.left)} left`).join(' · ')}`,
     blocks: [
       ...(note ? [section(note)] : []),
-      section(`:palm_tree: *Holidays ${year}* · ${person.settings.region}\n${balanceText(balance, today)}`),
-      ...listed.map(
-        (e) =>
-          /** @type {Block} */ ({
-            ...section(
-              `${e.kind === 'sick' ? ':face_with_thermometer:' : e.to < today ? ':white_check_mark:' : ':airplane:'} ${entryText(e, person, calendar, year)}`,
-            ),
-            accessory: {
-              type: 'button',
-              action_id: HOLIDAY_DELETE_ACTION,
-              value: e.id,
-              text: { type: 'plain_text', text: 'Delete' },
-            },
-          }),
-      ),
-      ...(inYear.length > listed.length ? [context(`Only the last ${MAX_LISTED} bookings are listed.`)] : []),
-      ...(!inYear.length
-        ? [
-            context(
-              `Nothing booked in ${year}. Book with \`holiday 21.12. - 31.12. Family trip\` (the note is optional).`,
-            ),
-          ]
-        : []),
+      ...shown.flatMap(({ year, balance, inYear }, i) => [
+        ...(i ? [/** @type {Block} */ ({ type: 'divider' })] : []),
+        ...yearBlocks(person, calendar, year, balance, inYear, today, perYear),
+      ]),
       ...(next ? [context(`Next public holidays: ${next}`)] : []),
     ],
   };
+}
+
+/**
+ * One year of a holiday card: its balance and its bookings, each with a Delete button.
+ * @param {import('../../utils/holiday-store.js').HolidayPerson} person
+ * @param {Calendar} calendar
+ * @param {number} year
+ * @param {import('../../utils/holidays.js').YearBalance} balance
+ * @param {HolidayEntry[]} inYear
+ * @param {string} today
+ * @param {number} max - bookings listed at most
+ * @returns {Block[]}
+ */
+function yearBlocks(person, calendar, year, balance, inYear, today, max) {
+  const listed = inYear.slice(-max);
+  return [
+    section(`:palm_tree: *Holidays ${year}* · ${person.settings.region}\n${balanceText(balance, today)}`),
+    ...listed.map(
+      (e) =>
+        /** @type {Block} */ ({
+          ...section(
+            `${e.kind === 'sick' ? ':face_with_thermometer:' : e.to < today ? ':white_check_mark:' : ':airplane:'} ${entryText(e, person, calendar, year)}`,
+          ),
+          accessory: {
+            type: 'button',
+            action_id: HOLIDAY_DELETE_ACTION,
+            value: e.id,
+            text: { type: 'plain_text', text: 'Delete' },
+          },
+        }),
+    ),
+    ...(inYear.length > listed.length ? [context(`Only the last ${max} bookings are listed.`)] : []),
+    ...(!inYear.length
+      ? [
+          context(
+            `Nothing booked in ${year}. Book with \`holiday 21.12. - 31.12. Family trip\` (the note is optional).`,
+          ),
+        ]
+      : []),
+  ];
 }
 
 /**

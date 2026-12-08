@@ -196,6 +196,22 @@ describe('holiday commands', () => {
     assert.match(await run('holidays 2027'), /Thu, 30 Dec 2027 – Tue, 4 Jan 2028 · 4 days \(2 days in 2027\)/);
   });
 
+  it('shows this year and the next one, when something is booked in it, each booking with its Delete button', async (t) => {
+    fakeNager(t);
+    const card = await run('holidays');
+    const message = client.chat.postMessage.mock.calls.at(-1)?.arguments[0];
+    assert.match(message.text, /^Holidays 2026: .* left · 2027: .* left$/);
+    assert.match(
+      card,
+      /\*Holidays 2026\*[\s\S]*Mon 21 Dec – Thu, 31 Dec 2026[\s\S]*\*Holidays 2027\*[\s\S]*Thu 28 Jan/,
+    );
+    assert.strictEqual(message.blocks.filter((/** @type {any} */ b) => b.type === 'divider').length, 1);
+    const buttons = message.blocks.filter((/** @type {any} */ b) => b.accessory?.action_id === 'holiday_delete');
+    assert.strictEqual(buttons.length, 3, 'one in 2026, two in 2027');
+    const one = await run('holidays 2027');
+    assert.doesNotMatch(one, /Holidays 2026/, 'a year asked for is shown alone');
+  });
+
   it('runs only for owners, through the owner commands', async () => {
     const ran = await runOwnerCommand(
       /** @type {any} */ ({

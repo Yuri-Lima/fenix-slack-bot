@@ -3,11 +3,11 @@ import { errorText } from '../../utils/helpers.js';
 import { addEntry, correctCalendar, holidaysOf, saveSettings } from '../../utils/holiday-store.js';
 import { isNote, REGION_CODE } from '../../utils/holidays.js';
 import { localDay, parseDay } from '../../utils/time.js';
-import { bookingText, calendarCard, holidayCard } from '../views/holiday-builder.js';
+import { bookingText, calendarCard, cardYears, holidayCard } from '../views/holiday-builder.js';
 import { commandText } from './command-text.js';
 
 // Owner commands for tracking one's own holidays, run in code (no AI tokens):
-//   holidays [2027]                                   the year's balance and bookings
+//   holidays [2027]                                   this year's balance and bookings, and next year's when booked
 //   holiday 21.12. - 31.12. | holiday 24.12. half     book days off, with an optional note after the days:
 //   holiday 28.12. - 5.1. Andorra family trip
 //   sick 2.3. - 4.3.                                  days of sick leave, which give the holiday back
@@ -252,16 +252,16 @@ export async function handleHolidayCommand({ client, userId, command, dm, reply,
       return answer(calendarCard(await holidayCalendar(person.settings, [year], now), person.settings, year));
     }
     if (command.action === 'show') {
-      const year = command.year ?? thisYear;
-      return answer(holidayCard(person, await yearCalendar(person.settings, year, now), year, today));
+      const years = cardYears(person.entries, today, { year: command.year });
+      return answer(holidayCard(person, await yearCalendar(person.settings, Math.max(...years), now), years, today));
     }
     const booked = addEntry(userId, command, now);
     if ('error' in booked) return answer({ text: `:warning: ${booked.error}` });
     const after = /** @type {import('../../utils/holiday-store.js').HolidayPerson} */ (holidaysOf(userId));
-    const year = Number(command.from.slice(0, 4));
+    const years = cardYears(after.entries, today, { entry: booked.entry });
     const what = command.kind === 'sick' ? 'Sick leave noted' : 'Booked';
     const done = `:white_check_mark: ${what}: ${bookingText(booked.entry)}.`;
-    return answer(holidayCard(after, await yearCalendar(after.settings, year, now), year, today, done));
+    return answer(holidayCard(after, await yearCalendar(after.settings, Math.max(...years), now), years, today, done));
   } catch (e) {
     return answer({ text: `:warning: ${errorText(e)}. Try again in a moment.` });
   }
