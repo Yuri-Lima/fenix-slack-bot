@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { dropExpired } from './expiry.js';
+import { sharingWith } from './holiday-store.js';
 import { HAS_PASSWORD } from './password-request.js';
 
 /**
@@ -19,6 +20,16 @@ export function isOwner(userId) {
  */
 export function isAllowed(userId) {
   return isOwner(userId) || config.allowedUserIds.includes(userId);
+}
+
+/**
+ * May ask Fenix only about holidays an owner shared with them (`holidays share`), in their DM with it: not allowed
+ * otherwise, and their agent gets the `shared_holidays` tool alone. They still pass the input filter.
+ * @param {string} userId
+ * @returns {boolean}
+ */
+export function isHolidayReader(userId) {
+  return !isAllowed(userId) && sharingWith(userId).some(isOwner);
 }
 
 // Term lists accept plurals (`keys?`), and path fragments that start with `.`,
@@ -144,10 +155,11 @@ export const GENERIC_ERROR_MESSAGE = `:warning: Something went wrong. Please try
  * @param {string} userId
  * @param {string} text
  * @param {{ warn: (message: string) => void }} logger
+ * @param {{ dm?: boolean }} [where] - dm: the request came in a DM with Fenix, where holiday readers may ask
  * @returns {GateResult | null}
  */
-export function screenRequest(userId, text, logger) {
-  const gate = gateRequest(userId, text);
+export function screenRequest(userId, text, logger, where = {}) {
+  const gate = gateRequest(userId, text, where);
   if (gate && gate.verdict !== 'clean') {
     // Never the text: it may hold the very secret it was stopped for
     logger.warn(`Input guard: user=${userId} verdict=${gate.verdict} strikes=${gate.strikes} length=${text.length}`);
@@ -159,12 +171,14 @@ export function screenRequest(userId, text, logger) {
  * Single entry point for request screening, run before the agent. Owners pass
  * straight through. Everyone else is screened by the input guard first
  * (blocked users, credential/infra probes, prompt injection, with strikes),
- * and a clean request proceeds for users on `allowedUserIds`; anyone else gets the access-denied reply.
+ * and a clean request proceeds for users on `allowedUserIds`, and in a DM for holiday readers (isHolidayReader);
+ * anyone else gets the access-denied reply.
  * @param {string} userId
  * @param {string} text
+ * @param {{ dm?: boolean }} [where]
  * @returns {GateResult | null} null when the request may proceed to the agent
  */
-export function gateRequest(userId, text) {
+export function gateRequest(userId, text, { dm = false } = {}) {
   if (isOwner(userId)) return null;
   if (isBlocked(userId)) return { reply: MESSAGES.blocked, verdict: 'clean', strikes: 0 };
 
@@ -173,5 +187,6 @@ export function gateRequest(userId, text) {
     const count = addStrike(userId);
     return { reply: count >= MAX_STRIKES ? MESSAGES.blocked : MESSAGES[verdict], verdict, strikes: count };
   }
-  return isAllowed(userId) ? null : { reply: ACCESS_DENIED_MESSAGE, verdict, strikes: 0 };
+  const may = isAllowed(userId) || (dm && isHolidayReader(userId));
+  return may ? null : { reply: ACCESS_DENIED_MESSAGE, verdict, strikes: 0 };
 }

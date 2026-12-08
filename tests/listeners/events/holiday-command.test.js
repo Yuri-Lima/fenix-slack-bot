@@ -423,12 +423,13 @@ describe('shared holidays', () => {
     return { text: r.content[0].text, isError: Boolean(r.isError) };
   };
 
-  it('are shared by the owner, and say when the person may not ask Fenix yet', async () => {
-    assert.match(await run('holidays share <@U0STRANGER>'), /can now ask Fenix[\s\S]*may not ask Fenix yet/);
+  it('are shared by the owner, who is told what the person may see', async () => {
+    assert.match(await run('holidays share <@U0STRANGER>'), /can now ask Fenix[\s\S]*about nothing else/);
     await run('holidays unshare <@U0STRANGER>');
-    const shared = await run(`holidays share <@${READER}>`);
-    assert.match(shared, /Yuri can now ask Fenix, in a DM with it, about your holidays/);
-    assert.doesNotMatch(shared, /may not ask/);
+    assert.match(
+      await run(`holidays share <@${READER}>`),
+      /Yuri can now ask Fenix, in a DM with it, about your holidays/,
+    );
     assert.match(
       await run('holidays settings'),
       /Shared with Yuri: they can ask Fenix about them, never your sick leave/,

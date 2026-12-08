@@ -2,7 +2,6 @@ import { holidayCalendar, knownRegion, yearCalendar } from '../../integrations/p
 import { errorText } from '../../utils/helpers.js';
 import { addEntry, correctCalendar, holidaysOf, saveSettings, shareHolidays } from '../../utils/holiday-store.js';
 import { isNote, REGION_CODE } from '../../utils/holidays.js';
-import { isAllowed } from '../../utils/input-guard.js';
 import { escapeSlack, resolveUserName, userIdIn } from '../../utils/slack.js';
 import { localDay, parseDay } from '../../utils/time.js';
 import { bookingText, calendarCard, cardYears, holidayCard } from '../views/holiday-builder.js';
@@ -265,10 +264,9 @@ export async function handleHolidayCommand({ client, userId, command, dm, reply,
       return answer({
         text:
           `:handshake: ${name} can now ask Fenix, in a DM with it, about your holidays: days left, taken and planned, ` +
-          'and your days off with their notes. Never your sick leave, and nothing can be booked or deleted. ' +
-          `Stop it with \`holidays unshare\` and their mention.${
-            isAllowed(readerId) ? '' : `\n:warning: ${name} may not ask Fenix yet: add them to allowedUserIds.`
-          }`,
+          'and your days off with their notes. Never your sick leave, nothing can be booked or deleted, and unless ' +
+          'they are on allowedUserIds they can ask Fenix about nothing else. Stop it with `holidays unshare` and ' +
+          'their mention.',
       });
     }
     if (command.action === 'correct') {

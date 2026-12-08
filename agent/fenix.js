@@ -388,6 +388,11 @@ function contentBlock(a) {
   return { type: 'document', source, title: a.name, ...(a.note && { context: `Fenix read ${a.note}.` }) };
 }
 
+/** What a holiday reader's prompt says: they may ask about the holidays shared with them and nothing else. */
+const HOLIDAYS_ONLY =
+  'the sender may ask only about the holidays colleagues shared with them (shared_holidays); for anything else, ' +
+  'say you can only help with those';
+
 /**
  * The prompt for one user message: stamped with who sent it and when (so "yesterday" and times in
  * screenshots can be resolved) and, for an owner with `ownerTitle` set, how to address them; both kept out of
@@ -395,14 +400,20 @@ function contentBlock(a) {
  * as document blocks titled with their file name.
  * @param {string} text
  * @param {import('../utils/slack.js').SlackAttachment[]} attachments
- * @param {{ nowSec?: number, addressAs?: string | null, sender?: string }} [options] - sender: their display name
+ * @param {{ nowSec?: number, addressAs?: string | null, sender?: string, holidaysOnly?: boolean }} [options] - sender:
+ *   their display name; holidaysOnly: a holiday reader, who may ask about nothing else
  * @returns {string | AsyncIterable<import('@anthropic-ai/claude-agent-sdk').SDKUserMessage>}
  */
-export function buildPrompt(text, attachments, { nowSec = Date.now() / 1000, addressAs = null, sender } = {}) {
+export function buildPrompt(
+  text,
+  attachments,
+  { nowSec = Date.now() / 1000, addressAs = null, sender, holidaysOnly = false } = {},
+) {
   // A display name is what someone chose to be called, so it cannot end the stamp or say more than a name
   const by = sender ? ` by ${clip(sender.replace(/[^\p{L}\p{N}.,'-]+/gu, ' ').trim(), 60)}` : '';
   const title = addressAs ? ` · address the sender as "${addressAs}"` : '';
-  const stamped = `[Sent ${dayLabel(nowSec, { year: true })}, ${clock(nowSec)} ${config.timeZone}${by}${title}]\n${text}`;
+  const only = holidaysOnly ? ` · ${HOLIDAYS_ONLY}` : '';
+  const stamped = `[Sent ${dayLabel(nowSec, { year: true })}, ${clock(nowSec)} ${config.timeZone}${by}${title}${only}]\n${text}`;
   if (attachments.length === 0) return stamped;
   /** @type {import('@anthropic-ai/claude-agent-sdk').SDKUserMessage} */
   const message = {
@@ -433,6 +444,8 @@ export function buildPrompt(text, attachments, { nowSec = Date.now() / 1000, add
 export async function runFenixAgent(text, sessionId, deps, { attachments = [], threadTotals = null } = {}) {
   const startedAt = Date.now();
   const owner = isOwner(deps.userId);
+  // Let through only for holidays an owner shared with them (isHolidayReader): that one tool, and a short run
+  const holidaysOnly = !isAllowed(deps.userId);
   /**
    * @param {import('../utils/usage-store.js').UsageRecord['outcome']} outcome
    * @param {Partial<import('../utils/usage-store.js').UsageRecord>} [extra]
@@ -576,7 +589,7 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
     );
   }
 
-  const agentTools = [...closureTools, ...READ_TOOLS];
+  const agentTools = holidaysOnly ? createSharedHolidayTools(deps, isOwner) : [...closureTools, ...READ_TOOLS];
   /** @type {Record<string, any>} */
   const mcpServers = {
     [TOOL_SERVER]: createSdkMcpServer({ name: TOOL_SERVER, version: '1.0.0', tools: agentTools }),
@@ -591,7 +604,7 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
     // No built-in tool (files, shell, web, subagents): allowedTools only skips permission prompts, it removes nothing
     tools: [],
     permissionMode: 'bypassPermissions',
-    maxTurns: 15,
+    maxTurns: holidaysOnly ? 4 : 15,
     // Counts only this reply's spend, even in a resumed session
     ...(budget.maxUsd !== undefined && { maxBudgetUsd: budget.maxUsd }),
     settingSources: [],
@@ -632,6 +645,7 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
     const prompt = buildPrompt(text, attachments, {
       addressAs: owner ? config.ownerTitle : null,
       sender: deps.userName,
+      holidaysOnly,
     });
     try {
       for await (const message of query({ prompt, options: { ...options, abortController: ac } })) {

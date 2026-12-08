@@ -1,7 +1,7 @@
 import { config } from '../../config.js';
 import { sessionStore } from '../../thread-context/index.js';
 import { errorText } from '../../utils/helpers.js';
-import { GENERIC_ERROR_MESSAGE, isAllowed, screenRequest } from '../../utils/input-guard.js';
+import { GENERIC_ERROR_MESSAGE, isAllowed, isHolidayReader, screenRequest } from '../../utils/input-guard.js';
 import { mayHoldPassword, PASSWORD_TEXT } from '../../utils/password-request.js';
 import { isUserMessage, resolveUserName } from '../../utils/slack.js';
 import { replyWithAgent } from '../reply-with-agent.js';
@@ -83,13 +83,13 @@ export async function handleMessage({ client, context, event, logger, say, saySt
     });
     if (answered) return;
 
-    // Forward DMs from people without access to the admin DM channel
-    if (!isAllowed(userId)) {
+    // Forward DMs from people without access to the admin DM channel (holiday readers ask about a shared calendar)
+    if (!isAllowed(userId) && !isHolidayReader(userId)) {
       forwardDmToOwner(client, event, logger);
     }
 
     // Input guard + access gate: non-owners get a guard warning or the access-denied reply instead of the agent
-    const gate = screenRequest(userId, text, logger);
+    const gate = screenRequest(userId, text, logger, { dm: true });
     if (gate) {
       await say({ text: gate.reply, thread_ts: threadTs });
       return;
