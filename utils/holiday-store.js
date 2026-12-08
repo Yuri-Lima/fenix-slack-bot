@@ -58,6 +58,7 @@ export function saveSettings(userId, changes, now = new Date()) {
     ...changes,
     ...(changes.carried && { carried: { ...known?.settings.carried, ...changes.carried } }),
     ...(changes.takenBefore && { takenBefore: { ...known?.settings.takenBefore, ...changes.takenBefore } }),
+    ...(changes.extraDays && { extraDays: { ...known?.settings.extraDays, ...changes.extraDays } }),
   };
   if (!settings.daysPerYear || !settings.region) {
     return { error: 'Say how many days a year you get and your region, e.g. `holidays settings 28 days ES-AS`.' };

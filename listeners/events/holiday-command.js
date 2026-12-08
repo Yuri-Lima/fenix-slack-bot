@@ -13,7 +13,7 @@ import { commandText } from './command-text.js';
 //   holidays calendar [2027]                          the year's public holidays
 //   holidays add 16.8.2027 Asunción | holidays remove 15.8.2027   correct the calendar (the town's days, moves)
 //   holidays settings 28 days ES-AS [carry 31.03. | carry none] [since 1.3.2026] [from 2027] [carried 5 [in 2027]]
-//                     [taken 20 [in 2026]] [workdays mon-fri]
+//                     [taken 20 [in 2026]] [extra 2 [in 2026]] [workdays mon-fri]
 // The answer always goes to the owner's DM with Fenix, since it is theirs alone. A message that only starts like a
 // command ("holiday season is coming") goes to the agent.
 
@@ -30,12 +30,13 @@ const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 /** Letters, digits and plain punctuation, so a name is never a mention, link or formatting. */
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} .,'()-]{0,59}$/u;
 /** Words a settings command starts with; anything else after "holidays settings" is a sentence. */
-const SETTING_START = /^(\d|[a-z]{2}(-|$)|carry|since|from|carried|taken|workdays)/i;
+const SETTING_START = /^(\d|[a-z]{2}(-|$)|carry|since|from|carried|taken|extra|workdays)/i;
 
 const HOLIDAY_HELP =
   'Try `holidays`, `holiday 21.12. - 31.12.`, `holiday 24.12. half`, `sick 2.3. - 4.3.`, `holidays calendar`, ' +
   '`holidays add 1.6.2027 Fiesta local`, `holidays remove 15.8.2027` or `holidays settings 28 days ES-AS` (with ' +
-  '`carry 31.03.` or `carry none`, `since 1.3.2026`, `from 2027`, `carried 5`, `taken 20`, `workdays mon-fri`).';
+  '`carry 31.03.` or `carry none`, `since 1.3.2026`, `from 2027`, `carried 5`, `taken 20`, `extra 2` for public\n' +
+  'holidays you worked, `workdays mon-fri`).';
 
 /**
  * @typedef {{ action: 'show', year?: number } | { action: 'calendar', year?: number }
@@ -103,9 +104,9 @@ function parseSettings(text, today) {
     } else if (word === 'from' && /^20\d\d$/.test(next)) {
       changes.firstYear = Number(next);
       i++;
-    } else if ((word === 'carried' || word === 'taken') && amount !== null) {
+    } else if ((word === 'carried' || word === 'taken' || word === 'extra') && amount !== null) {
       const year = yearAfter(i + 2);
-      const key = word === 'carried' ? 'carried' : 'takenBefore';
+      const key = word === 'carried' ? 'carried' : word === 'taken' ? 'takenBefore' : 'extraDays';
       changes[key] = { [year ?? today.slice(0, 4)]: amount };
       i += year ? 3 : 1;
     } else if (word === 'workdays' && parseWeekdays(next)) {
@@ -178,6 +179,7 @@ function settingsText(s, thisYear) {
     `Tracked from ${s.firstYear}.${s.since ? ` Started on ${s.since}.` : ''}`,
     ...set(s.carried, 'Carried into'),
     ...set(s.takenBefore, 'Taken before Fenix in'),
+    ...set(s.extraDays, 'Extra days in'),
     fresh
       ? `:point_right: If you already took holidays in ${thisYear}, say how many: \`holidays settings taken 20\`. ` +
         `Or start with next year: \`holidays settings from ${thisYear + 1} carried 5\`.`

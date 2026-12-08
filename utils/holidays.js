@@ -19,6 +19,8 @@ import { addDays, isDay, weekdayOf } from './time.js';
  * @property {string} [since] - first day at the job, `YYYY-MM-DD`; that year's allowance is pro rata
  * @property {Record<string, number>} [carried] - days carried into a year, set by hand (the first year)
  * @property {Record<string, number>} [takenBefore] - days of a year taken before they were tracked in Fenix
+ * @property {Record<string, number>} [extraDays] - days a year gives beyond the allowance, e.g. for public holidays
+ *   worked
  */
 
 /**
@@ -161,7 +163,8 @@ export function allowanceIn(settings, year) {
  *
  * @typedef {Object} YearBalance
  * @property {number} year
- * @property {number} allowance - this year's own days
+ * @property {number} allowance - this year's own days: the allowance and the extra days
+ * @property {number} extra - days given beyond the allowance
  * @property {UsedLot[]} carried - days carried in, by deadline, with what this year used of them
  * @property {number} owed - days the year before used beyond what it had, taken from this one
  * @property {number} takenBefore - days taken before they were tracked in Fenix
@@ -246,7 +249,8 @@ function oneYear(settings, entries, calendar, year, today, lots, owed) {
     own += rest;
   }
   const takenBefore = settings.takenBefore?.[String(year)] ?? 0;
-  const allowance = allowanceIn(settings, year);
+  const extra = settings.extraDays?.[String(year)] ?? 0;
+  const allowance = allowanceIn(settings, year) + extra;
   const left = allowance - own - takenBefore - owed;
   const total = sum(days.values());
   const taken = sum([...days].filter(([day]) => day <= today).map(([, n]) => n));
@@ -264,7 +268,7 @@ function oneYear(settings, entries, calendar, year, today, lots, owed) {
   const sickDays = sum(
     [...sickLeave(entries)].filter(([day]) => inYear(day) && isWorkingDay(day, settings, calendar)).map(([, n]) => n),
   );
-  return { year, allowance, carried, owed, takenBefore, taken, planned: total - taken, left, sickDays, carryOn };
+  return { year, allowance, extra, carried, owed, takenBefore, taken, planned: total - taken, left, sickDays, carryOn };
 }
 
 /**

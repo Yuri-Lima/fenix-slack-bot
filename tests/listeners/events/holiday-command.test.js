@@ -58,7 +58,7 @@ describe('parseHolidayCommand', () => {
     assert.deepStrictEqual(parse('holidays remove 15.8.2027'), { action: 'correct', day: '2027-08-15', name: null });
     assert.deepStrictEqual(
       parse(
-        'holidays settings 28 days es-as carry 31.03. since 1.3.2024 from 2027 carried 3 in 2027 taken 20 workdays mon-fri',
+        'holidays settings 28 days es-as carry 31.03. since 1.3.2024 from 2027 carried 3 in 2027 taken 20 extra 2 workdays mon-fri',
       ),
       {
         action: 'settings',
@@ -70,6 +70,7 @@ describe('parseHolidayCommand', () => {
           firstYear: 2027,
           carried: { 2027: 3 },
           takenBefore: { 2026: 20 },
+          extraDays: { 2026: 2 },
           workdays: [1, 2, 3, 4, 5],
         },
       },

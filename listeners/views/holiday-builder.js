@@ -52,7 +52,7 @@ export function entryText(e, { settings, entries }, calendar, year) {
  */
 export function balanceText(b, today) {
   const lines = [
-    `*${daysText(b.left)}* left of ${daysText(b.allowance)}${b.left < 0 ? ' :warning: booked more than you have' : ''}`,
+    `*${daysText(b.left)}* left of ${daysText(b.allowance)}${b.extra ? ` (${daysText(b.extra)} extra)` : ''}${b.left < 0 ? ' :warning: booked more than you have' : ''}`,
     `Taken ${daysText(b.taken)}${b.takenBefore ? ` (and ${daysText(b.takenBefore)} before Fenix)` : ''} · planned ${daysText(b.planned)}${b.sickDays ? ` · sick leave ${daysText(b.sickDays)}` : ''}`,
   ];
   if (b.owed) lines.push(`${daysText(b.owed)} booked beyond ${b.year - 1}'s days, taken from these`);

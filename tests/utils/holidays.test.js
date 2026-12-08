@@ -113,6 +113,17 @@ describe('a year', () => {
     assert.deepStrictEqual([y2027.carried[0].days, y2027.left], [5, 28], 'nothing from 2026 but what was set');
   });
 
+  it('adds extra days, such as public holidays worked, to the year and what it carries on', () => {
+    const b = yearBalance(
+      { ...settings, extraDays: { 2026: 2 } },
+      [entry('2026-08-03', '2026-08-07')],
+      calendar,
+      2026,
+      '2026-12-07',
+    );
+    assert.deepStrictEqual([b.allowance, b.extra, b.left, b.carryOn[0].days], [30, 2, 25, 25]);
+  });
+
   it('takes an overbooked year out of the next', () => {
     const y2027 = yearBalance(settings, [entry('2026-01-05', '2026-03-06')], calendar, 2027, '2027-01-02');
     assert.deepStrictEqual([y2027.owed, y2027.left, y2027.carried.length], [17, 11, 0]); // 2026: 45 of 28
