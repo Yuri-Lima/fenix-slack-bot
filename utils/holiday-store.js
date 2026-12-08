@@ -137,6 +137,31 @@ export function removeEntry(userId, id) {
 }
 
 /**
+ * Let someone ask Fenix about a person's holidays (their balance and days off, never their sick leave), or stop it.
+ * @param {string} userId - whose holidays
+ * @param {string} readerId
+ * @param {boolean} shared
+ * @returns {HolidayPerson | null} null when they have not set up their holidays
+ */
+export function shareHolidays(userId, readerId, shared) {
+  const person = holidaysOf(userId);
+  if (!person) return null;
+  const others = (person.settings.sharedWith ?? []).filter((id) => id !== readerId);
+  const sharedWith = shared ? [...others, readerId] : others;
+  const after = { ...person, settings: { ...person.settings, sharedWith } };
+  store.set({ ...store.get(), [userId]: after });
+  return after;
+}
+
+/**
+ * The people who share their holidays with someone.
+ * @param {string} readerId
+ * @returns {string[]} user IDs
+ */
+export const sharingWith = (readerId) =>
+  holidayPeople().filter((id) => holidaysOf(id)?.settings.sharedWith?.includes(readerId));
+
+/**
  * Note a reminder as sent; false when it was sent before.
  * @param {string} userId
  * @param {string} key

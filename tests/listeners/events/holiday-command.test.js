@@ -8,9 +8,12 @@ config.dataDir = `${config.dataDir}/holiday-command-test`;
 const { handleHolidayDelete } = await import('../../../listeners/actions/holiday-buttons.js');
 const { handleHolidayCommand, parseHolidayCommand } = await import('../../../listeners/events/holiday-command.js');
 const { runOwnerCommand } = await import('../../../listeners/events/owner-commands.js');
-const { addEntry, holidaysOf, removeEntry, saveSettings } = await import('../../../utils/holiday-store.js');
+const { addEntry, holidaysOf, removeEntry, saveSettings, shareHolidays } = await import(
+  '../../../utils/holiday-store.js'
+);
 const { dueReminders, startHolidayReminders } = await import('../../../utils/holiday-reminders.js');
-const { createHolidayTools } = await import('../../../agent/tools/holidays.js');
+const { createHolidayTools, createSharedHolidayTools } = await import('../../../agent/tools/holidays.js');
+const { isOwner } = await import('../../../utils/input-guard.js');
 const { takeAction } = await import('../../../utils/pending-actions.js');
 const { fakeNager } = await import('../../fixtures/holidays.js');
 
@@ -105,6 +108,16 @@ describe('parseHolidayCommand', () => {
       },
     );
     assert.strictEqual(parse('holidays settings 28 days Oviedo')?.action, 'invalid');
+    assert.deepStrictEqual(parse('holidays share <@U0READER|dennes>'), {
+      action: 'share',
+      readerId: 'U0READER',
+      shared: true,
+    });
+    assert.deepStrictEqual(parse('holidays unshare U0READER'), {
+      action: 'share',
+      readerId: 'U0READER',
+      shared: false,
+    });
   });
 
   it('leaves sentences to the agent', () => {
@@ -118,6 +131,7 @@ describe('parseHolidayCommand', () => {
       'holiday 21.12. to Andorra',
       'holidays settings are confusing, can you explain them?',
       'holidays add a reminder for me',
+      'holidays share with my boss',
       'holidays add 18.5.2027 <!channel>',
       'holidays 1999',
       `holiday ${' '.repeat(40_000)}x`,
@@ -383,5 +397,62 @@ describe('holiday reminders', () => {
     assert.strictEqual(client.chat.postMessage.mock.calls.length, sent, 'nothing twice');
     assert.ok(client.chat.postMessage.mock.calls.every((c) => c.arguments[0].channel === OWNER));
     assert.strictEqual(logger.error.mock.callCount(), 0);
+  });
+});
+
+describe('shared holidays', () => {
+  const READER = 'U0ALLOWED';
+  const postMessage = mock.fn(async (/** @type {any} */ _m) => ({ ok: true }));
+  const client = { chat: { postMessage }, users: { info: async () => ({ user: { real_name: 'Yuri' } }) } };
+  const readerDm = /** @type {any} */ ({ client, channelId: 'D9', threadTs: '1.0', userId: READER });
+  const run = async (/** @type {string} */ text) => {
+    const command = /** @type {any} */ (parseHolidayCommand(text, TODAY));
+    await handleHolidayCommand({
+      client: /** @type {any} */ (client),
+      userId: OWNER,
+      command,
+      dm: { channel: 'D1' },
+      reply: async () => {},
+      now: NOW,
+    });
+    return postMessage.mock.calls.at(-1)?.arguments[0].text;
+  };
+  const ask = async (/** @type {object} */ args = {}) => {
+    const [tool] = createSharedHolidayTools(readerDm, isOwner);
+    const r = await /** @type {any} */ (tool).handler(args, {});
+    return { text: r.content[0].text, isError: Boolean(r.isError) };
+  };
+
+  it('are shared by the owner, and say when the person may not ask Fenix yet', async () => {
+    assert.match(await run('holidays share <@U0STRANGER>'), /can now ask Fenix[\s\S]*may not ask Fenix yet/);
+    await run('holidays unshare <@U0STRANGER>');
+    const shared = await run(`holidays share <@${READER}>`);
+    assert.match(shared, /Yuri can now ask Fenix, in a DM with it, about your holidays/);
+    assert.doesNotMatch(shared, /may not ask/);
+    assert.match(
+      await run('holidays settings'),
+      /Shared with Yuri: they can ask Fenix about them, never your sick leave/,
+    );
+    assert.deepStrictEqual(holidaysOf(OWNER)?.settings.sharedWith, [READER]);
+    assert.match(await run(`holidays share <@${OWNER}>`), /your own holidays/);
+  });
+
+  it('can be read in their DM only, without the sick leave', async (t) => {
+    fakeNager(t);
+    addEntry(OWNER, { kind: 'sick', from: '2027-03-01', to: '2027-03-02' }, NOW);
+    const { text, isError } = await ask({ person: 'yuri', year: 2027 });
+    assert.ok(!isError, text);
+    assert.match(text, /^Today is \d{4}-\d\d-\d\d\. Sick leave is not shared\./);
+    assert.match(text, /Yuri's holidays 2027 \(ES-AS\):[\s\S]*Thu 28 Jan – Tue, 2 Feb 2027 · 4 days/);
+    assert.doesNotMatch(text, /Mon 1 Mar|sick leave \d|art\. 38/i);
+    assert.match((await ask({ person: 'Dana' })).text, /has not shared their holidays\. Shared with them: Yuri/);
+    assert.deepStrictEqual(createSharedHolidayTools({ ...readerDm, channelId: 'C0PUBLIC' }, isOwner), []);
+    assert.deepStrictEqual(createSharedHolidayTools({ ...readerDm, userId: 'U0OTHER' }, isOwner), []);
+  });
+
+  it('stop when unshared, and never come from someone who is not an owner', async () => {
+    shareHolidays('U0FORMEROWNER', READER, true);
+    await run(`holidays unshare <@${READER}>`);
+    assert.deepStrictEqual(createSharedHolidayTools(readerDm, isOwner), [], 'unshared, and the other is no owner');
   });
 });

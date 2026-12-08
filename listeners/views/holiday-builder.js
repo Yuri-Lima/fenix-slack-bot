@@ -55,16 +55,17 @@ export function entryText(e, { settings, entries }, calendar, year) {
  * A year's balance in a few lines.
  * @param {import('../../utils/holidays.js').YearBalance} b
  * @param {string} today
+ * @param {{ sick?: boolean }} [show] - sick: false for someone they shared their holidays with, who never sees it
  */
-export function balanceText(b, today) {
+export function balanceText(b, today, { sick = true } = {}) {
   const lines = [
     `*${daysText(b.left)}* left of ${daysText(b.allowance)}${b.extra ? ` (${daysText(b.extra)} extra)` : ''}${b.left < 0 ? ' :warning: booked more than you have' : ''}`,
-    `Taken ${daysText(b.taken)}${b.takenBefore ? ` (and ${daysText(b.takenBefore)} before Fenix)` : ''} · planned ${daysText(b.planned)}${b.sickDays ? ` · sick leave ${daysText(b.sickDays)}` : ''}`,
+    `Taken ${daysText(b.taken)}${b.takenBefore ? ` (and ${daysText(b.takenBefore)} before Fenix)` : ''} · planned ${daysText(b.planned)}${sick && b.sickDays ? ` · sick leave ${daysText(b.sickDays)}` : ''}`,
   ];
   if (b.owed) lines.push(`${daysText(b.owed)} booked beyond ${b.year - 1}'s days, taken from these`);
   for (const lot of b.carried) {
     const by = dayKeyLabel(lot.deadline, { year: true });
-    const why = lot.sick ? ' given back by sick leave (art. 38.3)' : '';
+    const why = sick && lot.sick ? ' given back by sick leave (art. 38.3)' : '';
     const state = !lot.left
       ? 'all used'
       : lot.deadline >= today

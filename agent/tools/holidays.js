@@ -1,16 +1,18 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { yearCalendar } from '../../integrations/public-holidays.js';
-import { balanceText, bookingText, daysText, entryText } from '../../listeners/views/holiday-builder.js';
+import { balanceText, bookingText, cardYears, daysText, entryText } from '../../listeners/views/holiday-builder.js';
 import { textResult, toolError } from '../../utils/helpers.js';
-import { addEntry, holidaysOf, removeEntry } from '../../utils/holiday-store.js';
+import { addEntry, holidaysOf, removeEntry, sharingWith } from '../../utils/holiday-store.js';
 import { comingHolidays, daysTaken, entriesIn, invalidEntry, overlapping, yearBalance } from '../../utils/holidays.js';
+import { resolveUserName } from '../../utils/slack.js';
 import { dayKeyLabel, localDay } from '../../utils/time.js';
 import { confirmed } from './confirmed.js';
 
 // The holiday tracker for the agent: an owner's own holidays, in their DM with Fenix only, since bookings and sick
 // leave are nobody else's business. Reading answers at once; booking and deleting wait for their Confirm click. The
-// same store and counting as the `holidays` commands.
+// same store and counting as the `holidays` commands. Someone an owner shared their holidays with (`holidays share`)
+// reads them with `shared_holidays`, in their own DM with Fenix: never the sick leave, and nothing to change.
 
 const SETUP = 'Holidays are not set up. Tell them to send `holidays settings 28 days ES-AS` (their days and region).';
 const DAY = z.string().regex(/^\d{4}-\d\d-\d\d$/);
@@ -126,6 +128,76 @@ export function createHolidayTools(deps, may) {
       },
       deps,
       may,
+    ),
+  ];
+}
+
+/**
+ * The holidays owners shared with the person an agent run works for, read only and in their DM with Fenix only. Sick
+ * leave never shows: not as bookings, not in the balance. Who shared is checked again on every call.
+ * @param {import('./confirmed.js').ConfirmDeps} deps
+ * @param {(userId: string) => boolean} isOwner - only owners track holidays; a sharer who no longer is shares nothing
+ * @returns {import('./confirmed.js').AgentTool[]}
+ */
+export function createSharedHolidayTools(deps, isOwner) {
+  const sharers = () => sharingWith(deps.userId).filter(isOwner);
+  if (!deps.channelId.startsWith('D') || !sharers().length) return [];
+  return [
+    tool(
+      'shared_holidays',
+      'The holidays of a colleague who shared them with the person you are helping: days left, taken and planned, ' +
+        'and their days off with notes. Sick leave is never included; say so if asked. Use it for questions like ' +
+        '"when is Yuri off next?" or "how many holidays does Yuri have left?".',
+      {
+        person: z
+          .string()
+          .max(100)
+          .optional()
+          .describe("The colleague's name or Slack user ID; leave out when only one shared"),
+        year: z
+          .number()
+          .int()
+          .min(2000)
+          .max(2100)
+          .optional()
+          .describe('Default: this year, and the next when days are booked in it'),
+      },
+      async ({ person, year }) => {
+        try {
+          const ids = sharers();
+          const names = await Promise.all(ids.map((id) => resolveUserName(deps.client, id)));
+          const wanted = person?.trim().toLowerCase();
+          const found = ids.filter(
+            (id, i) => !wanted || id.toLowerCase() === wanted || names[i].toLowerCase().includes(wanted),
+          );
+          if (found.length !== 1) {
+            const who = names.join(', ') || 'nobody';
+            return textResult(
+              `${found.length ? 'Ask which colleague they mean.' : 'That colleague has not shared their holidays.'} ` +
+                `Shared with them: ${who}.`,
+              !found.length,
+            );
+          }
+          const name = names[ids.indexOf(found[0])];
+          const sharer = /** @type {import('../../utils/holiday-store.js').HolidayPerson} */ (holidaysOf(found[0]));
+          const daysOff = sharer.entries.filter((e) => e.kind === 'vacation');
+          const today = localDay(new Date());
+          const years = cardYears(daysOff, today, { year });
+          const calendar = await yearCalendar(sharer.settings, Math.max(...years));
+          const perYear = years.map((y) => {
+            const balance = yearBalance(sharer.settings, sharer.entries, calendar, y, today);
+            const booked = entriesIn(daysOff, y).map((e) => `- ${entryText(e, sharer, calendar, y)}`);
+            return [
+              `${name}'s holidays ${y} (${sharer.settings.region}):`,
+              balanceText(balance, today, { sick: false }),
+              booked.length ? `Days off:\n${booked.join('\n')}` : 'No days off booked.',
+            ].join('\n');
+          });
+          return textResult(`Today is ${today}. Sick leave is not shared.\n\n${perYear.join('\n\n')}`);
+        } catch (e) {
+          return toolError('Could not read the shared holidays', e);
+        }
+      },
     ),
   ];
 }

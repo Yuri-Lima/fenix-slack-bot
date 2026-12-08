@@ -1,7 +1,9 @@
 import { holidayCalendar, knownRegion, yearCalendar } from '../../integrations/public-holidays.js';
 import { errorText } from '../../utils/helpers.js';
-import { addEntry, correctCalendar, holidaysOf, saveSettings } from '../../utils/holiday-store.js';
+import { addEntry, correctCalendar, holidaysOf, saveSettings, shareHolidays } from '../../utils/holiday-store.js';
 import { isNote, REGION_CODE } from '../../utils/holidays.js';
+import { isAllowed } from '../../utils/input-guard.js';
+import { escapeSlack, resolveUserName, userIdIn } from '../../utils/slack.js';
 import { localDay, parseDay } from '../../utils/time.js';
 import { bookingText, calendarCard, cardYears, holidayCard } from '../views/holiday-builder.js';
 import { commandText } from './command-text.js';
@@ -13,6 +15,7 @@ import { commandText } from './command-text.js';
 //   sick 2.3. - 4.3.                                  days of sick leave, which give the holiday back
 //   holidays calendar [2027]                          the year's public holidays
 //   holidays add 16.8.2027 Asunción | holidays remove 15.8.2027   correct the calendar (the town's days, moves)
+//   holidays share @Dennes | holidays unshare @Dennes   let someone ask Fenix about them (never the sick leave)
 //   holidays settings 28 days ES-AS [carry 31.03. | carry none] [since 1.3.2026] [from 2027] [carried 5 [in 2027]]
 //                     [taken 20 [in 2026]] [extra 2 [in 2026]] [workdays mon-fri]
 // The answer always goes to the owner's DM with Fenix, since it is theirs alone. A message that only starts like a
@@ -24,6 +27,7 @@ const SHOW = /^(?:holidays|vacaciones)(?:\s+(20\d\d|2100))?$/i;
 const CALENDAR = /^(?:holidays|vacaciones)\s+(?:calendar|calendario|festivos)(?:\s+(20\d\d|2100))?$/i;
 const CORRECT = /^(?:holidays|vacaciones)\s+(?:(add)\s+(\S+)\s+(\S.*)|(remove)\s+(\S+))$/i;
 const SETTINGS = /^(?:holidays|vacaciones)\s+settings?(?:\s+(.+))?$/i;
+const SHARE = /^(?:holidays|vacaciones)\s+(share|unshare)\s+(\S+)$/i;
 /** The kind, the days (one, or two with what is between them), "half", and a note. */
 const BOOK =
   /^(holiday|vacaciones|sick|baja)\s+(\S+(?:\s*[–—]\s*\S+|\s+(?:-|to|al|hasta)\s+\S+)?)(?:\s+(half|medio))?(?:\s+(\S.*))?$/i;
@@ -38,13 +42,14 @@ const SETTING_START = /^(\d|[a-z]{2}(-|$)|carry|since|from|carried|taken|extra|w
 const HOLIDAY_HELP =
   'Try `holidays`, `holiday 21.12. - 31.12.` (a note after the days is optional: `holiday 28.12. - 5.1. Family trip`), ' +
   '`holiday 24.12. half`, `sick 2.3. - 4.3.`, `holidays calendar`, ' +
-  '`holidays add 1.6.2027 Fiesta local`, `holidays remove 15.8.2027` or `holidays settings 28 days ES-AS` (with ' +
+  '`holidays add 1.6.2027 Fiesta local`, `holidays remove 15.8.2027`, `holidays share @Dennes` or `holidays settings 28 days ES-AS` (with ' +
   '`carry 31.03.` or `carry none`, `since 1.3.2026`, `from 2027`, `carried 5`, `taken 20`, `extra 2` for public\n' +
   'holidays you worked, `workdays mon-fri`).';
 
 /**
  * @typedef {{ action: 'show', year?: number } | { action: 'calendar', year?: number }
  *   | { action: 'correct', day: string, name: string | null }
+ *   | { action: 'share', readerId: string, shared: boolean }
  *   | { action: 'settings', changes?: Partial<import('../../utils/holidays.js').HolidaySettings> }
  *   | { action: 'book', kind: 'vacation' | 'sick', from: string, to: string, half?: true, note?: string }
  *   | { action: 'invalid', error: string }} HolidayCommand
@@ -144,6 +149,11 @@ export function parseHolidayCommand(text, today) {
     if (!day || (name !== null && !NAME.test(name))) return null;
     return { action: 'correct', day, name };
   }
+  const share = SHARE.exec(t);
+  if (share) {
+    const readerId = userIdIn(share[2]);
+    return readerId ? { action: 'share', readerId, shared: share[1].toLowerCase() === 'share' } : null;
+  }
   const settings = SETTINGS.exec(t);
   if (settings) {
     if (!settings[1]) return { action: 'settings' };
@@ -177,8 +187,9 @@ export function parseHolidayCommand(text, today) {
  * The settings in words, and what to set next when something is missing.
  * @param {import('../../utils/holidays.js').HolidaySettings} s
  * @param {number} thisYear
+ * @param {string[]} sharedNames - the names of the people they share their holidays with
  */
-function settingsText(s, thisYear) {
+function settingsText(s, thisYear, sharedNames) {
   const days = s.workdays.map((d) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d]).join(', ');
   const carry = s.carryUntil
     ? `days left at the end of a year can be taken until ${s.carryUntil.split('-').reverse().join('.')}. of the next`
@@ -192,6 +203,9 @@ function settingsText(s, thisYear) {
     ...set(s.carried, 'Carried into'),
     ...set(s.takenBefore, 'Taken before Fenix in'),
     ...set(s.extraDays, 'Extra days in'),
+    sharedNames.length
+      ? `Shared with ${sharedNames.map(escapeSlack).join(', ')}: they can ask Fenix about them, never your sick leave.`
+      : '',
     fresh
       ? `:point_right: If you already took holidays in ${thisYear}, say how many: \`holidays settings taken 20\`. ` +
         `Or start with next year: \`holidays settings from ${thisYear + 1} carried 5\`.`
@@ -237,10 +251,26 @@ export async function handleHolidayCommand({ client, userId, command, dm, reply,
       const saved = command.changes ? saveSettings(userId, command.changes, now) : holidaysOf(userId);
       if (!saved) return answer({ text: `You have not set up your holidays yet. ${HOLIDAY_HELP}` });
       if ('error' in saved) return answer({ text: saved.error });
-      return answer({ text: settingsText(saved.settings, thisYear) });
+      const names = await Promise.all((saved.settings.sharedWith ?? []).map((id) => resolveUserName(client, id)));
+      return answer({ text: settingsText(saved.settings, thisYear, names) });
     }
     const person = holidaysOf(userId);
     if (!person) return answer({ text: `Set up your holidays first. ${HOLIDAY_HELP}` });
+    if (command.action === 'share') {
+      const { readerId, shared } = command;
+      if (readerId === userId) return answer({ text: 'Those are your own holidays; you see them with `holidays`.' });
+      shareHolidays(userId, readerId, shared);
+      const name = escapeSlack(await resolveUserName(client, readerId));
+      if (!shared) return answer({ text: `:lock: ${name} can no longer ask Fenix about your holidays.` });
+      return answer({
+        text:
+          `:handshake: ${name} can now ask Fenix, in a DM with it, about your holidays: days left, taken and planned, ` +
+          'and your days off with their notes. Never your sick leave, and nothing can be booked or deleted. ' +
+          `Stop it with \`holidays unshare\` and their mention.${
+            isAllowed(readerId) ? '' : `\n:warning: ${name} may not ask Fenix yet: add them to allowedUserIds.`
+          }`,
+      });
+    }
     if (command.action === 'correct') {
       correctCalendar(userId, command.day, command.name);
       const year = Number(command.day.slice(0, 4));

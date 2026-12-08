@@ -21,6 +21,7 @@ import { addDays, isDay, weekdayOf } from './time.js';
  * @property {Record<string, number>} [takenBefore] - days of a year taken before they were tracked in Fenix
  * @property {Record<string, number>} [extraDays] - days a year gives beyond the allowance, e.g. for public holidays
  *   worked
+ * @property {string[]} [sharedWith] - Slack user IDs who may ask Fenix about these holidays (never the sick leave)
  */
 
 /**
