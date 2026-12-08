@@ -91,7 +91,7 @@ export function correctCalendar(userId, day, name) {
 /**
  * Book days off (a holiday) or record sick days.
  * @param {string} userId
- * @param {Pick<import('./holidays.js').HolidayEntry, 'kind' | 'from' | 'to' | 'half'>} booking
+ * @param {Pick<import('./holidays.js').HolidayEntry, 'kind' | 'from' | 'to' | 'half' | 'note'>} booking
  * @param {Date} [now]
  * @returns {{ entry: import('./holidays.js').HolidayEntry } | { error: string }}
  */
@@ -114,6 +114,7 @@ export function addEntry(userId, booking, now = new Date()) {
     from: booking.from,
     to: booking.to,
     ...(booking.half && { half: true }),
+    ...(booking.note && { note: booking.note }),
     createdAt: now.toISOString(),
   };
   const entries = [...person.entries, entry].sort((a, b) => a.from.localeCompare(b.from));

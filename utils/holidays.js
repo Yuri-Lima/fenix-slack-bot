@@ -30,6 +30,7 @@ import { addDays, isDay, weekdayOf } from './time.js';
  * @property {string} from - `YYYY-MM-DD`
  * @property {string} to - `YYYY-MM-DD`, the last day
  * @property {true} [half] - half a day (from and to are the same day)
+ * @property {string} [note] - what the days are for, when the person says: "Andorra family trip"
  * @property {string} createdAt - ISO time
  */
 
@@ -43,6 +44,15 @@ import { addDays, isDay, weekdayOf } from './time.js';
 
 /** Longest booking, in days. */
 const MAX_ENTRY_DAYS = 366;
+
+/** A booking's note: letters, digits and plain punctuation, so it is never a mention, link or formatting. */
+const NOTE = /^[\p{L}\p{N}][\p{L}\p{N} .,'()/+!-]{0,79}$/u;
+
+/**
+ * Whether text can be a booking's note.
+ * @param {string} text
+ */
+export const isNote = (text) => NOTE.test(text);
 
 /** An ISO 3166-2 region code ("ES-AS"), or a country code ("ES"). */
 export const REGION_CODE = /^[A-Z]{2}(?:-[A-Z0-9]{1,3})?$/;
@@ -311,13 +321,16 @@ export const overlapping = (entries, entry) =>
 
 /**
  * Why a booking cannot be made, or null.
- * @param {Pick<HolidayEntry, 'from' | 'to' | 'half'>} entry
+ * @param {Pick<HolidayEntry, 'from' | 'to' | 'half' | 'note'>} entry
  * @returns {string | null}
  */
-export function invalidEntry({ from, to, half }) {
+export function invalidEntry({ from, to, half, note }) {
   if (!isDay(from) || !isDay(to)) return 'Give days like 2026-12-21 or 21.12.2026.';
   if (to < from) return 'The last day is before the first.';
   if (daysOf({ from, to }).length > MAX_ENTRY_DAYS) return `A booking can be at most ${MAX_ENTRY_DAYS} days long.`;
   if (half && from !== to) return 'Only a single day can be half a day.';
+  if (note !== undefined && !isNote(note)) {
+    return "A note can have letters, digits and plain punctuation (. , ' ( ) / + ! -), at most 80 characters.";
+  }
   return null;
 }

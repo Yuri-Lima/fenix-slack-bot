@@ -44,6 +44,35 @@ describe('parseHolidayCommand', () => {
       to: '2026-12-24',
       half: true,
     });
+    assert.deepStrictEqual(parse('holiday 28.12. - 5.1. Andorra Family Trip'), {
+      action: 'book',
+      kind: 'vacation',
+      from: '2026-12-28',
+      to: '2027-01-05',
+      note: 'Andorra Family Trip',
+    });
+    assert.deepStrictEqual(parse('holiday 13.1.–21.1. Couple trip to Austria/Saalbach'), {
+      action: 'book',
+      kind: 'vacation',
+      from: '2027-01-13',
+      to: '2027-01-21',
+      note: 'Couple trip to Austria/Saalbach',
+    });
+    assert.deepStrictEqual(parse('holiday 24.12. half Nochebuena'), {
+      action: 'book',
+      kind: 'vacation',
+      from: '2026-12-24',
+      to: '2026-12-24',
+      half: true,
+      note: 'Nochebuena',
+    });
+    assert.deepStrictEqual(parse('holiday 24.12. halfway home'), {
+      action: 'book',
+      kind: 'vacation',
+      from: '2026-12-24',
+      to: '2026-12-24',
+      note: 'halfway home',
+    });
     assert.deepStrictEqual(
       parse('sick 2.11. to 4.11.'),
       { action: 'book', kind: 'sick', from: '2026-11-02', to: '2026-11-04' },
@@ -84,6 +113,9 @@ describe('parseHolidayCommand', () => {
       'sick of this build',
       'holidays in Spain next year?',
       'holiday',
+      'holiday 24.12. is that a public holiday?',
+      'holiday 24.12. <!channel>',
+      'holiday 21.12. to Andorra',
       'holidays settings are confusing, can you explain them?',
       'holidays add a reminder for me',
       'holidays add 18.5.2027 <!channel>',
@@ -245,6 +277,23 @@ describe('holiday tools of the agent', () => {
     );
     assert.match((await confirm()).content[0].text, /^Booked: Mon 22 Mar/);
     assert.match((await call(read, { year: 2027 })).text, /Mon 22 Mar – Fri, 26 Mar 2027 · 4 days/);
+  });
+
+  it('keep a note when they give one, and refuse one that is not plain text', async (t) => {
+    fakeNager(t);
+    await call(book, { action: 'add', from: '2027-04-12', to: '2027-04-13', note: 'Couple trip to Austria/Saalbach' });
+    assert.match(
+      lastShown(),
+      /Book a holiday\* Mon 12 Apr – Tue, 13 Apr 2027 · Couple trip to Austria\/Saalbach · 2 days/,
+    );
+    assert.match((await confirm()).content[0].text, /^Booked: .* · Couple trip to Austria\/Saalbach\.$/);
+    assert.match(
+      (await call(read, { year: 2027 })).text,
+      /Tue, 13 Apr 2027 · Couple trip to Austria\/Saalbach · 2 days/,
+    );
+    const refused = await call(book, { action: 'add', from: '2027-04-19', note: 'see <https://example.com|this>' });
+    assert.ok(refused.isError);
+    assert.match(refused.text, /A note can have letters/);
   });
 
   it('delete the kind of booking asked for', async (t) => {

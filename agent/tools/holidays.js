@@ -1,7 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { yearCalendar } from '../../integrations/public-holidays.js';
-import { balanceText, daysText, entryText, rangeText } from '../../listeners/views/holiday-builder.js';
+import { balanceText, bookingText, daysText, entryText } from '../../listeners/views/holiday-builder.js';
 import { textResult, toolError } from '../../utils/helpers.js';
 import { addEntry, holidaysOf, removeEntry } from '../../utils/holiday-store.js';
 import { comingHolidays, daysTaken, entriesIn, invalidEntry, overlapping, yearBalance } from '../../utils/holidays.js';
@@ -66,17 +66,22 @@ export function createHolidayTools(deps, may) {
       from: DAY.describe('First day; for delete, the first day of the booking to delete'),
       to: DAY.optional().describe('add only: last day; default the first'),
       half: z.boolean().optional().describe('add only: half a day (one day only)'),
+      note: z
+        .string()
+        .max(80)
+        .optional()
+        .describe('add only: what the days are for, in their words ("Andorra family trip"); only when they give one'),
     },
-    async (/** @type {any} */ { action, kind = 'vacation', from, to = from, half, entryId }) => {
+    async (/** @type {any} */ { action, kind = 'vacation', from, to = from, half, note, entryId }) => {
       try {
         if (action === 'delete') {
           const removed = removeEntry(deps.userId, entryId);
-          return removed ? textResult(`Deleted: ${rangeText(removed)}.`) : textResult('That booking is gone.', true);
+          return removed ? textResult(`Deleted: ${bookingText(removed)}.`) : textResult('That booking is gone.', true);
         }
-        const booked = addEntry(deps.userId, { kind, from, to, ...(half && { half: true }) });
+        const booked = addEntry(deps.userId, { kind, from, to, ...(half && { half: true }), ...(note && { note }) });
         return 'error' in booked
           ? textResult(booked.error, true)
-          : textResult(`${kind === 'sick' ? 'Sick leave noted' : 'Booked'}: ${rangeText(booked.entry)}.`);
+          : textResult(`${kind === 'sick' ? 'Sick leave noted' : 'Booked'}: ${bookingText(booked.entry)}.`);
       } catch (e) {
         return toolError('Could not change the holidays', e);
       }
@@ -90,25 +95,33 @@ export function createHolidayTools(deps, may) {
       async (args) => {
         const person = holidaysOf(deps.userId);
         if (!person) return { error: SETUP };
-        const { action, kind = 'vacation', from, to = from, half } = args;
+        const { action, kind = 'vacation', from, to = from, half, note } = args;
         if (action === 'delete') {
           const found = person.entries.find((e) => e.from === from && e.kind === kind);
           if (!found) return { error: `No ${kind === 'sick' ? 'sick leave' : 'holiday'} starts on ${from}.` };
-          const what = `*Delete* ${kind === 'sick' ? 'the sick leave' : 'the holiday'} ${rangeText(found)}`;
+          const what = `*Delete* ${kind === 'sick' ? 'the sick leave' : 'the holiday'} ${bookingText(found)}`;
           return { what, args: { ...args, entryId: found.id } };
         }
-        const entry = { id: '', kind, from, to, ...(half && { half: /** @type {const} */ (true) }), createdAt: '' };
+        const entry = {
+          id: '',
+          kind,
+          from,
+          to,
+          ...(half && { half: /** @type {const} */ (true) }),
+          ...(note && { note }),
+          createdAt: '',
+        };
         const invalid = invalidEntry(entry);
         if (invalid) return { error: invalid };
         const clash = overlapping(person.entries, entry)[0];
-        if (clash) return { error: `That overlaps the booking ${rangeText(clash)}.` };
-        if (kind === 'sick') return { what: `*Note sick leave* ${rangeText(entry)}` };
+        if (clash) return { error: `That overlaps the booking ${bookingText(clash)}.` };
+        if (kind === 'sick') return { what: `*Note sick leave* ${bookingText(entry)}` };
         const year = Number(from.slice(0, 4));
         const calendar = await yearCalendar(person.settings, year);
         const days = daysTaken(entry, person.settings, calendar, person.entries);
         const after = yearBalance(person.settings, [...person.entries, entry], calendar, year, localDay(new Date()));
         return {
-          what: `*Book a holiday* ${rangeText(entry)} · ${daysText(days)} · ${daysText(after.left)} left in ${year} after it`,
+          what: `*Book a holiday* ${bookingText(entry)} · ${daysText(days)} · ${daysText(after.left)} left in ${year} after it`,
         };
       },
       deps,

@@ -1,14 +1,15 @@
 import { holidayCalendar, knownRegion, yearCalendar } from '../../integrations/public-holidays.js';
 import { errorText } from '../../utils/helpers.js';
 import { addEntry, correctCalendar, holidaysOf, saveSettings } from '../../utils/holiday-store.js';
-import { REGION_CODE } from '../../utils/holidays.js';
+import { isNote, REGION_CODE } from '../../utils/holidays.js';
 import { localDay, parseDay } from '../../utils/time.js';
-import { calendarCard, holidayCard, rangeText } from '../views/holiday-builder.js';
+import { bookingText, calendarCard, holidayCard } from '../views/holiday-builder.js';
 import { commandText } from './command-text.js';
 
 // Owner commands for tracking one's own holidays, run in code (no AI tokens):
 //   holidays [2027]                                   the year's balance and bookings
-//   holiday 21.12. - 31.12. | holiday 24.12. half     book days off
+//   holiday 21.12. - 31.12. | holiday 24.12. half     book days off, with an optional note after the days:
+//   holiday 28.12. - 5.1. Andorra family trip
 //   sick 2.3. - 4.3.                                  days of sick leave, which give the holiday back
 //   holidays calendar [2027]                          the year's public holidays
 //   holidays add 16.8.2027 Asunción | holidays remove 15.8.2027   correct the calendar (the town's days, moves)
@@ -23,7 +24,9 @@ const SHOW = /^(?:holidays|vacaciones)(?:\s+(20\d\d|2100))?$/i;
 const CALENDAR = /^(?:holidays|vacaciones)\s+(?:calendar|calendario|festivos)(?:\s+(20\d\d|2100))?$/i;
 const CORRECT = /^(?:holidays|vacaciones)\s+(?:(add)\s+(\S+)\s+(\S.*)|(remove)\s+(\S+))$/i;
 const SETTINGS = /^(?:holidays|vacaciones)\s+settings?(?:\s+(.+))?$/i;
-const BOOK = /^(holiday|vacaciones|sick|baja)\s+(.+?)(?:\s+(half|medio))?$/i;
+/** The kind, the days (one, or two with what is between them), "half", and a note. */
+const BOOK =
+  /^(holiday|vacaciones|sick|baja)\s+(\S+(?:\s*[–—]\s*\S+|\s+(?:-|to|al|hasta)\s+\S+)?)(?:\s+(half|medio))?(?:\s+(\S.*))?$/i;
 /** Between the first and last day: "to", "–", "al", "hasta", or "-" between spaces or after "21.12." / "21.12.2026". */
 const UNTIL = /\s*(?:–|—|\bto\b|\bal\b|\bhasta\b)\s*|\s+-\s+|(?<=\.(?:\d{2}|\d{4})?)-(?=\d)/;
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
@@ -33,7 +36,8 @@ const NAME = /^[\p{L}\p{N}][\p{L}\p{N} .,'()-]{0,59}$/u;
 const SETTING_START = /^(\d|[a-z]{2}(-|$)|carry|since|from|carried|taken|extra|workdays)/i;
 
 const HOLIDAY_HELP =
-  'Try `holidays`, `holiday 21.12. - 31.12.`, `holiday 24.12. half`, `sick 2.3. - 4.3.`, `holidays calendar`, ' +
+  'Try `holidays`, `holiday 21.12. - 31.12.` (a note after the days is optional: `holiday 28.12. - 5.1. Family trip`), ' +
+  '`holiday 24.12. half`, `sick 2.3. - 4.3.`, `holidays calendar`, ' +
   '`holidays add 1.6.2027 Fiesta local`, `holidays remove 15.8.2027` or `holidays settings 28 days ES-AS` (with ' +
   '`carry 31.03.` or `carry none`, `since 1.3.2026`, `from 2027`, `carried 5`, `taken 20`, `extra 2` for public\n' +
   'holidays you worked, `workdays mon-fri`).';
@@ -42,7 +46,7 @@ const HOLIDAY_HELP =
  * @typedef {{ action: 'show', year?: number } | { action: 'calendar', year?: number }
  *   | { action: 'correct', day: string, name: string | null }
  *   | { action: 'settings', changes?: Partial<import('../../utils/holidays.js').HolidaySettings> }
- *   | { action: 'book', kind: 'vacation' | 'sick', from: string, to: string, half?: true }
+ *   | { action: 'book', kind: 'vacation' | 'sick', from: string, to: string, half?: true, note?: string }
  *   | { action: 'invalid', error: string }} HolidayCommand
  */
 
@@ -151,14 +155,22 @@ export function parseHolidayCommand(text, today) {
   }
   const book = BOOK.exec(t);
   if (!book) return null;
-  const [first, last, ...more] = book[2].split(UNTIL);
+  const [, word, days, half, note] = book;
+  const [first, last, ...more] = days.split(UNTIL);
   if (more.length || /\s/.test(first) || /\s/.test(last ?? '')) return null;
-  const kind = /^(sick|baja)$/i.test(book[1]) ? 'sick' : 'vacation';
+  const kind = /^(sick|baja)$/i.test(word) ? 'sick' : 'vacation';
   const from = parseDay(first, today, { past: kind === 'sick' });
   const to = last ? from && parseDay(last, from) : from;
-  // "holiday season is coming" is a sentence for the agent, not a booking
-  if (!from || !to) return null;
-  return { action: 'book', kind, from, to, ...(book[3] && { half: /** @type {const} */ (true) }) };
+  // "holiday season is coming" and "holiday 24.12. is that a public holiday?" are sentences for the agent
+  if (!from || !to || (note && !isNote(note))) return null;
+  return {
+    action: 'book',
+    kind,
+    from,
+    to,
+    ...(half && { half: /** @type {const} */ (true) }),
+    ...(note && { note }),
+  };
 }
 
 /**
@@ -248,8 +260,8 @@ export async function handleHolidayCommand({ client, userId, command, dm, reply,
     const after = /** @type {import('../../utils/holiday-store.js').HolidayPerson} */ (holidaysOf(userId));
     const year = Number(command.from.slice(0, 4));
     const what = command.kind === 'sick' ? 'Sick leave noted' : 'Booked';
-    const note = `:white_check_mark: ${what}: ${rangeText(booked.entry)}.`;
-    return answer(holidayCard(after, await yearCalendar(after.settings, year, now), year, today, note));
+    const done = `:white_check_mark: ${what}: ${bookingText(booked.entry)}.`;
+    return answer(holidayCard(after, await yearCalendar(after.settings, year, now), year, today, done));
   } catch (e) {
     return answer({ text: `:warning: ${errorText(e)}. Try again in a moment.` });
   }

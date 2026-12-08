@@ -32,17 +32,23 @@ export function rangeText({ from, to, half }) {
 }
 
 /**
- * A booking in a line: its days and what it takes (in the year shown, when it runs into another one).
+ * A booking's days and its note: "Mon 28 Dec – Tue, 5 Jan 2027 · Andorra family trip".
+ * @param {Pick<HolidayEntry, 'from' | 'to' | 'half' | 'note'>} entry
+ */
+export const bookingText = (entry) => `${rangeText(entry)}${entry.note ? ` · ${escapeSlack(entry.note)}` : ''}`;
+
+/**
+ * A booking in a line: its days, its note and what it takes (in the year shown, when it runs into another one).
  * @param {HolidayEntry} e
  * @param {import('../../utils/holiday-store.js').HolidayPerson} person
  * @param {Calendar} calendar
  * @param {number} year
  */
 export function entryText(e, { settings, entries }, calendar, year) {
-  if (e.kind === 'sick') return `${rangeText(e)} · sick leave`;
+  if (e.kind === 'sick') return `${bookingText(e)} · sick leave`;
   const all = daysTaken(e, settings, calendar, entries);
   const here = daysTaken(e, settings, calendar, entries, year);
-  return `${rangeText(e)} · ${daysText(all)}${here !== all ? ` (${daysText(here)} in ${year})` : ''}`;
+  return `${bookingText(e)} · ${daysText(all)}${here !== all ? ` (${daysText(here)} in ${year})` : ''}`;
 }
 
 /**
@@ -114,7 +120,13 @@ export function holidayCard(person, calendar, year, today, note) {
           }),
       ),
       ...(inYear.length > listed.length ? [context(`Only the last ${MAX_LISTED} bookings are listed.`)] : []),
-      ...(!inYear.length ? [context(`Nothing booked in ${year}. Book with \`holiday 21.12. - 31.12.\`.`)] : []),
+      ...(!inYear.length
+        ? [
+            context(
+              `Nothing booked in ${year}. Book with \`holiday 21.12. - 31.12. Family trip\` (the note is optional).`,
+            ),
+          ]
+        : []),
       ...(next ? [context(`Next public holidays: ${next}`)] : []),
     ],
   };

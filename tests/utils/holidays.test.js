@@ -153,6 +153,11 @@ describe('bookings', () => {
   it('refuses what cannot be one', () => {
     assert.match(invalidEntry({ from: '2026-12-31', to: '2026-12-21' }) ?? '', /before the first/);
     assert.match(invalidEntry({ from: '2026-12-21', to: '2026-12-22', half: true }) ?? '', /single day/);
+    const day = { from: '2026-12-21', to: '2026-12-21' };
+    assert.strictEqual(invalidEntry({ ...day, note: 'Österreich, Saalbach' }), null);
+    for (const note of ['*bold*', '<!here>', 'a'.repeat(81), ' leading space', '']) {
+      assert.match(invalidEntry({ ...day, note }) ?? '', /A note can have/, note);
+    }
     assert.match(invalidEntry({ from: '2026-02-30', to: '2026-03-01' }) ?? '', /Give days/);
     assert.match(invalidEntry({ from: '2026-01-01', to: '2027-06-01' }) ?? '', /at most/);
     assert.strictEqual(invalidEntry({ from: '2026-12-21', to: '2026-12-21', half: true }), null);
