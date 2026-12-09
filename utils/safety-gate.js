@@ -1,7 +1,8 @@
 // The one table of what each Fenix capability may do: who it serves, what happens to text other people wrote before
 // it reaches a model, and what it may change. Every Slack listener, agent tool and MCP tool has an entry here, and
 // policyErrors() checks the table against what Fenix really registers and hands its agent (tests/utils/safety-gate.test.js),
-// so nothing new reaches people, a model or the outside without a policy. The gate's checks read this table.
+// so nothing new reaches people, a model or the outside without a policy. The gate's checks read this table
+// (utils/content-check.js for `content`).
 
 /**
  * Who a capability serves; anyone else gets a refusal or nothing.
@@ -148,17 +149,20 @@ export const TOOL_POLICY = Object.freeze({
  * @property {{ name: string }[]} mcpReadOnly - tools every MCP caller gets
  * @property {{ name: string }[]} mcpSend - tools only callers with the `send` scope get
  * @property {(tool: import('../agent/tools/confirmed.js').AgentTool) => boolean} isConfirmed
+ * @property {(tool: import('../agent/tools/confirmed.js').AgentTool) => boolean} isChecked - whether checkedTool()
+ *   checks its results (utils/content-check.js)
  */
 
 /**
  * Where the policy table and what Fenix serves disagree: a capability without a policy, a policy for one that is
  * gone, a tool given to people its `who` leaves out (or not given to people it names), a tool whose `changes` says
- * confirmed when confirmed() did not make it (or the other way round), a read-only MCP tool that may change
- * something, and a `direct` change for anyone or a bot. Empty when they agree.
+ * confirmed when confirmed() did not make it (or the other way round), a tool whose `content` says label or block
+ * whose results are not checked, a read-only MCP tool that may change something, and a `direct` change for anyone or
+ * a bot. Empty when they agree.
  * @param {Served} served
  * @returns {string[]}
  */
-export function policyErrors({ listeners, agent, mcpReadOnly, mcpSend, isConfirmed }) {
+export function policyErrors({ listeners, agent, mcpReadOnly, mcpSend, isConfirmed, isChecked }) {
   /** @type {string[]} */
   const errors = [];
   const listenerNames = new Set(listeners);
@@ -202,6 +206,17 @@ export function policyErrors({ listeners, agent, mcpReadOnly, mcpSend, isConfirm
         `tool ${tool.name}: the policy says ${p.changes}, but confirmed() ${isConfirmed(tool) ? 'made' : 'did not make'} it`,
       );
     }
+  }
+  /** Tools served somewhere with results that are not checked, each named once. */
+  const unchecked = new Set(
+    [...agent.owner, ...agent.allowed, ...agent.reader, ...mcpReadOnly, ...mcpSend]
+      .filter(
+        (t) => TOOL_POLICY[t.name] && TOOL_POLICY[t.name].content !== 'none' && !isChecked(/** @type {any} */ (t)),
+      )
+      .map((t) => t.name),
+  );
+  for (const name of unchecked) {
+    errors.push(`tool ${name}: the policy says ${TOOL_POLICY[name].content}, but its results are not checked`);
   }
   for (const tool of mcpReadOnly) {
     const p = TOOL_POLICY[tool.name];

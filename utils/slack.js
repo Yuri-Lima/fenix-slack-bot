@@ -4,6 +4,7 @@ import { request as httpsRequest } from 'node:https';
 import { pipeline } from 'node:stream/promises';
 import { config } from '../config.js';
 import { httpRequest as apiRequest, FETCH_TIMEOUT_MS } from '../integrations/http.js';
+import { checkContent } from './content-check.js';
 import { sniffFile, textChecker } from './file-type.js';
 import { clip, errorText } from './helpers.js';
 import { maskSecrets } from './mask-secrets.js';
@@ -325,7 +326,8 @@ function claimedKind(f) {
 /**
  * Download the files attached to a Slack message that the model can read (needs the files:read scope):
  * images, PDFs, and text files such as logs. Each file's type is checked from its bytes, not trusted from Slack;
- * text must be valid UTF-8, has its secrets masked, and only its last MAX_TEXT_CHARS characters are read.
+ * text must be valid UTF-8, has its secrets masked, is labelled when it looks like instructions to an AI
+ * (checkContent()), and only its last MAX_TEXT_CHARS characters are read.
  * Videos, other files, oversized ones, those beyond the per-message limit and failed downloads are listed in
  * `skipped` with the reason.
  * @param {import('@slack/web-api').WebClient} client
@@ -399,7 +401,9 @@ function toAttachment(name, kind, data, served, claimed) {
     name,
     kind,
     mediaType: 'text/plain',
-    data: maskSecrets(cut ? text.slice(-MAX_TEXT_CHARS) : text),
+    data: /** @type {string} */ (
+      checkContent(maskSecrets(cut ? text.slice(-MAX_TEXT_CHARS) : text), 'label', 'file').text
+    ),
     ...(cut && {
       note: `only the last ${MAX_TEXT_CHARS.toLocaleString('en')} of ${text.length.toLocaleString('en')} characters`,
     }),

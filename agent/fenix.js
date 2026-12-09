@@ -6,6 +6,7 @@ import { BLOCKED_PATHS_DESCRIPTION } from '../integrations/gitlab.js';
 import { BROKEN_MIN_RATE, FLAKY_MIN_RATE, MIN_RUNS } from '../integrations/test-history.js';
 import { DEFAULT_TYPE, issueUrl, YT_PROJECT } from '../integrations/youtrack.js';
 import { threadKey } from '../thread-context/index.js';
+import { checkedTool } from '../utils/content-check.js';
 import { addFeedback, FEEDBACK_CATEGORIES, FEEDBACK_SENTIMENTS } from '../utils/feedback-store.js';
 import { clip, money, percent, textResult, toolError } from '../utils/helpers.js';
 import { isAllowed, isOwner } from '../utils/input-guard.js';
@@ -519,12 +520,13 @@ function createThreadTools(deps) {
 /**
  * The tools an agent run gets. A holiday reader (isHolidayReader) gets shared_holidays alone; everyone else the
  * thread tools, YouTrack writes, shared holidays and the read tools; owners also the admin tools. The safety gate's
- * policy table (utils/safety-gate.js) is checked against this list.
+ * policy table (utils/safety-gate.js) is checked against this list, and each tool's results are checked as it says
+ * (checkedTool()).
  * @param {Parameters<typeof runFenixAgent>[2]} deps
  * @returns {AgentTool[]}
  */
 export function agentToolsFor(deps) {
-  if (!isAllowed(deps.userId)) return createSharedHolidayTools(deps, isOwner);
+  if (!isAllowed(deps.userId)) return createSharedHolidayTools(deps, isOwner).map(checkedTool);
   const ownerTools = isOwner(deps.userId)
     ? [
         listFeedbackTool,
@@ -541,7 +543,7 @@ export function agentToolsFor(deps) {
     ...createSharedHolidayTools(deps, isOwner),
     ...ownerTools,
     ...READ_TOOLS,
-  ];
+  ].map(checkedTool);
 }
 
 /**

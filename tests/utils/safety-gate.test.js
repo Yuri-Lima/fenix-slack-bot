@@ -9,6 +9,7 @@ const { agentToolsFor } = await import('../../agent/fenix.js');
 const { isConfirmed } = await import('../../agent/tools/confirmed.js');
 const { createSlackMcpTools, READ_ONLY_TOOLS } = await import('../../agent/tools/index.js');
 const { registerListeners } = await import('../../listeners/index.js');
+const { isChecked } = await import('../../utils/content-check.js');
 const { saveSettings, shareHolidays } = await import('../../utils/holiday-store.js');
 const { LISTENER_POLICY, policyErrors, TOOL_POLICY } = await import('../../utils/safety-gate.js');
 
@@ -59,6 +60,7 @@ async function served() {
     mcpReadOnly: [...READ_ONLY_TOOLS, ...slack.readOnly],
     mcpSend: slack.send(),
     isConfirmed,
+    isChecked,
   };
 }
 
@@ -111,6 +113,12 @@ describe('the safety gate policy table', () => {
       'tool holiday_book: the policy says confirmed, but confirmed() did not make it',
       'tool slack_send_message is served read-only but may change direct',
     ]);
+  });
+
+  it('notices a tool whose results should be checked but are not', async () => {
+    const real = await served();
+    const errors = policyErrors({ ...real, isChecked: (t) => t.name !== 'youtrack_get_issue' && isChecked(t) });
+    assert.deepStrictEqual(errors, ['tool youtrack_get_issue: the policy says label, but its results are not checked']);
   });
 
   it('never lets anyone or a bot change something directly', () => {

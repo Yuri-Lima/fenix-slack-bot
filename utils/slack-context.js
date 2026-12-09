@@ -1,3 +1,4 @@
+import { checkContent } from './content-check.js';
 import { clip, errorText } from './helpers.js';
 import { maskSecrets } from './mask-secrets.js';
 import { mayHoldPassword, PASSWORD_TEXT } from './password-request.js';
@@ -7,7 +8,8 @@ import { clock, dayLabel } from './time.js';
 // The one way Fenix reads Slack messages as context: a message from a link, the messages of a thread, each in one
 // shape (ContextMessage), who may have Fenix read a conversation and where the answer may go, and the text the
 // model gets. Other people's words reach the model only through contextText(): quoted with author and time, with
-// mentions as plain names, secrets masked and length cut, and marked as information rather than instructions.
+// mentions as plain names, secrets masked and length cut, marked as information rather than instructions, and
+// labelled when one looks like instructions to an AI (utils/content-check.js).
 
 /** Slack message links read from one question; more are named as not read. */
 export const MAX_LINKS_PER_MESSAGE = 3;
@@ -224,7 +226,8 @@ export async function mayRead(client, channel, { askerId, replyChannel }) {
 
 /**
  * Quoted messages as the model reads them: a heading per block, then each message with its author and time, its
- * text (mentions as names, secrets masked, cut to MAX_MESSAGE_CHARS) and its files by name. When the whole is longer
+ * text (mentions as names, secrets masked, cut to MAX_MESSAGE_CHARS, labelled when it looks like instructions to an
+ * AI: checkContent()) and its files by name. When the whole is longer
  * than MAX_CONTEXT_CHARS, the oldest messages after each block's first are left out, and the text says how many.
  * @param {import('@slack/web-api').WebClient} client
  * @param {ContextBlock[]} blocks
@@ -235,7 +238,8 @@ export async function contextText(client, blocks) {
   const quote = async (m) => {
     const author = m.user ? await resolveUserName(client, m.user) : m.botName;
     const sec = Number(m.ts);
-    const text = m.text ? clip(maskSecrets(await plainMentions(client, m.text)), MAX_MESSAGE_CHARS) : '(no text)';
+    const said = m.text ? clip(maskSecrets(await plainMentions(client, m.text)), MAX_MESSAGE_CHARS) : '(no text)';
+    const text = /** @type {string} */ (checkContent(said, 'label', 'Slack message').text);
     const files = m.files.length
       ? `\n  files: ${maskSecrets(m.files.map((f) => slackFileRef(f).name).join(', '))}`
       : '';

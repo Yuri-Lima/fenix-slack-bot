@@ -1,3 +1,4 @@
+import { checkedTool } from '../../utils/content-check.js';
 import { flakyTestsTool, flakyTrendsTool, testTimelineTool } from './flaky-tracker.js';
 import { listFilesTool, readFileTool, recentCommitsTool, searchCodeTool } from './gitlab.js';
 import { hostHealthTool, hostLogsTool } from './grafana.js';
@@ -21,7 +22,8 @@ import { getIssueTool, myIssuesTool, searchIssuesTool } from './youtrack.js';
 
 /**
  * Tools that only read: the agent has them, and so does the MCP endpoint (mcp/server.js). Tools that change something,
- * and the Slack-bound and owner-only ones, are made per request in agent/fenix.js.
+ * and the Slack-bound and owner-only ones, are made per request in agent/fenix.js. Their results are checked
+ * (checkedTool()), as their policy in utils/safety-gate.js says.
  */
 export const READ_TOOLS = [
   flakyTestsTool,
@@ -42,7 +44,7 @@ export const READ_TOOLS = [
   searchCodeTool,
   searchIssuesTool,
   testTimelineTool,
-];
+].map(checkedTool);
 
 /**
  * Tools that only read data, exposed to Claude Code through the MCP server (mcp/server.js): the read tools and the
@@ -60,7 +62,7 @@ export const READ_ONLY_TOOLS = [...READ_TOOLS, usageReportTool];
 export function createSlackMcpTools(client) {
   const directory = slackDirectory(client);
   return {
-    readOnly: [createSlackChannelsTool(directory), createSlackUsersTool(client, directory)],
+    readOnly: [createSlackChannelsTool(directory), createSlackUsersTool(client, directory)].map(checkedTool),
     /** @param {import('./slack.js').SendToolOptions} [options] */
     send: (options) => [
       createSlackSendMessageTool(client, directory, options),

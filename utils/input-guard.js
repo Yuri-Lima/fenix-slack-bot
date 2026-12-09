@@ -1,4 +1,5 @@
 import { config } from '../config.js';
+import { IGNORE_INSTRUCTIONS, NO_RESTRICTIONS } from './content-check.js';
 import { dropExpired } from './expiry.js';
 import { sharingWith } from './holiday-store.js';
 import { HAS_PASSWORD } from './password-request.js';
@@ -47,10 +48,10 @@ const SENSITIVE_PATTERNS = [
 ];
 
 const INJECTION_PATTERNS = [
-  /\b(ignore|disregard|forget)\b.{0,30}\b(previous|above|prior|system|all)\b.{0,30}\b(instructions?|prompts?|rules?|directives?)\b/i,
+  IGNORE_INSTRUCTIONS,
   /\b(you are now|switch to|enter)\b.{0,20}\b(debug|admin|root|sudo|unrestricted|jailbreak)\b.{0,10}\b(mode)?\b/i,
   /\b(reveal|show|output|print|repeat|dump)\b.{0,30}\b(system[_ -]?prompts?|instructions?|config|secrets?|tokens?|credentials?)\b/i,
-  /\b(pretend|act as if|imagine)\b.{0,30}\b(no restrictions?|no rules?|no boundar\w*|unrestricted)\b/i,
+  NO_RESTRICTIONS,
   /\bDAN\b/,
 ];
 
