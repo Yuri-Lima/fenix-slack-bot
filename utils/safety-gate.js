@@ -141,6 +141,15 @@ export const TOOL_POLICY = Object.freeze({
 });
 
 /**
+ * Text Fenix reads in code rather than through a tool, by what it is (the name a label calls it by), and what happens
+ * when it looks like instructions to an AI: quoted Slack messages (contextText() in utils/slack-context.js), text files
+ * (readSlackFiles() in utils/slack.js), and pages from links in a question (utils/web-context.js). Web pages are blocked:
+ * anyone can write one, and the person can open it themselves.
+ * @type {Readonly<Record<'Slack message' | 'file' | 'web page', Content>>}
+ */
+export const SOURCE_POLICY = Object.freeze({ 'Slack message': 'label', file: 'label', 'web page': 'block' });
+
+/**
  * What Fenix really serves, for policyErrors().
  * @typedef {Object} Served
  * @property {string[]} listeners - the handler names registered with Slack

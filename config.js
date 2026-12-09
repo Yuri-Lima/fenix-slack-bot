@@ -34,6 +34,7 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
  * @property {{ retentionMonths: number, budgets: UsageBudgets, billing: UsageBilling }} usage - Agent usage log: monthly
  *   files kept for this many months, the spending limits checked before each agent reply, and the bill they follow
  * @property {TranslateConfig} translate - German messages translated for owners who do not read German
+ * @property {WebConfig} web - Web pages Fenix reads when someone links one in a question (utils/web-context.js)
  * @property {string} timeZone - IANA time zone for times shown in Slack (alerts use it too)
  * @property {string} dataDir - Directory for persisted state (feedback, failure log), relative to the project root
  */
@@ -68,6 +69,14 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
  * @property {string[]} userIds - Owners (Slack user IDs) to translate for; IDs that are not owners are ignored
  * @property {'en' | 'pt-BR'} defaultLanguage - Language a person gets until they choose another
  * @property {number} batchSeconds - Messages arriving this soon after the first one are translated in one reply
+ */
+
+/**
+ * Reading web pages from links people put in their questions. Off while sites is empty.
+ * @typedef {Object} WebConfig
+ * @property {string[]} sites - Sites whose pages are read, each with its subdomains, e.g. ["docs.example.com"]; links
+ *   to any other site are named as not read
+ * @property {number} pagesPerHour - Pages one person (owners excepted) may have read in an hour
  */
 
 /** @type {FenixConfig} */
@@ -119,6 +128,7 @@ const DEFAULTS = {
     cimdOrigins: ['https://claude.ai', 'https://claude.com'],
   },
   translate: { userIds: [], defaultLanguage: 'en', batchSeconds: 15 },
+  web: { sites: [], pagesPerHour: 10 },
   timeZone: 'UTC',
 };
 
@@ -147,6 +157,7 @@ function loadConfig() {
     // The public URL is normalised like every service URL, so a trailing slash never doubles in OAuth links
     mcp: { ...DEFAULTS.mcp, ...file.mcp, publicUrl: baseUrl(file.mcp?.publicUrl ?? null) },
     translate: { ...DEFAULTS.translate, ...file.translate },
+    web: { ...DEFAULTS.web, ...file.web },
   };
 }
 

@@ -1,9 +1,10 @@
-import { checkContent } from './content-check.js';
+import { checkSource } from './content-check.js';
 import { clip, errorText } from './helpers.js';
 import { maskSecrets } from './mask-secrets.js';
 import { mayHoldPassword, PASSWORD_TEXT } from './password-request.js';
 import { plainMentions, resolveUserName, slackFileRef, slackList, threadMessages } from './slack.js';
 import { clock, dayLabel } from './time.js';
+import { webContext } from './web-context.js';
 
 // The one way Fenix reads Slack messages as context: a message from a link, the messages of a thread, each in one
 // shape (ContextMessage), who may have Fenix read a conversation and where the answer may go, and the text the
@@ -227,7 +228,7 @@ export async function mayRead(client, channel, { askerId, replyChannel }) {
 /**
  * Quoted messages as the model reads them: a heading per block, then each message with its author and time, its
  * text (mentions as names, secrets masked, cut to MAX_MESSAGE_CHARS, labelled when it looks like instructions to an
- * AI: checkContent()) and its files by name. When the whole is longer
+ * AI: checkSource()) and its files by name. When the whole is longer
  * than MAX_CONTEXT_CHARS, the oldest messages after each block's first are left out, and the text says how many.
  * @param {import('@slack/web-api').WebClient} client
  * @param {ContextBlock[]} blocks
@@ -239,7 +240,7 @@ export async function contextText(client, blocks) {
     const author = m.user ? await resolveUserName(client, m.user) : m.botName;
     const sec = Number(m.ts);
     const said = m.text ? clip(maskSecrets(await plainMentions(client, m.text)), MAX_MESSAGE_CHARS) : '(no text)';
-    const text = /** @type {string} */ (checkContent(said, 'label', 'Slack message').text);
+    const text = /** @type {string} */ (checkSource(said, 'Slack message').text);
     const files = m.files.length
       ? `\n  files: ${maskSecrets(m.files.map((f) => slackFileRef(f).name).join(', '))}`
       : '';
@@ -274,7 +275,8 @@ export async function contextText(client, blocks) {
 /**
  * What a question in Slack needs from around it: the thread messages the asker's session has not seen yet (before the
  * question, and after `seenTs`, the question of its previous reply; the session's own `replies` left out, what Fenix
- * wrote to others or in code included), and the messages the question links to, each checked with mayRead(). Links that cannot be read are noted with the reason.
+ * wrote to others or in code included), the messages the question links to, each checked with mayRead(), and the web
+ * pages it links to (webContext() in utils/web-context.js). Links that cannot be read are noted with the reason.
  * @param {import('@slack/web-api').WebClient} client
  * @param {Object} question
  * @param {string} question.text
@@ -293,9 +295,10 @@ export async function promptContext(
 ) {
   const inThread = threadTs !== messageTs;
   const links = messageLinksIn(text);
-  const [thread, linked] = await Promise.all([
+  const [thread, linked, web] = await Promise.all([
     inThread ? readThread(client, channelId, threadTs).catch(() => []) : [],
     Promise.all(links.slice(0, MAX_LINKS_PER_MESSAGE).map((ref) => readLinked(client, ref, { userId, channelId }))),
+    webContext(text, userId),
   ]);
   const unseen = thread
     .filter((m) => m.ts < messageTs && (!seenTs || m.ts > seenTs) && !replies.has(m.ts))
@@ -330,7 +333,7 @@ export async function promptContext(
   }
   const quoted = await contextText(client, blocks);
   return {
-    text: [quoted, ...notes].filter(Boolean).join('\n'),
+    text: [quoted, web.text, ...notes, ...web.notes].filter(Boolean).join('\n'),
     files: [...linkedFiles, ...kept.flatMap((m) => m.files).reverse()],
   };
 }

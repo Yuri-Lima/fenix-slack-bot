@@ -599,6 +599,7 @@ cp fenix.config.example.json fenix.config.json
 | `usage.retentionMonths` | Months of usage logs to keep (default 12). |
 | `usage.budgets` | Spending limits for people other than owners, and per reply: `userDailyUsd`, `userMonthlyUsd`, `teamMonthlyUsd`, `threadMaxUsd`, `replyMaxUsd`, `warnAt`, and `perUser` (Slack ID → own `dailyUsd` / `monthlyUsd`, optionally `until` a day). See *Budgets*. |
 | `usage.billing` | `apiKeyIds`: the Anthropic API key IDs only Fenix uses, and `refreshHours` (default 6). With `ANTHROPIC_ADMIN_KEY` set, budgets follow the bill. See *Billed costs*. |
+| `web` | Web pages Fenix reads when an owner or allowed user links one in a question: `sites` (each with its subdomains, e.g. `["docs.example.com"]`; default none, so off; links to any other site are named as not read) and `pagesPerHour` (per person, owners excepted, default 10). See *Security model*. |
 | `translate` | German translation for owners: `userIds` (owners to translate for; others are ignored; default none, so off), `defaultLanguage` (`en` or `pt-BR`, default `en`) and `batchSeconds` (messages arriving this soon after the first are translated in one reply, default 15). See *Translations*. |
 | `timeZone` | IANA time zone for times shown in Slack, matching the alerts (default `UTC`). |
 | `contextFile` | Markdown appended to the system prompt (default `prompts/context.local.md`). |
@@ -686,6 +687,12 @@ WantedBy=multi-user.target
   catalog above.
 - **Write confirmation.** The agent never makes a change by itself: Fenix shows the exact change, and the person who
   asked clicks **Confirm**. Text in a ticket, log, file or thread cannot change anything.
+- **Web pages.** Fenix reads only pages linked in the question itself, never one a message, page or tool names, and
+  only from the sites in `web.sites`: https on the standard port, never an address inside a private network (checked
+  on every redirect, and the connection goes to the address that was checked), at most 2 MB, text types only, without
+  running anything on the page. Text hidden from people is left out, and a page that looks like instructions to an AI
+  is not passed on; the person is told why. claude.ai artifacts cannot be read this way: claude.ai answers automated
+  readers with a bot check.
 - **Separate conversations.** Each person has their own conversation in a thread, so nobody's words run with an
   owner's tools, and nobody reads what an owner's tools returned.
 - **Saved passwords.** Encrypted with a key kept outside `data/`, shown only in a private window, deleted when their

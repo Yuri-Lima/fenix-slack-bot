@@ -38,6 +38,10 @@
     "path": "/mcp",
     "publicUrl": "https://fenix-mcp.example.com"
   },
+  "web": {
+    "sites": ["docs.example.com"],
+    "pagesPerHour": 2
+  },
   "usage": {
     "retentionMonths": 12,
     "budgets": {

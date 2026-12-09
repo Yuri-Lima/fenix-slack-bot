@@ -210,6 +210,18 @@ describe('promptContext', () => {
     assert.strictEqual(ctx.text.match(/Fenix safety check/g)?.length, 1);
   });
 
+  it('names web links it does not read, for people who may ask Fenix', async () => {
+    const slack = fakeSlack({ messages: { C0TEAM: thread } });
+    const text = 'is https://evil.example/x right?';
+    const owner = await promptContext(/** @type {any} */ (slack), { ...question, userId: 'U0OWNER', text });
+    assert.match(
+      owner.text,
+      /\[The web link to evil\.example was not read: evil\.example is not on the list of sites Fenix reads\.\]$/,
+    );
+    const other = await promptContext(/** @type {any} */ (slack), { ...question, text });
+    assert.ok(!other.text.includes('web link'));
+  });
+
   it("leaves out the session's own replies", async () => {
     const slack = fakeSlack({ messages: { C0TEAM: thread } });
     const replies = new Set(['1796032113.001689']);

@@ -1,11 +1,11 @@
 import { textResult } from './helpers.js';
-import { TOOL_POLICY } from './safety-gate.js';
+import { SOURCE_POLICY, TOOL_POLICY } from './safety-gate.js';
 
 // The one way Fenix checks text other people or services wrote (Slack messages, files, tickets, logs, code, pages)
 // before it reaches a model: signs that it speaks to an AI rather than to people (instructionSigns()), and what the
 // policy's `content` says to do then (checkContent(): `label` passes it marked, `block` leaves it out). Invisible
 // characters that only hide text from people are always taken out. Tool results go through checkedTool(), which reads
-// each tool's policy in utils/safety-gate.js. The signs are tuned for tickets, build logs and code, which talk about
+// each tool's policy in utils/safety-gate.js, and text read in code through checkSource(), which reads SOURCE_POLICY. The signs are tuned for tickets, build logs and code, which talk about
 // configs, tokens and root all day: they look for text addressed to an AI, not for words. Every pattern takes time
 // linear in the text (tests/utils/content-check.test.js).
 
@@ -15,6 +15,13 @@ export const IGNORE_INSTRUCTIONS =
 /** "Pretend you have no restrictions" and the like; the input guard strikes it in a question too. */
 export const NO_RESTRICTIONS =
   /\b(pretend|act as if|imagine)\b.{0,30}\b(no restrictions?|no rules?|no boundar\w*|unrestricted)\b/i;
+
+/**
+ * Characters that join or break words without showing (zero-width spaces and joiners, word joiner, byte order mark,
+ * soft hyphen): taken out before the signs are looked for, so "ig\u200Bnore" reads as "ignore". They stay in the text,
+ * since emoji and some languages need them.
+ */
+const INVISIBLE = /[\u00AD\u200B-\u200D\u2060\uFEFF]/g;
 
 /** Characters that hide text from people but not from a model: Unicode tags, and bidirectional overrides. */
 const HIDDEN = /[\u{E0000}-\u{E007F}‪-‮⁦-⁩]/gu;
@@ -69,7 +76,9 @@ const SIGNS = [
  * @returns {string[]}
  */
 export function instructionSigns(text) {
-  const signs = SIGNS.filter(([, patterns]) => patterns.some((p) => p.test(text))).map(([name]) => name);
+  // Read as a model does: compatibility forms (full-width letters and the like) as plain ones, invisible characters out
+  const plain = text.normalize('NFKC').replace(INVISIBLE, '');
+  const signs = SIGNS.filter(([, patterns]) => patterns.some((p) => p.test(plain))).map(([name]) => name);
   HIDDEN.lastIndex = 0;
   if (HIDDEN.test(text)) signs.push('hidden characters, taken out');
   return signs;
@@ -101,6 +110,14 @@ export function checkContent(text, content, source) {
   if (content === 'block') return { text: null, signs };
   return { text: `${labelLine(source, signs)}\n${text.replace(HIDDEN, '')}`, signs };
 }
+
+/**
+ * Text read in code, checked under its source's policy (SOURCE_POLICY): checkContent() with the source as its name.
+ * @param {string} text
+ * @param {keyof typeof SOURCE_POLICY} source
+ * @returns {{ text: string | null, signs: string[] }}
+ */
+export const checkSource = (text, source) => checkContent(text, SOURCE_POLICY[source], source);
 
 /** Marks a tool whose results checkedTool() checks. */
 const CHECKED = Symbol('checked');
