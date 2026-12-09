@@ -31,7 +31,7 @@ export async function handleYouTrackTicketModal({ ack, body, client, context, lo
     /** @type {import('../shortcuts/youtrack-ticket.js').TicketSource} */
     const source = JSON.parse(body.view.private_metadata || '{}');
     const { channelId, messageTs } = source;
-    const { authorName, files, fullText } = await ticketContext(client, source, body.user.id, logger);
+    const { authorName, files, fullText, token } = await ticketContext(client, source, body.user.id, logger);
 
     const description =
       `## Original message\n**From:** ${authorName}\n\n> ${fullText}` +
@@ -40,9 +40,10 @@ export async function handleYouTrackTicketModal({ ack, body, client, context, lo
     const issue = await createIssue({ summary, description, type, priority });
     const issueUrl = buildIssueUrl(issue.idReadable);
 
-    // Upload Slack file attachments to the YouTrack issue (same bot token Bolt uses for this request)
+    // Copy the Slack files to the issue, downloaded with the token that read the conversation: the user token where
+    // the bot is not (the asker's own), else the bot token Bolt uses for this request
     let uploadedCount = 0;
-    const slackToken = context.botToken;
+    const slackToken = token ?? context.botToken;
     if (files?.length && slackToken) {
       const { attached, skipped } = await attachSlackFiles(slackToken, issue.idReadable, files);
       uploadedCount = attached.length;

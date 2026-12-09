@@ -138,9 +138,9 @@ async function ytUploadAttachment(idReadable, fileName, content, mimeType) {
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
 /**
- * Copy files from Slack to an issue: each is downloaded with the bot token and uploaded as an attachment, so the
+ * Copy files from Slack to an issue: each is downloaded with the given token and uploaded as an attachment, so the
  * bytes never pass through the model. Used by the ticket shortcut and the agent's youtrack_attach_files tool.
- * @param {string} slackToken - the bot token
+ * @param {string} slackToken - the bot token, or the user token that read the conversation (its owner's own request)
  * @param {string} idReadable - e.g. "DEV-123"
  * @param {Array<{ name: string, mimetype?: string, url: string, size?: number }>} files
  * @returns {Promise<{ attached: string[], skipped: string[] }>} skipped: "name (reason)"

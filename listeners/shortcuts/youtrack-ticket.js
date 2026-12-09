@@ -26,18 +26,18 @@ const selectOption = (value) => ({ text: { type: /** @type {const} */ ('plain_te
  * @param {string} messageUser
  * @param {string} askerId - who clicked the shortcut; the user token reads only for its owner
  * @param {import('@slack/bolt').Logger} logger
- * @returns {Promise<ContextMessage[]>}
+ * @returns {Promise<{ messages: ContextMessage[], token?: string }>} token: the user token, when it was the one that read
  */
 async function gatherContext(client, channelId, messageTs, threadTs, messageUser, askerId, logger) {
   if (threadTs) {
     try {
-      const { value: messages } = await withUserTokenFallback(
+      const { value: messages, token } = await withUserTokenFallback(
         client,
-        (token) => readThread(client, channelId, threadTs, { token }),
+        (t) => readThread(client, channelId, threadTs, { token: t }),
         logger,
         askerId,
       );
-      if (messages.length) return messages;
+      if (messages.length) return { messages, token };
     } catch (err) {
       logger.warn(`Failed to fetch thread replies: ${errorText(err)}`);
     }
@@ -45,16 +45,14 @@ async function gatherContext(client, channelId, messageTs, threadTs, messageUser
 
   try {
     /** @param {{ latest?: string, oldest?: string, inclusive: boolean }} range */
-    const history = async (range) =>
-      (
-        await withUserTokenFallback(
-          client,
-          (token) => client.conversations.history({ channel: channelId, limit: 50, token, ...range }),
-          logger,
-          askerId,
-        )
-      ).value;
-    const [before, after] = await Promise.all([
+    const history = (range) =>
+      withUserTokenFallback(
+        client,
+        (t) => client.conversations.history({ channel: channelId, limit: 50, token: t, ...range }),
+        logger,
+        askerId,
+      );
+    const [{ value: before, token }, { value: after }] = await Promise.all([
       history({ latest: messageTs, inclusive: true }),
       history({ oldest: messageTs, inclusive: false }),
     ]);
@@ -62,20 +60,21 @@ async function gatherContext(client, channelId, messageTs, threadTs, messageUser
     const all = [...(before.messages || []).reverse(), ...(after.messages || []).reverse()];
 
     const clicked = all.findIndex((m) => m.ts === messageTs);
-    if (clicked === -1) return [];
+    if (clicked === -1) return { messages: [] };
     // The author's consecutive messages around the clicked one, stopping at anyone else or a system message
     const sameAuthor = (/** @type {number} */ i) => !all[i].subtype && all[i].user === messageUser;
     let start = clicked;
     while (start > 0 && sameAuthor(start - 1)) start--;
     let end = clicked;
     while (end < all.length - 1 && sameAuthor(end + 1)) end++;
-    return all
+    const messages = all
       .slice(start, end + 1)
       .map(contextMessage)
       .filter((m) => m !== null);
+    return { messages, token };
   } catch (err) {
     logger.warn(`Failed to fetch channel history: ${errorText(err)}`);
-    return [];
+    return { messages: [] };
   }
 }
 
@@ -96,7 +95,8 @@ const PREVIEW_MAX = 2800;
 
 /**
  * Gather a ticket's conversation: the thread, or the author's consecutive messages around the one clicked; with the
- * user token only where the bot cannot read and the token is the asker's own.
+ * user token only where the bot cannot read and the token is the asker's own. `token` is that user token when it was
+ * the one that read, so the files are downloaded with it too.
  * @param {import('@slack/web-api').WebClient} client
  * @param {TicketSource} source
  * @param {string} askerId - who clicked the shortcut
@@ -104,7 +104,7 @@ const PREVIEW_MAX = 2800;
  */
 export async function ticketContext(client, source, askerId, logger) {
   const { channelId, messageTs, threadTs, messageUser } = source;
-  const [authorName, messages] = await Promise.all([
+  const [authorName, { messages, token }] = await Promise.all([
     messageUser ? resolveUserName(client, messageUser) : '',
     gatherContext(client, channelId, messageTs, threadTs, messageUser, askerId, logger),
   ]);
@@ -131,7 +131,7 @@ export async function ticketContext(client, source, askerId, logger) {
     previewText = fullText;
   }
   previewText = clip(previewText, PREVIEW_MAX);
-  return { authorName, messageCount: messages.length, files, fullText, previewText };
+  return { authorName, messageCount: messages.length, files, fullText, previewText, token };
 }
 
 /** @param {string} text */

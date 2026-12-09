@@ -3,9 +3,10 @@ import { describe, it, mock } from 'node:test';
 
 process.env.SLACK_USER_TOKEN = 'xoxp-owner';
 const createIssue = mock.fn(async () => ({ idReadable: 'DEV-1' }));
+const attachSlackFiles = mock.fn(async () => ({ attached: [], skipped: [] }));
 mock.module('../../../integrations/youtrack.js', {
   namedExports: {
-    attachSlackFiles: mock.fn(async () => ({ attached: [], skipped: [] })),
+    attachSlackFiles,
     createIssue,
     issueUrl: (/** @type {string} */ id) => `https://yt.example/issue/${id}`,
     DEFAULT_PRIORITY: 'Normal',
@@ -43,6 +44,17 @@ function fakeClient(count = 0) {
     },
   };
 }
+/** A conversation the bot cannot read, and the owner's user token can: one message with a screenshot. */
+function hidden() {
+  const client = fakeClient();
+  const read = mock.fn(async (/** @type {any} */ a) => {
+    if (!a.token) throw Object.assign(new Error('x'), { data: { error: 'channel_not_found' } });
+    const files = [{ name: 'shot.png', mimetype: 'image/png', url_private: 'https://files.slack.com/shot', size: 10 }];
+    return { messages: [{ user: 'U0P0', ts: '1.0', text: 'in a DM', files }] };
+  });
+  Object.assign(client.conversations, { replies: read, history: read });
+  return Object.assign(client, { auth: { test: mock.fn(async () => ({ user_id: 'U0OWNER' })) } });
+}
 const shortcut = (/** @type {string} */ user) => ({
   trigger_id: 'T1',
   user: { id: user },
@@ -76,16 +88,6 @@ describe('handleYouTrackShortcut', () => {
   });
 
   it("reads a conversation Fenix is not in with the user token only for the token's owner", async () => {
-    /** A conversation the bot cannot read, and the owner's token can. */
-    const hidden = () => {
-      const client = fakeClient();
-      const read = mock.fn(async (/** @type {any} */ a) => {
-        if (!a.token) throw Object.assign(new Error('x'), { data: { error: 'channel_not_found' } });
-        return { messages: [{ user: 'U0P0', ts: '1.0', text: 'in a DM' }] };
-      });
-      Object.assign(client.conversations, { replies: read, history: read });
-      return Object.assign(client, { auth: { test: mock.fn(async () => ({ user_id: 'U0OWNER' })) } });
-    };
     const tokensUsed = (/** @type {any} */ client) =>
       client.conversations.replies.mock.calls.map((/** @type {any} */ c) => c.arguments[0].token ?? 'bot');
 
@@ -124,6 +126,25 @@ describe('handleYouTrackTicketModal', () => {
       },
     },
   };
+
+  it('copies the files with the token that read the conversation', async () => {
+    /** The token the ticket's files were downloaded with. @param {any} client @param {string} user */
+    const filesTokenFor = async (client, user) => {
+      attachSlackFiles.mock.resetCalls();
+      await handleYouTrackTicketModal(
+        /** @type {any} */ ({
+          ack: async () => {},
+          body: { user: { id: user }, view },
+          client,
+          context: { botToken: 'xoxb-bot' },
+          logger,
+        }),
+      );
+      return attachSlackFiles.mock.calls[0]?.arguments[0];
+    };
+    assert.strictEqual(await filesTokenFor(hidden(), 'U0OWNER'), 'xoxp-owner', 'a DM Fenix is not in, for its owner');
+    assert.strictEqual(await filesTokenFor(fakeClient(2), 'U0ALLOWED'), 'xoxb-bot', 'a thread Fenix can read');
+  });
 
   it('creates nothing for people who may not use Fenix', async () => {
     createIssue.mock.resetCalls();
