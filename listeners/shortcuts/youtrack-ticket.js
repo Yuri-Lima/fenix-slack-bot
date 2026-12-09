@@ -24,16 +24,18 @@ const selectOption = (value) => ({ text: { type: /** @type {const} */ ('plain_te
  * @param {string} messageTs
  * @param {string} threadTs
  * @param {string} messageUser
+ * @param {string} askerId - who clicked the shortcut; the user token reads only for its owner
  * @param {import('@slack/bolt').Logger} logger
  * @returns {Promise<ContextMessage[]>}
  */
-async function gatherContext(client, channelId, messageTs, threadTs, messageUser, logger) {
+async function gatherContext(client, channelId, messageTs, threadTs, messageUser, askerId, logger) {
   if (threadTs) {
     try {
       const { value: messages } = await withUserTokenFallback(
         client,
         (token) => readThread(client, channelId, threadTs, { token }),
         logger,
+        askerId,
       );
       if (messages.length) return messages;
     } catch (err) {
@@ -49,6 +51,7 @@ async function gatherContext(client, channelId, messageTs, threadTs, messageUser
           client,
           (token) => client.conversations.history({ channel: channelId, limit: 50, token, ...range }),
           logger,
+          askerId,
         )
       ).value;
     const [before, after] = await Promise.all([
@@ -92,16 +95,18 @@ const PREVIEW_MAX = 2800;
  */
 
 /**
- * Gather a ticket's conversation: the thread, or the author's consecutive messages around the one clicked.
+ * Gather a ticket's conversation: the thread, or the author's consecutive messages around the one clicked; with the
+ * user token only where the bot cannot read and the token is the asker's own.
  * @param {import('@slack/web-api').WebClient} client
  * @param {TicketSource} source
+ * @param {string} askerId - who clicked the shortcut
  * @param {import('@slack/bolt').Logger} logger
  */
-export async function ticketContext(client, source, logger) {
+export async function ticketContext(client, source, askerId, logger) {
   const { channelId, messageTs, threadTs, messageUser } = source;
   const [authorName, messages] = await Promise.all([
     messageUser ? resolveUserName(client, messageUser) : '',
-    gatherContext(client, channelId, messageTs, threadTs, messageUser, logger),
+    gatherContext(client, channelId, messageTs, threadTs, messageUser, askerId, logger),
   ]);
   const files = messages.flatMap((m) => m.files.map(slackFileRef)).filter((f) => f.url);
   /** @param {import('../../utils/slack.js').SlackFileInfo[]} list */
@@ -173,7 +178,7 @@ export async function handleYouTrackShortcut({ ack, shortcut, client, logger }) 
       },
     });
 
-    const { authorName, messageCount, files, previewText } = await ticketContext(client, source, logger);
+    const { authorName, messageCount, files, previewText } = await ticketContext(client, source, sc.user.id, logger);
     const msgCount = messageCount > 1 ? ` (${messageCount} messages)` : '';
     const fileCount = files.length ? ` + ${files.length} file${files.length > 1 ? 's' : ''}` : '';
     const preview = `*From:* ${authorName}${msgCount}${fileCount}\n\n> ${previewText.split('\n').join('\n> ')}`;

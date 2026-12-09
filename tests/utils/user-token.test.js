@@ -18,33 +18,29 @@ const botCannot = (code) =>
 describe('withUserTokenFallback', () => {
   it('reads with the bot token when it can, and says so', async () => {
     const read = mock.fn(async () => 'read');
-    assert.deepStrictEqual(await withUserTokenFallback(client, read, /** @type {any} */ (logger)), { value: 'read' });
+    const got = await withUserTokenFallback(client, read, /** @type {any} */ (logger), 'U0OWNER');
+    assert.deepStrictEqual(got, { value: 'read' });
     assert.strictEqual(read.mock.callCount(), 1);
   });
 
-  it('reads once more with the user token where the bot is not, and returns that token', async () => {
+  it('reads once more with the user token where the bot is not, for its owner, and returns that token', async () => {
     const read = botCannot('channel_not_found');
-    const got = await withUserTokenFallback(client, read, /** @type {any} */ (logger));
+    const got = await withUserTokenFallback(client, read, /** @type {any} */ (logger), 'U0OWNER');
     assert.deepStrictEqual(got, { value: 'read', token: 'xoxp-owner' });
     assert.strictEqual(read.mock.calls[1].arguments[0], 'xoxp-owner');
   });
 
-  it('uses the user token for its owner only when onlyFor is given', async () => {
-    const forOwner = botCannot('not_in_channel');
-    const got = await withUserTokenFallback(client, forOwner, /** @type {any} */ (logger), { onlyFor: 'U0OWNER' });
-    assert.strictEqual(got.token, 'xoxp-owner');
-
-    const forOther = botCannot('not_in_channel');
-    await assert.rejects(
-      withUserTokenFallback(client, forOther, /** @type {any} */ (logger), { onlyFor: 'U0ALLOWED' }),
-      /not_in_channel/,
-    );
-    assert.strictEqual(forOther.mock.callCount(), 1, 'never read with the token of someone else');
+  it('never reads with the user token for anyone but its owner, or for nobody named', async () => {
+    for (const asker of ['U0ALLOWED', '']) {
+      const read = botCannot('not_in_channel');
+      await assert.rejects(withUserTokenFallback(client, read, /** @type {any} */ (logger), asker), /not_in_channel/);
+      assert.strictEqual(read.mock.callCount(), 1, `read once, with the bot token, for ${asker || 'nobody'}`);
+    }
   });
 
   it('does not retry other errors', async () => {
     const read = botCannot('ratelimited');
-    await assert.rejects(withUserTokenFallback(client, read, /** @type {any} */ (logger)), /ratelimited/);
+    await assert.rejects(withUserTokenFallback(client, read, /** @type {any} */ (logger), 'U0OWNER'), /ratelimited/);
     assert.strictEqual(read.mock.callCount(), 1);
   });
 });

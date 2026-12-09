@@ -31,7 +31,7 @@ export async function handleYouTrackTicketModal({ ack, body, client, context, lo
     /** @type {import('../shortcuts/youtrack-ticket.js').TicketSource} */
     const source = JSON.parse(body.view.private_metadata || '{}');
     const { channelId, messageTs } = source;
-    const { authorName, files, fullText } = await ticketContext(client, source, logger);
+    const { authorName, files, fullText } = await ticketContext(client, source, body.user.id, logger);
 
     const description =
       `## Original message\n**From:** ${authorName}\n\n> ${fullText}` +

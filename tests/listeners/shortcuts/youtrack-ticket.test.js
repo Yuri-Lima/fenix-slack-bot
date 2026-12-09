@@ -1,6 +1,7 @@
 import assert from 'node:assert';
 import { describe, it, mock } from 'node:test';
 
+process.env.SLACK_USER_TOKEN = 'xoxp-owner';
 const createIssue = mock.fn(async () => ({ idReadable: 'DEV-1' }));
 mock.module('../../../integrations/youtrack.js', {
   namedExports: {
@@ -72,6 +73,37 @@ describe('handleYouTrackShortcut', () => {
     const source = JSON.parse(view.private_metadata);
     assert.strictEqual(source.cut, true);
     assert.deepStrictEqual([source.channelId, source.threadTs], ['C1', '1.0']);
+  });
+
+  it("reads a conversation Fenix is not in with the user token only for the token's owner", async () => {
+    /** A conversation the bot cannot read, and the owner's token can. */
+    const hidden = () => {
+      const client = fakeClient();
+      const read = mock.fn(async (/** @type {any} */ a) => {
+        if (!a.token) throw Object.assign(new Error('x'), { data: { error: 'channel_not_found' } });
+        return { messages: [{ user: 'U0P0', ts: '1.0', text: 'in a DM' }] };
+      });
+      Object.assign(client.conversations, { replies: read, history: read });
+      return Object.assign(client, { auth: { test: mock.fn(async () => ({ user_id: 'U0OWNER' })) } });
+    };
+    const tokensUsed = (/** @type {any} */ client) =>
+      client.conversations.replies.mock.calls.map((/** @type {any} */ c) => c.arguments[0].token ?? 'bot');
+
+    const forAllowed = hidden();
+    await handleYouTrackShortcut(
+      /** @type {any} */ ({ ack: async () => {}, shortcut: shortcut('U0ALLOWED'), client: forAllowed, logger }),
+    );
+    assert.ok(
+      tokensUsed(forAllowed).every((t) => t === 'bot'),
+      `read with ${tokensUsed(forAllowed)} for someone else`,
+    );
+
+    const forOwner = hidden();
+    await handleYouTrackShortcut(
+      /** @type {any} */ ({ ack: async () => {}, shortcut: shortcut('U0OWNER'), client: forOwner, logger }),
+    );
+    assert.ok(tokensUsed(forOwner).includes('xoxp-owner'));
+    assert.match(forOwner.views.update.mock.calls[0].arguments[0].view.blocks[0].text.text, /in a DM/);
   });
 });
 

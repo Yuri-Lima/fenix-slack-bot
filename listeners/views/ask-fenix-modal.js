@@ -36,7 +36,7 @@ export async function askContext(client, { channelId, messageTs, threadTs }, use
     client,
     (t) => readThread(client, channelId, threadTs || messageTs, { token: t }),
     logger,
-    { onlyFor: userId },
+    userId,
   );
   const link = await client.chat
     .getPermalink({ channel: channelId, message_ts: messageTs, ...(token && { token }) })
