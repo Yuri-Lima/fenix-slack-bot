@@ -59,6 +59,13 @@ describe('readSlackFiles', () => {
     assert.strictEqual(fetchMock.mock.calls[0].arguments[1].headers.Authorization, 'Bearer xoxb-test');
   });
 
+  it('downloads with another token when given one (the user token, for a DM Fenix is not in)', async (t) => {
+    const fetchMock = t.mock.method(globalThis, 'fetch', serve({ 'a.png': PNG }));
+    const { attachments } = await readSlackFiles(client, [file('a.png')], { token: 'xoxp-user' });
+    assert.strictEqual(attachments.length, 1);
+    assert.strictEqual(fetchMock.mock.calls[0].arguments[1].headers.Authorization, 'Bearer xoxp-user');
+  });
+
   it('reads PDFs by their signature and text files as masked text', async (t) => {
     const log = 'INFO start\nERROR login failed password=hunter2 for db://app:s3cret@db:5432\n';
     t.mock.method(globalThis, 'fetch', serve({ 'r.pdf': PDF, 'app.log': log }));

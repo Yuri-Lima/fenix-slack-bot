@@ -36,6 +36,12 @@
         "type": "message",
         "callback_id": "save_password",
         "description": "Save a password with Fenix until a time you choose"
+      },
+      {
+        "name": "Ask Fenix",
+        "type": "message",
+        "callback_id": "ask_fenix",
+        "description": "Ask Fenix about this message; it answers in your DM"
       }
     ]
   },
@@ -76,6 +82,7 @@
         "search:read.files",
         "search:read.users",
         "chat:write",
+        "files:read",
         "canvases:read",
         "canvases:write",
         "users:read.email"

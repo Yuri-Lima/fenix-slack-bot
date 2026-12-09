@@ -22,11 +22,11 @@ mock.module('../../agent/fenix.js', {
 const { replyWithAgent } = await import('../../listeners/reply-with-agent.js');
 const { sessionStore } = await import('../../thread-context/index.js');
 
-const ask = (/** @type {string} */ text, userId = 'U0OWNER') =>
+const ask = (/** @type {string} */ text, userId = 'U0OWNER', extra = {}) =>
   replyWithAgent(
     /** @type {any} */ ({
       text,
-      client: {},
+      client: { token: 'xoxb-bot' },
       channelId: 'C1',
       threadTs: '1.0',
       messageTs: '1.0',
@@ -35,6 +35,7 @@ const ask = (/** @type {string} */ text, userId = 'U0OWNER') =>
       existingSessionId: sessionStore.getSession('C1', '1.0', userId),
       setStatus: async () => {},
       sayStream: () => ({ append: async () => {}, stop: async () => ({ ts: '1.1' }) }),
+      ...extra,
     }),
   );
 
@@ -57,5 +58,29 @@ describe('replyWithAgent', () => {
     await ask('again');
     assert.strictEqual(sessionStore.getSession('C1', '1.0', 'U0OWNER'), null);
     assert.strictEqual(sessionStore.getSession('C1', '1.0', 'U0ALLOWED'), 's1');
+  });
+
+  it('quotes the messages of the source before the question, their files downloaded with its token', async (t) => {
+    next = {};
+    const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () => new Response(PNG));
+    const file = { name: 'shot.png', mimetype: 'image/png', size: 16, url_private: 'https://files.slack.com/shot.png' };
+    await ask('make a ticket', 'U0OWNER', {
+      channelId: 'D0FENIX',
+      threadTs: '2.0',
+      messageTs: '2.0',
+      existingSessionId: null,
+      source: { text: '[Slack messages for context] pool exhausted', files: [file], token: 'xoxp-owner' },
+    });
+    const [prompt, , , options] = asked.at(-1);
+    assert.match(
+      prompt,
+      /^\[Slack messages for context\] pool exhausted\n\nmake a ticket\n\n\[Attached files, in order: shot\.png\]$/,
+    );
+    assert.deepStrictEqual(
+      options.attachments.map((/** @type {any} */ a) => a.name),
+      ['shot.png'],
+    );
+    assert.strictEqual(fetchMock.mock.calls[0].arguments[1].headers.Authorization, 'Bearer xoxp-owner');
   });
 });

@@ -330,9 +330,10 @@ function claimedKind(f) {
  * `skipped` with the reason.
  * @param {import('@slack/web-api').WebClient} client
  * @param {SlackFileInfo[]} [files]
+ * @param {{ token?: string }} [options] - token: download as someone else (the user token, see utils/user-token.js)
  * @returns {Promise<{ attachments: SlackAttachment[], skipped: string[] }>}
  */
-export async function readSlackFiles(client, files = []) {
+export async function readSlackFiles(client, files = [], { token } = {}) {
   /** @type {SlackAttachment[]} */
   const attachments = [];
   /** @type {string[]} */
@@ -357,7 +358,7 @@ export async function readSlackFiles(client, files = []) {
       skipped.push(`${name} (no Slack download link)`);
     } else {
       try {
-        const { data, contentType } = await downloadSlackFile(/** @type {string} */ (client.token), url);
+        const { data, contentType } = await downloadSlackFile(/** @type {string} */ (token ?? client.token), url);
         const read = toAttachment(name, kind, data, contentType, f.mimetype ?? '');
         if (read) attachments.push(read);
         else

@@ -1,4 +1,6 @@
 import { YOUTRACK_MODAL_CALLBACK } from '../shortcuts/youtrack-ticket.js';
+import { ASK_MODAL_CALLBACK } from './ask-fenix-builder.js';
+import { handleAskFenixModal } from './ask-fenix-modal.js';
 import { PASSWORD_MODAL_CALLBACK } from './password-builder.js';
 import { handlePasswordModal } from './password-modal.js';
 import { handleYouTrackTicketModal } from './youtrack-ticket-modal.js';
@@ -11,4 +13,5 @@ import { handleYouTrackTicketModal } from './youtrack-ticket-modal.js';
 export function register(app) {
   app.view(YOUTRACK_MODAL_CALLBACK, handleYouTrackTicketModal);
   app.view(PASSWORD_MODAL_CALLBACK, handlePasswordModal);
+  app.view(ASK_MODAL_CALLBACK, handleAskFenixModal);
 }

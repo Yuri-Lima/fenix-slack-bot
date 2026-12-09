@@ -34,6 +34,9 @@ const LOADING_MESSAGES = [
  * @param {Function} opts.setStatus
  * @param {Function} opts.sayStream
  * @param {Parameters<typeof readSlackFiles>[1]} [opts.files] - Files attached to the message; images, PDFs and text are read
+ * @param {{ text: string, files: Parameters<typeof readSlackFiles>[1], token?: string }} [opts.source] - Messages from another
+ *   conversation the question is about (the Ask Fenix shortcut), quoted with contextText(): put before the rest, their files
+ *   read first after the question's own, downloaded with `token` when the user token read them
  *
  * The question goes to the model without its secrets (maskSecrets), and comes with what it needs from Slack (utils/slack-context.js): the thread messages the session has not
  * seen and the messages it links to, quoted, with their files read after the question's own, within
@@ -52,6 +55,7 @@ export async function replyWithAgent({
   setStatus,
   sayStream,
   files = [],
+  source,
 }) {
   await setStatus({ status: 'Thinking…', loading_messages: LOADING_MESSAGES });
 
@@ -60,16 +64,29 @@ export async function replyWithAgent({
     readSlackFiles(client, files),
     promptContext(client, { text, channelId, threadTs, messageTs, userId, botUserId, ...known }),
   ]);
-  const room = MAX_FILES_PER_MESSAGE - own.attachments.length;
-  const quotedFiles = room > 0 ? await readSlackFiles(client, around.files.slice(0, room)) : null;
-  const attachments = [...own.attachments, ...(quotedFiles?.attachments ?? [])];
-  const skipped = [...own.skipped, ...(quotedFiles?.skipped ?? [])];
+  // Quoted messages' files, within MAX_FILES_PER_MESSAGE in all: the source's first, then the thread's and links'
+  /** @type {Awaited<ReturnType<typeof readSlackFiles>>[]} */
+  const quoted = [];
+  let room = MAX_FILES_PER_MESSAGE - own.attachments.length;
+  /** @type {{ files?: Parameters<typeof readSlackFiles>[1], token?: string }[]} */
+  const groups = [source ?? {}, { files: around.files }];
+  for (const group of groups) {
+    if (room <= 0 || !group.files?.length) continue;
+    const read = await readSlackFiles(client, group.files.slice(0, room), { token: group.token });
+    room -= read.attachments.length;
+    quoted.push(read);
+  }
+  const attachments = [...own.attachments, ...quoted.flatMap((q) => q.attachments)];
+  const skipped = [...own.skipped, ...quoted.flatMap((q) => q.skipped)];
   const cut = attachments.filter((a) => a.note).map((a) => `${a.name}: ${a.note}`);
+  const quotedText = [source?.text, around.text].filter(Boolean).join('\n\n');
   const prompt = [
-    around.text,
+    quotedText,
     (text && maskSecrets(text)) ||
-      (attachments.length || around.text ? '(No text; see the attached files and messages.)' : ''),
-    quotedFiles?.attachments.length ? `[Attached files, in order: ${attachments.map((a) => a.name).join(', ')}]` : '',
+      (attachments.length || quotedText ? '(No text; see the attached files and messages.)' : ''),
+    attachments.length > own.attachments.length
+      ? `[Attached files, in order: ${attachments.map((a) => a.name).join(', ')}]`
+      : '',
     cut.length ? `[Long files, cut to their end: ${cut.join('; ')}. Say so if it matters.]` : '',
     skipped.length ? `[Attachments you could not read: ${skipped.join('; ')}]` : '',
   ]

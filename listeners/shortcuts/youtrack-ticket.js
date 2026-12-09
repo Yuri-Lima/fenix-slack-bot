@@ -6,7 +6,7 @@ import { fitMetadata, resolveUserName, slackFileRef } from '../../utils/slack.js
 import { contextMessage, readThread } from '../../utils/slack-context.js';
 
 /** @typedef {import('../../utils/slack-context.js').ContextMessage} ContextMessage */
-import { createTokenReader } from '../../utils/tokens.js';
+import { withUserTokenFallback } from '../../utils/user-token.js';
 import { section } from '../views/blocks.js';
 
 /** The ticket modal's callback_id, which the submit handler is registered for. */
@@ -14,30 +14,6 @@ export const YOUTRACK_MODAL_CALLBACK = 'youtrack_ticket_modal';
 
 /** @param {string} value */
 const selectOption = (value) => ({ text: { type: /** @type {const} */ ('plain_text'), text: value }, value });
-
-const getSlackUserToken = createTokenReader('SLACK_USER_TOKEN', '.slack_user_token');
-
-/** Slack errors that mean the bot cannot read a conversation that a person's token may read. */
-const NO_BOT_ACCESS = new Set(['channel_not_found', 'not_in_channel']);
-
-/**
- * Run a Slack read with the bot token, and once more with the user token (SLACK_USER_TOKEN) when the bot cannot
- * see the conversation.
- * @template T
- * @param {(token?: string) => Promise<T>} read - the call, given the token to use (none means the bot's)
- * @param {import('@slack/bolt').Logger} logger
- * @returns {Promise<T>}
- */
-async function withUserTokenFallback(read, logger) {
-  try {
-    return await read();
-  } catch (err) {
-    const userToken = getSlackUserToken();
-    if (!userToken || !NO_BOT_ACCESS.has(errorText(err))) throw err;
-    logger.info('Bot token cannot read the conversation, retrying with the user token');
-    return await read(userToken);
-  }
-}
 
 /**
  * Gather context around the clicked message.
@@ -54,7 +30,8 @@ async function withUserTokenFallback(read, logger) {
 async function gatherContext(client, channelId, messageTs, threadTs, messageUser, logger) {
   if (threadTs) {
     try {
-      const messages = await withUserTokenFallback(
+      const { value: messages } = await withUserTokenFallback(
+        client,
         (token) => readThread(client, channelId, threadTs, { token }),
         logger,
       );
@@ -66,11 +43,14 @@ async function gatherContext(client, channelId, messageTs, threadTs, messageUser
 
   try {
     /** @param {{ latest?: string, oldest?: string, inclusive: boolean }} range */
-    const history = (range) =>
-      withUserTokenFallback(
-        (token) => client.conversations.history({ channel: channelId, limit: 50, token, ...range }),
-        logger,
-      );
+    const history = async (range) =>
+      (
+        await withUserTokenFallback(
+          client,
+          (token) => client.conversations.history({ channel: channelId, limit: 50, token, ...range }),
+          logger,
+        )
+      ).value;
     const [before, after] = await Promise.all([
       history({ latest: messageTs, inclusive: true }),
       history({ oldest: messageTs, inclusive: false }),

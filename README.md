@@ -44,6 +44,7 @@ for this and assign it to me"* get answered in the thread where they were asked.
 | 🎫 | **YouTrack assistant** | Search, read, create, and update issues in natural language, with a **Confirm** button under the exact change before any write. |
 | 🧭 | **Codebase navigator** | Read-only GitLab access to search code, read files, browse directories, and inspect recent commits. |
 | 📝 | **"Create YouTrack Ticket" shortcut** | Message shortcut that turns any Slack message (and its surrounding context) into a pre-filled ticket. |
+| 💬 | **"Ask Fenix" shortcut** | Ask Fenix about any message, even in a DM between two people, where Slack does not let an app be added. It answers in your DM with Fenix with all its tools. |
 | 📊 | **Usage tracking and budgets** | Every agent reply ends with its model, tokens, cost and steps, plus the month to date. Every run is logged to a monthly file, and `report` gives a full usage report computed in code (no AI tokens). Daily, monthly and team spending limits keep the team from using up the API credits. |
 | 🔌 | **Claude Code connection (MCP)** | An authenticated MCP endpoint serves Fenix's read-only tools (TeamCity, flaky tests, server health and logs, codebase, YouTrack search, usage) to Claude Code, plus `slack_send_message` for the owner, so Claude can write a message and post it as Fenix. All service tokens stay on the Fenix server. |
 | 🌍 | **German translation for owners** | For owners who do not read German (`translate.userIds`): German messages in threads they write in or are mentioned in are translated in the thread with a mention, into English or Brazilian Portuguese, with a button to switch language or stop. |
@@ -63,6 +64,7 @@ for this and assign it to me"* get answered in the thread where they were asked.
 | **App Home** | Open the Home tab | A summary of what Fenix can do and how to reach it. |
 | **Assistant panel** | *Add Agent → Fenix* | Suggested prompts for builds, flaky tests, and tickets. |
 | **Message shortcut** | ⋯ → *Create YouTrack Ticket* | Opens a ticket form pre-filled from the message. |
+| **Message shortcut** | ⋯ → *Ask Fenix* | Owners and allowed users: ask about the message and its thread from any conversation; the answer starts a thread in your DM with Fenix (see *Ask Fenix shortcut*). |
 | **Message shortcut** | ⋯ → *Save password* | Owners and allowed users: the form to save a password, with the message's text filled in to cut down. Delete the message afterwards. |
 | **Message shortcut** | ⋯ → *Translate message* | Owners in `translate.userIds`: translates the message from any language into theirs, in a window only they see (see *Translations*). |
 
@@ -302,6 +304,12 @@ Fenix sees only the channels it is a member of; invite it to a channel to transl
 ### Translate message shortcut
 
 To translate one message on demand, open its ⋯ menu (or *Connect to apps*) and pick **Translate message**. A window that only you see shows the translation into your language (English unless you chose Portuguese with `translate pt`) from any language, not only German, with a button for the other language. It works in any conversation, including DMs and channels Fenix is not in, because Slack sends the message's text with the shortcut. Messages longer than 2,500 characters are translated up to that point. It is for owners in `translate.userIds`; anyone else is told it is not set up for them.
+
+### Ask Fenix shortcut
+
+Slack does not let an app be added to a DM two people already have ("Agents can only be added at the start of direct messages"). To ask Fenix about a message there, or anywhere else, open its ⋯ menu and pick **Ask Fenix**, then type what Fenix should do ("create a ticket for this and assign it to Dennes"). Fenix reads the message with its thread and starts a thread in your DM with Fenix: your question with a link to the message, then the answer, with all of Fenix's tools. Reply in that thread to go on. Nothing is posted where the message is, and every change still waits for your **Confirm**.
+
+Where Fenix is not a member, such as a DM between two people, it reads with the Slack user token (`SLACK_USER_TOKEN`), and only for the person that token belongs to; anyone else is told Fenix cannot read that message. Screenshots in such a conversation are read only if the user token has `files:read` (in the manifest's user scopes; reinstall the app and replace the token after adding it). Links to private pages, such as a claude.ai artifact, cannot be opened; paste what matters. A question that looks like it holds a password is refused in the form. It is for owners and `allowedUserIds`.
 
 ## Usage tracking
 
@@ -555,7 +563,7 @@ so the source stays generic.
 | `FENIX_PASSWORD_KEY` | For saved passwords | Key that encrypts them (`openssl rand -hex 32`, at least 32 characters; or `~/.fenix_password_key`). Changing it makes the passwords saved so far unreadable. |
 | `FENIX_MCP_TOKEN` | For the MCP endpoint | Long random bearer token Claude Code must send (`openssl rand -hex 32`). |
 | `GRAFANA_TOKEN` | For Grafana alert analysis | Grafana service-account token with the **Viewer** role. |
-| `SLACK_USER_TOKEN` | Optional | User token (`xoxp-…`) so the ticket shortcut can read DM context. |
+| `SLACK_USER_TOKEN` | Optional | User token (`xoxp-…`) so the ticket and *Ask Fenix* shortcuts can read DMs Fenix is not in (*Ask Fenix*: for the token's owner only). |
 | `FENIX_CONFIG` | Optional | Path to the config file (default `fenix.config.json`). |
 
 Every integration token can also be read from a dotfile in `$HOME` (`~/.teamcity_token`, `~/.youtrack_token`,
@@ -606,7 +614,7 @@ conventions, goes here. See [`prompts/context.example.md`](prompts/context.examp
 ### Slack app
 
 [`manifest.json`](manifest.json) is the version-controlled definition of the app: Socket Mode, the App Home and
-Messages tabs, the agent view, the *Create YouTrack Ticket*, *Translate message* and *Save password* shortcuts, the bot scopes, and the bot events
+Messages tabs, the agent view, the *Create YouTrack Ticket*, *Translate message*, *Save password* and *Ask Fenix* shortcuts, the bot scopes, and the bot events
 `app_mention`, `app_home_opened`, `message.channels`, `message.groups`, and `message.im`. Create the app from it at
 [api.slack.com/apps](https://api.slack.com/apps) (*From a manifest*), install it to your workspace, and invite Fenix
 to the channels where TeamCity posts.
@@ -701,7 +709,7 @@ WantedBy=multi-user.target
 ├── listeners/
 │   ├── events/                  # DMs, mentions, @Fenix delete, TeamCity failure analysis, translations
 │   ├── actions/                 # Feedback, approval and translation buttons
-│   ├── shortcuts/               # Create YouTrack Ticket, Translate message, Save password
+│   ├── shortcuts/               # Create YouTrack Ticket, Translate message, Save password, Ask Fenix
 │   └── views/                   # App Home and modals
 ├── thread-context/              # Thread → agent session store
 ├── utils/                       # Input guard, stores, Slack helpers, token readers
