@@ -429,69 +429,14 @@ export function buildPrompt(
   })();
 }
 
+/** @typedef {import('./tools/confirmed.js').AgentTool} AgentTool */
+
 /**
- * Run the Fenix agent for one user message in a Slack thread. Every run, including
- * rejected and failed ones, is recorded in the usage log.
- * @param {string} text - The user's message text.
- * @param {string | undefined} sessionId - An existing session ID to resume the thread's conversation.
- * @param {FenixDeps} deps - Slack context for the thread; Slack-bound tools close over it.
- * @param {{ attachments?: import('../utils/slack.js').SlackAttachment[], threadTotals?: import('../thread-context/store.js').ThreadTotals | null }} [input]
- *   attachments: files attached to the message (images, PDFs, text). threadTotals: the resumed session's running totals after its previous reply
- *   (from the session store), so this reply is logged with its own cost and the thread limit can be checked.
- * @returns {Promise<{ responseText: string, sessionId: string | null, usage: import('../utils/usage-store.js').UsageRecord, threadTotals: import('../thread-context/store.js').ThreadTotals | null }>}
- *   threadTotals: the session's running totals after this reply, to store with the session (null when it did not run)
+ * Tools that act only in the run's own thread: an emoji reaction, the resolved check mark, and saving feedback.
+ * @param {Parameters<typeof runFenixAgent>[2]} deps
+ * @returns {AgentTool[]}
  */
-export async function runFenixAgent(text, sessionId, deps, { attachments = [], threadTotals = null } = {}) {
-  const startedAt = Date.now();
-  const owner = isOwner(deps.userId);
-  // Let through only for holidays an owner shared with them (isHolidayReader): that one tool, and a short run
-  const holidaysOnly = !isAllowed(deps.userId);
-  /**
-   * @param {import('../utils/usage-store.js').UsageRecord['outcome']} outcome
-   * @param {Partial<import('../utils/usage-store.js').UsageRecord>} [extra]
-   */
-  const record = (outcome, extra = {}) => {
-    /** @type {import('../utils/usage-store.js').UsageRecord} */
-    const usage = {
-      ts: new Date().toISOString(),
-      ...noModelRun({
-        kind: 'agent',
-        outcome,
-        userId: deps.userId,
-        userName: deps.userName,
-        where: whereOf(deps.channelId),
-        startedAt,
-      }),
-      resumed: Boolean(sessionId),
-      ...extra,
-    };
-    void recordUsage(usage);
-    return usage;
-  };
-
-  // Reject before doing any work: one run per thread, and a global cap
-  const key = threadKey(deps.channelId, deps.threadTs);
-  if (threadLocks.has(key)) {
-    return { responseText: THREAD_BUSY_MESSAGE, sessionId: null, usage: record('busy'), threadTotals: null };
-  }
-  if (activeAgents >= MAX_CONCURRENT_AGENTS) {
-    return { responseText: AGENT_BUSY_MESSAGE, sessionId: null, usage: record('busy'), threadTotals: null };
-  }
-
-  // Spending limits, from the in-memory usage totals (no tokens spent on a refusal)
-  const previous = sessionId ? threadTotals : null;
-  const budget = checkBudget(deps.userId, previous?.costUsd ?? 0);
-  if (!budget.ok) {
-    void notifyBudgetReached(deps.client, { userId: deps.userId, userName: deps.userName, limit: budget.limit });
-    return {
-      responseText: budget.reply,
-      sessionId: null,
-      usage: record('budget', { error: `budget_${budget.limit}` }),
-      threadTotals: null,
-    };
-  }
-
-  // Closure-based tools that need deps for Slack API access
+function createThreadTools(deps) {
   const addEmojiReactionTool = tool(
     'add_emoji_reaction',
     EMOJI_DESCRIPTION,
@@ -568,28 +513,100 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
     },
   );
 
-  /** @type {Array<import('@anthropic-ai/claude-agent-sdk').SdkMcpToolDefinition<any>>} */
-  const closureTools = [
-    addEmojiReactionTool,
-    markResolvedTool,
-    saveFeedbackTool,
+  return [addEmojiReactionTool, markResolvedTool, saveFeedbackTool];
+}
+
+/**
+ * The tools an agent run gets. A holiday reader (isHolidayReader) gets shared_holidays alone; everyone else the
+ * thread tools, YouTrack writes, shared holidays and the read tools; owners also the admin tools. The safety gate's
+ * policy table (utils/safety-gate.js) is checked against this list.
+ * @param {Parameters<typeof runFenixAgent>[2]} deps
+ * @returns {AgentTool[]}
+ */
+export function agentToolsFor(deps) {
+  if (!isAllowed(deps.userId)) return createSharedHolidayTools(deps, isOwner);
+  const ownerTools = isOwner(deps.userId)
+    ? [
+        listFeedbackTool,
+        feedbackStatsTool,
+        usageReportTool,
+        createConfirmedIgnoreHostsTool(deps, isOwner),
+        createConfirmedBudgetLimitsTool(deps, isOwner, (id) => resolveUserName(deps.client, id)),
+        ...createHolidayTools(deps, isOwner),
+      ]
+    : [];
+  return [
+    ...createThreadTools(deps),
     ...createYouTrackWriteTools(deps, isAllowed),
     ...createSharedHolidayTools(deps, isOwner),
+    ...ownerTools,
+    ...READ_TOOLS,
   ];
+}
 
-  // Admin-only tools: only injected when the caller is an owner
-  if (owner) {
-    closureTools.push(
-      listFeedbackTool,
-      feedbackStatsTool,
-      usageReportTool,
-      createConfirmedIgnoreHostsTool(deps, isOwner),
-      createConfirmedBudgetLimitsTool(deps, isOwner, (id) => resolveUserName(deps.client, id)),
-      ...createHolidayTools(deps, isOwner),
-    );
+/**
+ * Run the Fenix agent for one user message in a Slack thread. Every run, including
+ * rejected and failed ones, is recorded in the usage log.
+ * @param {string} text - The user's message text.
+ * @param {string | undefined} sessionId - An existing session ID to resume the thread's conversation.
+ * @param {FenixDeps} deps - Slack context for the thread; Slack-bound tools close over it.
+ * @param {{ attachments?: import('../utils/slack.js').SlackAttachment[], threadTotals?: import('../thread-context/store.js').ThreadTotals | null }} [input]
+ *   attachments: files attached to the message (images, PDFs, text). threadTotals: the resumed session's running totals after its previous reply
+ *   (from the session store), so this reply is logged with its own cost and the thread limit can be checked.
+ * @returns {Promise<{ responseText: string, sessionId: string | null, usage: import('../utils/usage-store.js').UsageRecord, threadTotals: import('../thread-context/store.js').ThreadTotals | null }>}
+ *   threadTotals: the session's running totals after this reply, to store with the session (null when it did not run)
+ */
+export async function runFenixAgent(text, sessionId, deps, { attachments = [], threadTotals = null } = {}) {
+  const startedAt = Date.now();
+  const owner = isOwner(deps.userId);
+  // Let through only for holidays an owner shared with them (isHolidayReader): that one tool, and a short run
+  const holidaysOnly = !isAllowed(deps.userId);
+  /**
+   * @param {import('../utils/usage-store.js').UsageRecord['outcome']} outcome
+   * @param {Partial<import('../utils/usage-store.js').UsageRecord>} [extra]
+   */
+  const record = (outcome, extra = {}) => {
+    /** @type {import('../utils/usage-store.js').UsageRecord} */
+    const usage = {
+      ts: new Date().toISOString(),
+      ...noModelRun({
+        kind: 'agent',
+        outcome,
+        userId: deps.userId,
+        userName: deps.userName,
+        where: whereOf(deps.channelId),
+        startedAt,
+      }),
+      resumed: Boolean(sessionId),
+      ...extra,
+    };
+    void recordUsage(usage);
+    return usage;
+  };
+
+  // Reject before doing any work: one run per thread, and a global cap
+  const key = threadKey(deps.channelId, deps.threadTs);
+  if (threadLocks.has(key)) {
+    return { responseText: THREAD_BUSY_MESSAGE, sessionId: null, usage: record('busy'), threadTotals: null };
+  }
+  if (activeAgents >= MAX_CONCURRENT_AGENTS) {
+    return { responseText: AGENT_BUSY_MESSAGE, sessionId: null, usage: record('busy'), threadTotals: null };
   }
 
-  const agentTools = holidaysOnly ? createSharedHolidayTools(deps, isOwner) : [...closureTools, ...READ_TOOLS];
+  // Spending limits, from the in-memory usage totals (no tokens spent on a refusal)
+  const previous = sessionId ? threadTotals : null;
+  const budget = checkBudget(deps.userId, previous?.costUsd ?? 0);
+  if (!budget.ok) {
+    void notifyBudgetReached(deps.client, { userId: deps.userId, userName: deps.userName, limit: budget.limit });
+    return {
+      responseText: budget.reply,
+      sessionId: null,
+      usage: record('budget', { error: `budget_${budget.limit}` }),
+      threadTotals: null,
+    };
+  }
+
+  const agentTools = agentToolsFor(deps);
   /** @type {Record<string, any>} */
   const mcpServers = {
     [TOOL_SERVER]: createSdkMcpServer({ name: TOOL_SERVER, version: '1.0.0', tools: agentTools }),

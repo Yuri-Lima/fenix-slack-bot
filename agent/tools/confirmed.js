@@ -18,6 +18,16 @@ import { ACTION_TTL_SEC, dropAction, holdAction } from '../../utils/pending-acti
  * @typedef {{ name: string, description: string, inputSchema: any, handler: (args: any, extra: any) => Promise<any> }} AgentTool
  */
 
+/** Marks a tool made by confirmed(), so the safety gate can tell it from one that changes things itself. */
+const CONFIRMED = Symbol('confirmed');
+
+/**
+ * Whether a tool's changes wait for a click (it was made by confirmed()).
+ * @param {AgentTool} tool
+ * @returns {boolean}
+ */
+export const isConfirmed = (tool) => /** @type {any} */ (tool)[CONFIRMED] === true;
+
 /**
  * A tool whose changes wait for a click.
  * @param {AgentTool} tool
@@ -29,8 +39,10 @@ import { ACTION_TTL_SEC, dropAction, holdAction } from '../../utils/pending-acti
  * @returns {AgentTool}
  */
 export function confirmed(tool, describe, deps, may) {
-  return {
+  /** @type {AgentTool & { [CONFIRMED]: true }} */
+  const wrapped = {
     ...tool,
+    [CONFIRMED]: true,
     description:
       `${tool.description} Nothing is changed by the call itself: Fenix shows the person the exact change with a ` +
       'Confirm button. Do not ask them to confirm in text first.',
@@ -68,4 +80,5 @@ export function confirmed(tool, describe, deps, may) {
       }
     },
   };
+  return wrapped;
 }
