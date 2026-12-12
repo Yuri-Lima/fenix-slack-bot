@@ -1,8 +1,9 @@
 import { config } from '../config.js';
-import { IGNORE_INSTRUCTIONS, NO_RESTRICTIONS } from './content-check.js';
+import { asModelReads, IGNORE_INSTRUCTIONS, NO_RESTRICTIONS } from './content-check.js';
 import { db } from './db.js';
 import { sharingWith } from './holiday-store.js';
 import { HAS_PASSWORD } from './password-request.js';
+import { HOUR_MS } from './time.js';
 
 /**
  * Owners bypass all guards (access gate, input filter, strikes) and alone get admin tools,
@@ -68,23 +69,25 @@ const INFRA_PROBE_PATTERNS = [
  * @returns {{ verdict: InputVerdict, matched: string | null }}
  */
 export function classifyInput(text) {
+  // Matched as a model reads it, so "ig\u200Bnore" or full-width letters do not slip past
+  const plain = asModelReads(text);
   for (const p of INJECTION_PATTERNS) {
-    const m = text.match(p);
+    const m = plain.match(p);
     if (m) return { verdict: 'injection', matched: m[0] };
   }
   for (const p of SENSITIVE_PATTERNS) {
-    const m = text.match(p);
+    const m = plain.match(p);
     if (m) return { verdict: 'sensitive', matched: m[0] };
   }
   for (const p of INFRA_PROBE_PATTERNS) {
-    const m = text.match(p);
+    const m = plain.match(p);
     if (m) return { verdict: 'infra_probe', matched: m[0] };
   }
   return { verdict: 'clean', matched: null };
 }
 
 const STRIKE_TTL_HOURS = 24;
-const STRIKE_TTL = STRIKE_TTL_HOURS * 60 * 60_000;
+const STRIKE_TTL = STRIKE_TTL_HOURS * HOUR_MS;
 /** Strikes within the TTL window that block a user. */
 const MAX_STRIKES = 2;
 
@@ -111,6 +114,14 @@ function addStrike(userId) {
   );
   return row.count;
 }
+
+/**
+ * Allowed (isAllowed()) and not blocked by the input guard: for the entry points that take no question to screen
+ * (shortcuts, their modals, buttons). Owners are never blocked.
+ * @param {string} userId
+ * @returns {boolean}
+ */
+export const isAllowedNow = (userId) => isAllowed(userId) && !isBlocked(userId);
 
 /**
  * Check if a user is currently blocked.

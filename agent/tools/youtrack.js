@@ -148,14 +148,18 @@ async function threadFiles(deps, names) {
  * @param {WriteDeps} deps
  * @param {string} issueId
  * @param {SlackFileRef[]} files
- * @returns {Promise<{ text: string, ok: boolean }>}
+ * @returns {Promise<{ text: string, ok: boolean, attached: string[] }>}
  */
 async function attachFiles(deps, issueId, files) {
   const { attached, skipped } = await attachSlackFiles(/** @type {string} */ (deps.client.token), issueId, files);
   const text = attached.length
     ? `Attached to ${issueId}: ${attached.join(', ')}.`
     : `Nothing was attached to ${issueId}.`;
-  return { text: skipped.length ? `${text} Not attached: ${skipped.join('; ')}.` : text, ok: attached.length > 0 };
+  return {
+    text: skipped.length ? `${text} Not attached: ${skipped.join('; ')}.` : text,
+    ok: attached.length > 0,
+    attached,
+  };
 }
 
 /** A value in a confirmation, literal and on one line. @param {string} text */
@@ -228,22 +232,26 @@ export function createYouTrackWriteTools(deps, may) {
     },
     async ({ issue_id, state, assignee, priority, summary, comment }) => {
       try {
+        // ownIssueId() validates the ID, so it is safe in a path as it is
         const id = ownIssueId(issue_id);
-        const safeId = encodeURIComponent(id);
         const customFields = [
           state && stateField(state),
           assignee && userField('Assignee', assignee),
           priority && enumField('Priority', priority),
         ].filter(Boolean);
-        // The summary and the fields go in one request; the comment is its own, sent at the same time
+        const changed = [summary && 'summary', state && 'state', assignee && 'assignee', priority && 'priority']
+          .filter(Boolean)
+          .join(', ');
+        // The summary and the fields go in one request; the comment, which says who asked, is its own, sent at the
+        // same time: the person's comment, or a line naming what changed
+        const note = comment ? `${comment}\n\n_${askedBy}_` : `_Changed ${changed}. ${askedBy}_`;
         await Promise.all([
-          (summary || customFields.length) &&
-            ytApi(`/api/issues/${safeId}?fields=idReadable`, {
+          changed &&
+            ytApi(`/api/issues/${id}?fields=idReadable`, {
               method: 'POST',
               body: { ...(summary && { summary }), ...(customFields.length && { customFields }) },
             }),
-          comment &&
-            ytApi(`/api/issues/${safeId}/comments`, { method: 'POST', body: { text: `${comment}\n\n_${askedBy}_` } }),
+          (comment || changed) && ytApi(`/api/issues/${id}/comments`, { method: 'POST', body: { text: note } }),
         ]);
         const updates = [
           summary && 'summary updated',
@@ -274,7 +282,12 @@ export function createYouTrackWriteTools(deps, may) {
     },
     async (/** @type {any} */ { issue_id, found }) => {
       try {
-        const done = await attachFiles(deps, ownIssueId(issue_id), found.files);
+        const id = ownIssueId(issue_id);
+        const done = await attachFiles(deps, id, found.files);
+        if (done.attached.length) {
+          const text = `_Attached from Slack: ${done.attached.join(', ')}. ${askedBy}_`;
+          await ytApi(`/api/issues/${id}/comments`, { method: 'POST', body: { text } });
+        }
         return textResult(done.text, !done.ok);
       } catch (e) {
         return toolError('Could not attach the files', e);
@@ -314,7 +327,8 @@ export function createYouTrackWriteTools(deps, may) {
         ].filter(Boolean);
         if (!changes.length)
           return { error: 'Nothing to update: give a state, assignee, priority, summary or comment.' };
-        return { what: `*Change <${issueUrl(id)}|${id}>*\n${changes.join('\n')}` };
+        const signed = comment ? '' : `\n_A comment says what changed: ${literal(askedBy)}_`;
+        return { what: `*Change <${issueUrl(id)}|${id}>*\n${changes.join('\n')}${signed}` };
       },
       deps,
       may,
@@ -325,7 +339,8 @@ export function createYouTrackWriteTools(deps, may) {
         const id = ownIssueId(args.issue_id);
         const found = await threadFiles(deps, args.files);
         if ('error' in found) return found;
-        return { what: `*Attach to <${issueUrl(id)}|${id}>*: ${filesText(found)}`, args: { ...args, found } };
+        const what = `*Attach to <${issueUrl(id)}|${id}>*: ${filesText(found)}\n_A comment says who asked: ${literal(askedBy)}_`;
+        return { what, args: { ...args, found } };
       },
       deps,
       may,

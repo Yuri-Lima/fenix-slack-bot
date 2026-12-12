@@ -23,13 +23,13 @@ export function ownerDecision(what, decide) {
     await ack();
     const userId = body.user.id;
     if (!isOwner(userId)) return;
-    const message = await decide({ action: body.actions[0], userId, client });
     try {
+      const message = await decide({ action: body.actions[0], userId, client });
       if (body.channel?.id && body.message?.ts) {
         await client.chat.update({ channel: body.channel.id, ts: body.message.ts, ...message });
       }
     } catch (e) {
-      logger.error(`Failed to update the ${what} message: ${errorText(e)}`);
+      logger.error(`Failed to decide or update the ${what} message: ${errorText(e)}`);
     }
   };
 }

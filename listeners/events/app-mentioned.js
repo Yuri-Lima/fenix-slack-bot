@@ -3,6 +3,7 @@ import { errorText } from '../../utils/helpers.js';
 import { GENERIC_ERROR_MESSAGE, screenRequest } from '../../utils/input-guard.js';
 import { resolveUserName } from '../../utils/slack.js';
 import { replyWithAgent } from '../reply-with-agent.js';
+import { withoutOwnMention } from './command-text.js';
 import { runOwnerCommand } from './owner-commands.js';
 import { answerPasswordRequest } from './password-request.js';
 
@@ -20,7 +21,8 @@ export async function handleAppMentioned({ client, context, event, logger, say, 
     const text = event.text || '';
     const threadTs = event.thread_ts || event.ts;
 
-    const cleanedText = text.replace(/<@[A-Z0-9]+>/g, '').trim();
+    // Only Fenix's own mention goes: "assign it to @Dana" needs Dana's
+    const cleanedText = withoutOwnMention(text, context.botUserId);
     // App mentions always come from a user; '' never matches an owner
     const userId = event.user ?? '';
 

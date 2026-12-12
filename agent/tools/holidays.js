@@ -147,7 +147,7 @@ export function createSharedHolidayTools(deps, isOwner) {
       'shared_holidays',
       'The holidays of a colleague who shared them with the person you are helping: days left, taken and planned, ' +
         'and their days off with notes. Sick leave is never included; say so if asked. Use it for questions like ' +
-        '"when is Yuri off next?" or "how many holidays does Yuri have left?".',
+        '"when is Dana off next?" or "how many holidays does Dana have left?".',
       {
         person: z
           .string()

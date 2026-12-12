@@ -1,4 +1,11 @@
-import { ACCESS_DENIED_MESSAGE, classifyInput, isAllowed, isBlocked, isOwner } from '../../utils/input-guard.js';
+import {
+  ACCESS_DENIED_MESSAGE,
+  classifyInput,
+  isAllowed,
+  isAllowedNow,
+  isBlocked,
+  isOwner,
+} from '../../utils/input-guard.js';
 import { maskSecrets } from '../../utils/mask-secrets.js';
 import { bareNameRequest, matchSaved, mayHoldPassword, parsePasswordRequest } from '../../utils/password-request.js';
 import { passwordsEnabled, savedPasswords } from '../../utils/password-store.js';
@@ -19,7 +26,7 @@ export const PASSWORDS_OFF_MESSAGE =
   ':warning: Saving passwords is not set up yet. If you typed a password in that message, delete the message.';
 export const MEMBERS_ONLY_MESSAGE = ':no_entry: Only full members of this workspace can ask for saved passwords.';
 
-export const PASSWORD_REFUSED_MESSAGE =
+const PASSWORD_REFUSED_MESSAGE =
   ':no_entry: I only give out passwords that were saved with me, asked for by their full name and nothing else. That ' +
   'one is not saved (it may have expired), and I did not look anywhere else. Send `passwords` for the saved ones.';
 
@@ -68,7 +75,7 @@ export async function answerPasswordRequest({ client, event, botUserId, teamId, 
 
   // Never left to the agent, whoever asks: the password may be typed in the message
   if (request.kind === 'save') {
-    if (!isAllowed(userId) || isBlocked(userId)) await reply({ text: ACCESS_DENIED_MESSAGE });
+    if (!isAllowedNow(userId)) await reply({ text: ACCESS_DENIED_MESSAGE });
     else await reply(passwordsEnabled() ? savePrompt() : { text: PASSWORDS_OFF_MESSAGE });
     return true;
   }

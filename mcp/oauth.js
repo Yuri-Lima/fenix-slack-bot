@@ -4,7 +4,7 @@ import { dropExpired } from '../utils/expiry.js';
 import { isOwner } from '../utils/input-guard.js';
 import { jsonStore } from '../utils/json-file.js';
 import { hashSecret, randomCode, randomToken, safeEqual } from '../utils/random-token.js';
-import { nowSec } from '../utils/time.js';
+import { DAY_SEC, nowSec } from '../utils/time.js';
 
 // OAuth 2.1 authorization server for the MCP endpoint, so Claude app connectors
 // can sign in (they cannot send a static bearer header). Follows the MCP
@@ -24,11 +24,11 @@ import { nowSec } from '../utils/time.js';
 // memory and expire within minutes.
 
 const ACCESS_TOKEN_TTL_SEC = 60 * 60;
-const REFRESH_TOKEN_TTL_SEC = 30 * 24 * 60 * 60;
+const REFRESH_TOKEN_TTL_SEC = 30 * DAY_SEC;
 const AUTH_CODE_TTL_SEC = 60;
 const PENDING_TTL_SEC = 5 * 60;
 /** Longest a sign-in lasts, however often its tokens are refreshed. */
-const SIGN_IN_TTL_SEC = 90 * 24 * 60 * 60;
+const SIGN_IN_TTL_SEC = 90 * DAY_SEC;
 /** Sign-ins waiting at once, in all and from one address. */
 const MAX_PENDING = 1000;
 const MAX_PENDING_PER_ADDRESS = 5;
@@ -150,6 +150,31 @@ export function isCimdClientId(clientId) {
 }
 
 /**
+ * A response's body as text, read only up to `max` bytes: null (and the rest left unread) when it is longer.
+ * @param {Response} res
+ * @param {number} max
+ * @returns {Promise<string | null>}
+ */
+async function readCapped(res, max) {
+  const reader = res.body?.getReader();
+  if (!reader) return '';
+  /** @type {Uint8Array[]} */
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf-8');
+}
+
+/**
  * Fetch and validate a Client ID Metadata Document, then store the client.
  * The document must name itself as client_id, be a public client, and list
  * redirect URIs that are allowed (Claude's callbacks or loopback).
@@ -164,8 +189,8 @@ async function resolveCimdClient(clientId, fetchImpl = fetch) {
     signal: AbortSignal.timeout(CIMD_TIMEOUT_MS),
   });
   if (!res.ok) return null;
-  const raw = await res.text();
-  if (raw.length > CIMD_MAX_BYTES) return null;
+  const raw = await readCapped(res, CIMD_MAX_BYTES);
+  if (raw === null) return null;
   const doc = JSON.parse(raw);
   if (doc?.client_id !== clientId) return null;
   if (doc.token_endpoint_auth_method && doc.token_endpoint_auth_method !== 'none') return null;

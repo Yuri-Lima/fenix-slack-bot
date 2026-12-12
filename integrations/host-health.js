@@ -1,6 +1,7 @@
 import { config } from '../config.js';
 import { cachedFor } from '../utils/cache.js';
-import { compact, percent, settle } from '../utils/helpers.js';
+import { untilEnd } from '../utils/expiry.js';
+import { compact, escapeRegExp, percent, settle } from '../utils/helpers.js';
 import { addedIgnoreParts } from '../utils/ignore-hosts-store.js';
 import { clock, DAY_SEC, endLabel, nowSec } from '../utils/time.js';
 import { lokiInstant, lokiLabelValues, lokiRange, promQuery, promRange } from './grafana.js';
@@ -8,7 +9,7 @@ import { ERROR_LINE_RE, groupLogLines, totalLines, volumeByService } from './log
 import { firstValue, instance, q, REAL_FS } from './promql.js';
 
 // Evidence about one host over a time window, gathered from Prometheus
-// (node_exporter, Phoenix health exporter) and Loki, plus the diagnosis that
+// (node_exporter, the app's health exporter) and Loki, plus the diagnosis that
 // turns it into a plain-language verdict. Every query may fail on its own;
 // missing evidence is reported as unknown rather than failing the analysis.
 
@@ -42,6 +43,11 @@ export function alertKind(title) {
   if (/health|portal|redis|database|worker/i.test(title)) return 'health';
   return 'other';
 }
+
+/** The application the servers run (config.grafana.app). */
+const APP = config.grafana.app;
+/** Its health metrics, as a regex on the metric name. */
+const HEALTH_METRIC = `${escapeRegExp(APP.healthMetricPrefix ?? '')}.*${escapeRegExp(APP.healthMetricSuffix)}`;
 
 /** What alerts and the health exporter's `instance` add to a server's name. */
 const HEALTH_EXPORTER_SUFFIX = '-health-exporter';
@@ -102,13 +108,14 @@ export function ignoredBy(host) {
 export function ignoredHostMessage(host) {
   const by = ignoredBy(host);
   const entry = addedIgnoreParts().find((a) => a.part === by);
-  const ends = entry?.until ? ` until ${endLabel(new Date(entry.until))}` : '';
+  const end = untilEnd(entry?.until);
+  const ends = end ? ` until ${endLabel(end)}` : '';
   const why = entry?.exact ? 'this server is' : `server names containing "${by}" are`;
   return `${host} is not analysed: ${why} excluded from analysis${ends}. Tell the user.`;
 }
 
 /** Hosts that sent logs within this window can be found by name. */
-const HOST_LOOKBACK_SEC = 24 * 60 * 60;
+const HOST_LOOKBACK_SEC = DAY_SEC;
 const HOSTS_TTL_MS = 10 * 60 * 1000;
 
 /**
@@ -273,7 +280,9 @@ export async function collectHostEvidence(host, { start, end }) {
     settle(promRange(`timestamp(node_load1{${I}})`, from, to, step)),
     settle(promQuery(`timestamp(node_load1{${I}})`, to)),
     settle(promQuery(`up{${instance(`${host}${HEALTH_EXPORTER_SUFFIX}`)}}`, to)),
-    settle(promRange(`{__name__=~"phoenix_.*_from_py",server_name="${q(host)}"}`, from, to, Math.min(step, 60))),
+    APP.healthMetricPrefix
+      ? settle(promRange(`{__name__=~"${q(HEALTH_METRIC)}",server_name="${q(host)}"}`, from, to, Math.min(step, 60)))
+      : null,
     settle(lokiHost.then((L) => lokiInstant(`sum by (service) (count_over_time({host="${L}"}[${windowSec}s]))`, to))),
     settle(lokiHost.then((L) => lokiRange(`{host="${L}"} |~ "${q(ERROR_LINE_RE)}"`, from, to, MAX_ERROR_LINES))),
   ]);
@@ -351,25 +360,29 @@ export async function collectHostEvidence(host, { start, end }) {
 }
 
 /**
- * `phoenix_worker_up_from_py` -> `worker`, `phoenix_database_healthy_from_py` -> `database health`
+ * A health check's name from its metric (with the prefix `acme_` and suffix `_from_py`): `acme_worker_up_from_py` ->
+ * `worker`, `acme_database_healthy_from_py` -> `database health`.
  * @param {Record<string, string>} metric
  * @returns {string}
  */
 function checkName(metric) {
-  return (metric.__name__ || '')
-    .replace(/^phoenix_|_from_py$/g, '')
+  const name = metric.__name__ || '';
+  const prefix = APP.healthMetricPrefix ?? '';
+  const suffix = APP.healthMetricSuffix;
+  return name
+    .slice(name.startsWith(prefix) ? prefix.length : 0, suffix && name.endsWith(suffix) ? -suffix.length : undefined)
     .replace(/_healthy$/, ' health')
     .replace(/_up$/, '')
     .replace(/_/g, ' ');
 }
 
+/** What to check first when a machine stopped answering. */
+export const MACHINE_NEXT_STEP = `Check the server in the ${config.grafana.hostProvider} console (power, network, disk full)`;
+
 /**
  * How urgent a verdict is. One emoji and one bar colour per status, used the same way everywhere.
  * @type {Record<'down' | 'action' | 'watch' | 'false-alarm', { emoji: string, label: string, color: string }>}
  */
-/** What to check first when a machine stopped answering. */
-export const HETZNER_NEXT_STEP = 'Check the server in the Hetzner console (power, network, disk full)';
-
 export const VERDICT_STATUS = {
   down: { emoji: ':red_circle:', label: 'Down', color: '#D63232' },
   action: { emoji: ':large_orange_circle:', label: 'Needs action', color: '#F2994A' },
@@ -426,7 +439,7 @@ export function notableKinds(e) {
   return kinds;
 }
 
-/** Where to look when Phoenix's database connection pool is full. */
+/** Where to look when the app's database connection pool is full. */
 const POOL_FULL_CHECK = 'look for long-running queries or locks in Postgres (pg_stat_activity)';
 
 /**
@@ -456,12 +469,12 @@ function waitCause(e) {
 export function diagnose(kind, e) {
   if (e.reachability.nodeUp === false) {
     const lastSeen = e.reachability.nodeLastSeen ? ` since ${clock(e.reachability.nodeLastSeen)}` : '';
-    const exporter = e.reachability.exporterUp === false ? ' The Phoenix health exporter is down too.' : '';
+    const exporter = e.reachability.exporterUp === false ? ` The ${APP.name} health exporter is down too.` : '';
     return {
       status: 'down',
       title: 'Server unreachable',
       detail: `No host metrics from ${e.host}${lastSeen}.${exporter} The whole machine or its network is down, not a single service.`,
-      nextStep: `${HETZNER_NEXT_STEP} before looking at Phoenix.`,
+      nextStep: `${MACHINE_NEXT_STEP} before looking at ${APP.name}.`,
     };
   }
 
@@ -482,7 +495,7 @@ export function diagnose(kind, e) {
     if (e.cpu.steal > 0.2) {
       return {
         status: 'watch',
-        title: 'Hetzner host contention',
+        title: `Host contention at ${config.grafana.hostProvider}`,
         detail: `${load}, with ${percent(e.cpu.steal)} of CPU time taken by the hypervisor.`,
         nextStep: 'Nothing to fix on this server. If it repeats, move it to a dedicated-vCPU plan.',
       };
@@ -549,23 +562,25 @@ export function diagnose(kind, e) {
   }
 
   if (kind === 'exporter' && e.reachability.nodeUp && e.reachability.exporterUp === false) {
-    // The exporter asks Phoenix for its health; when Phoenix hangs, the exporter times out with it
+    // The exporter asks the app for its health; when the app hangs, the exporter times out with it
     const wait = waitCause(e);
     if (wait) {
       return {
         status: 'action',
-        title: wait.poolFull ? 'Database connection pool full, server is up' : 'Phoenix not answering, server is up',
-        detail: `Host metrics from ${e.host} still arrive, but Phoenix stopped answering health checks; ${wait.because}.`,
+        title: wait.poolFull
+          ? 'Database connection pool full, server is up'
+          : `${APP.name} not answering, server is up`,
+        detail: `Host metrics from ${e.host} still arrive, but ${APP.name} stopped answering health checks; ${wait.because}.`,
         nextStep: wait.poolFull
-          ? `First ${POOL_FULL_CHECK}. If it does not recover, restart phoenix-app.`
-          : `Look into the "${wait.cause}" errors below before restarting the health exporter; it only reports what Phoenix answers.`,
+          ? `First ${POOL_FULL_CHECK}. If it does not recover, restart ${APP.container}.`
+          : `Look into the "${wait.cause}" errors below before restarting the health exporter; it only reports what ${APP.name} answers.`,
       };
     }
     return {
       status: 'watch',
       title: 'Health exporter stuck, server is up',
-      detail: `Host metrics from ${e.host} still arrive, but the Phoenix health exporter stopped answering.`,
-      nextStep: 'Restart the health-exporter container. Phoenix itself may be fine.',
+      detail: `Host metrics from ${e.host} still arrive, but the ${APP.name} health exporter stopped answering.`,
+      nextStep: `Restart the health-exporter container. ${APP.name} itself may be fine.`,
     };
   }
 
@@ -580,7 +595,11 @@ export function diagnose(kind, e) {
         : 'Database connection pool was full, recovered';
       return {
         status: stillDown.length ? 'action' : 'watch',
-        title: wait?.poolFull ? poolTitle : stillDown.length ? 'Phoenix checks failing' : 'Phoenix checks recovered',
+        title: wait?.poolFull
+          ? poolTitle
+          : stillDown.length
+            ? `${APP.name} checks failing`
+            : `${APP.name} checks recovered`,
         detail: `${names} went down${
           stillDown.length
             ? stillDown.length === down.length
@@ -590,7 +609,7 @@ export function diagnose(kind, e) {
         }. The server itself is up.${wait ? ` Likely cause: ${wait.because}.` : ''}`,
         nextStep: wait?.poolFull
           ? stillDown.length
-            ? `First ${POOL_FULL_CHECK}. If it does not recover, restart phoenix-app.`
+            ? `First ${POOL_FULL_CHECK}. If it does not recover, restart ${APP.container}.`
             : `It recovered on its own. If it repeats, ${POOL_FULL_CHECK} around the alert time.`
           : wait
             ? `Start from the "${wait.cause}" errors below.`
@@ -602,7 +621,7 @@ export function diagnose(kind, e) {
     return {
       status: 'watch',
       title: 'Short blip',
-      detail: `All Phoenix checks on ${e.host} are healthy; the failure was too short to show in the sampled data.`,
+      detail: `All ${APP.name} checks on ${e.host} are healthy; the failure was too short to show in the sampled data.`,
       nextStep: 'If it keeps flapping, look at the errors below around the alert time.',
     };
   }
@@ -673,14 +692,14 @@ export function evidenceFields(e, kind) {
   if (e.healthChecks.length && e.reachability.exporterUp !== false) {
     const down = e.healthChecks.filter((c) => c.minInWindow === 0);
     fields.push(
-      `:stethoscope: *Phoenix checks*\n${
+      `:stethoscope: *${APP.name} checks*\n${
         down.length
           ? down.map((c) => `\`${c.check}\` ${c.now === 0 ? 'down' : 'recovered'}`).join(', ')
           : `all ${e.healthChecks.length} healthy`
       }`,
     );
   } else if (e.reachability.exporterUp === false) {
-    fields.push(':stethoscope: *Phoenix checks*\nexporter not answering');
+    fields.push(`:stethoscope: *${APP.name} checks*\nexporter not answering`);
   }
   if (e.logs) {
     const total = totalLines(e.logs.byService);

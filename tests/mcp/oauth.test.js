@@ -326,6 +326,8 @@ describe('MCP OAuth sign-in with Slack approval', () => {
     assert.strictEqual(of('2001:db8::1'), of('2001:db8::2'));
     assert.notStrictEqual(of('2001:db8:0:1::1'), of('2001:db8:0:2::1'));
     for (const none of [undefined, '172.17.0.1', '::1', 'fd00::1', 'junk']) assert.strictEqual(of(none), null);
+    assert.strictEqual(of('::ffff:203.0.113.7'), '203.0.113.7', 'an IPv4 address in its IPv6 form');
+    assert.strictEqual(of('::ffff:172.17.0.1'), null);
   });
 
   it('leaves other messages that start with connect to the agent', async () => {

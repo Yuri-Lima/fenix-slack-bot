@@ -46,7 +46,7 @@ export function askModal(source) {
           action_id: ASK_INPUT,
           multiline: true,
           max_length: MAX_QUESTION_CHARS,
-          placeholder: { type: 'plain_text', text: 'e.g. Create a YouTrack ticket for this and assign it to Dennes' },
+          placeholder: { type: 'plain_text', text: 'e.g. Create a YouTrack ticket for this and assign it to Dana' },
         },
       },
       context(

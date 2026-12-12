@@ -6,7 +6,7 @@ import { config } from '../config.js';
 import { httpRequest as apiRequest, FETCH_TIMEOUT_MS } from '../integrations/http.js';
 import { checkSource } from './content-check.js';
 import { sniffFile, textChecker } from './file-type.js';
-import { clip, errorText } from './helpers.js';
+import { clip, errorText, thousands } from './helpers.js';
 import { maskSecrets } from './mask-secrets.js';
 
 /** Longest a file upload to Slack may stall without progress before it is abandoned. */
@@ -403,7 +403,7 @@ function toAttachment(name, kind, data, served, claimed) {
     mediaType: 'text/plain',
     data: /** @type {string} */ (checkSource(maskSecrets(cut ? text.slice(-MAX_TEXT_CHARS) : text), 'file').text),
     ...(cut && {
-      note: `only the last ${MAX_TEXT_CHARS.toLocaleString('en')} of ${text.length.toLocaleString('en')} characters`,
+      note: `only the last ${thousands(MAX_TEXT_CHARS)} of ${thousands(text.length)} characters`,
     }),
   };
 }

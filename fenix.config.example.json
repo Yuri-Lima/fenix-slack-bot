@@ -36,7 +36,14 @@
     "lokiUid": "loki",
     "replyMode": "dm",
     "ignoreHosts": ["test"],
-    "postgresJob": "postgres-exporter"
+    "postgresJob": "postgres-exporter",
+    "app": {
+      "name": "Acme",
+      "container": "acme-app",
+      "healthMetricPrefix": "acme_",
+      "healthMetricSuffix": "_from_py"
+    },
+    "hostProvider": "ExampleCloud"
   },
   "translate": {
     "userIds": ["U0123456789"],
@@ -44,12 +51,19 @@
     "batchSeconds": 15
   },
   "timeZone": "Europe/Berlin",
+  "contextFile": "prompts/context.local.md",
+  "dataDir": "data",
+  "database": "fenix.db",
   "mcp": {
     "enabled": false,
     "host": "127.0.0.1",
     "port": 8787,
     "path": "/mcp",
-    "publicUrl": "https://fenix-mcp.example.com"
+    "publicUrl": "https://fenix-mcp.example.com",
+    "oauthRedirectUris": ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"],
+    "cimdOrigins": ["https://claude.ai", "https://claude.com"],
+    "maxUploadMb": 200,
+    "maxUploadTotalMb": 1024
   },
   "web": {
     "sites": ["docs.example.com", "status.example.com"],

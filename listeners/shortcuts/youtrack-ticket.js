@@ -1,19 +1,12 @@
-import { DEFAULT_PRIORITY, DEFAULT_TYPE, ISSUE_TYPES, PRIORITIES } from '../../integrations/youtrack.js';
 import { clip, errorText } from '../../utils/helpers.js';
-import { ACCESS_DENIED_MESSAGE, isAllowed } from '../../utils/input-guard.js';
+import { ACCESS_DENIED_MESSAGE, isAllowedNow } from '../../utils/input-guard.js';
 import { mayHoldPassword, PASSWORD_TEXT } from '../../utils/password-request.js';
 import { fitMetadata, resolveUserName, slackFileRef } from '../../utils/slack.js';
 import { contextMessage, readThread } from '../../utils/slack-context.js';
 
 /** @typedef {import('../../utils/slack-context.js').ContextMessage} ContextMessage */
 import { withUserTokenFallback } from '../../utils/user-token.js';
-import { section } from '../views/blocks.js';
-
-/** The ticket modal's callback_id, which the submit handler is registered for. */
-export const YOUTRACK_MODAL_CALLBACK = 'youtrack_ticket_modal';
-
-/** @param {string} value */
-const selectOption = (value) => ({ text: { type: /** @type {const} */ ('plain_text'), text: value }, value });
+import { ticketForm, ticketLoading, ticketNotice } from '../views/youtrack-ticket-builder.js';
 
 /**
  * Gather context around the clicked message.
@@ -134,14 +127,6 @@ export async function ticketContext(client, source, askerId, logger) {
   return { authorName, messageCount: messages.length, files, fullText, previewText, token };
 }
 
-/** @param {string} text */
-const notice = (text) => ({
-  type: /** @type {const} */ ('modal'),
-  title: { type: /** @type {const} */ ('plain_text'), text: 'Create YouTrack Ticket' },
-  close: { type: /** @type {const} */ ('plain_text'), text: 'Close' },
-  blocks: [section(text)],
-});
-
 /**
  * Handle the "Create YouTrack Ticket" message shortcut: gather the conversation around the message (its thread,
  * or the author's consecutive messages) and show a modal with it. For owners and `allowedUserIds` only.
@@ -152,8 +137,8 @@ export async function handleYouTrackShortcut({ ack, shortcut, client, logger }) 
 
   try {
     const sc = /** @type {any} */ (shortcut);
-    if (!isAllowed(sc.user?.id)) {
-      await client.views.open({ trigger_id: sc.trigger_id, view: notice(ACCESS_DENIED_MESSAGE) });
+    if (!isAllowedNow(sc.user?.id)) {
+      await client.views.open({ trigger_id: sc.trigger_id, view: ticketNotice(ACCESS_DENIED_MESSAGE) });
       return;
     }
 
@@ -170,78 +155,14 @@ export async function handleYouTrackShortcut({ ack, shortcut, client, logger }) 
     );
 
     // Open a loading modal immediately to beat the 3s trigger_id expiry
-    const modalRes = await client.views.open({
-      trigger_id: sc.trigger_id,
-      view: {
-        ...notice(':hourglass_flowing_sand: Gathering context...'),
-        callback_id: 'youtrack_ticket_modal_loading',
-      },
-    });
+    const modalRes = await client.views.open({ trigger_id: sc.trigger_id, view: ticketLoading() });
 
     const { authorName, messageCount, files, previewText } = await ticketContext(client, source, sc.user.id, logger);
-    const msgCount = messageCount > 1 ? ` (${messageCount} messages)` : '';
-    const fileCount = files.length ? ` + ${files.length} file${files.length > 1 ? 's' : ''}` : '';
-    const preview = `*From:* ${authorName}${msgCount}${fileCount}\n\n> ${previewText.split('\n').join('\n> ')}`;
 
     // Update the loading modal with the real form
     await client.views.update({
       view_id: /** @type {string} */ (modalRes.view?.id),
-      view: {
-        type: 'modal',
-        callback_id: YOUTRACK_MODAL_CALLBACK,
-        private_metadata: JSON.stringify(source),
-        title: { type: 'plain_text', text: 'Create YouTrack Ticket' },
-        submit: { type: 'plain_text', text: 'Create Ticket' },
-        close: { type: 'plain_text', text: 'Cancel' },
-        blocks: [
-          section(preview),
-          { type: 'divider' },
-          {
-            type: 'input',
-            block_id: 'summary_block',
-            element: {
-              type: 'plain_text_input',
-              action_id: 'summary_input',
-              placeholder: { type: 'plain_text', text: 'Ticket title/summary' },
-            },
-            label: { type: 'plain_text', text: 'Summary' },
-          },
-          {
-            type: 'input',
-            block_id: 'type_block',
-            element: {
-              type: 'static_select',
-              action_id: 'type_select',
-              initial_option: selectOption(DEFAULT_TYPE),
-              options: ISSUE_TYPES.map(selectOption),
-            },
-            label: { type: 'plain_text', text: 'Type' },
-          },
-          {
-            type: 'input',
-            block_id: 'priority_block',
-            element: {
-              type: 'static_select',
-              action_id: 'priority_select',
-              initial_option: selectOption(DEFAULT_PRIORITY),
-              options: PRIORITIES.map(selectOption),
-            },
-            label: { type: 'plain_text', text: 'Priority' },
-          },
-          {
-            type: 'input',
-            block_id: 'extra_block',
-            optional: true,
-            element: {
-              type: 'plain_text_input',
-              action_id: 'extra_input',
-              multiline: true,
-              placeholder: { type: 'plain_text', text: 'Additional context (optional)' },
-            },
-            label: { type: 'plain_text', text: 'Extra Notes' },
-          },
-        ],
-      },
+      view: ticketForm({ authorName, messageCount, fileCount: files.length, previewText }, JSON.stringify(source)),
     });
   } catch (e) {
     logger.error(`Failed to open YouTrack shortcut modal: ${errorText(e)}`);

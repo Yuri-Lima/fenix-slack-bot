@@ -31,7 +31,7 @@ const unreadable = (e) =>
  * @param {import('@slack/bolt').Logger} logger
  * @returns {Promise<{ text: string, files: import('../../utils/slack.js').SlackFileInfo[], token?: string, link: string | null }>}
  */
-export async function askContext(client, { channelId, messageTs, threadTs }, userId, logger) {
+async function askContext(client, { channelId, messageTs, threadTs }, userId, logger) {
   const { value: messages, token } = await withUserTokenFallback(
     client,
     (t) => readThread(client, channelId, threadTs || messageTs, { token: t }),

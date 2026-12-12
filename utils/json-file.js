@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { randomToken } from './random-token.js';
 
@@ -31,8 +31,14 @@ export function readJsonFile(path, fallback) {
 export function writeJsonFile(path, data, { mode } = {}) {
   mkdirSync(dirname(path), { recursive: true });
   const tmp = tmpFor(path);
-  writeFileSync(tmp, JSON.stringify(data, null, 2), { encoding: 'utf-8', ...(mode ? { mode } : {}) });
-  renameSync(tmp, path);
+  try {
+    writeFileSync(tmp, JSON.stringify(data, null, 2), { encoding: 'utf-8', ...(mode ? { mode } : {}) });
+    renameSync(tmp, path);
+  } catch (e) {
+    // A write that failed halfway (disk full) leaves no temporary file behind
+    rmSync(tmp, { force: true });
+    throw e;
+  }
 }
 
 /**

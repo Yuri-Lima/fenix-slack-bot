@@ -233,7 +233,9 @@ export function importUsageLogs(dir = USAGE_DIR) {
         .split('\n')
         .flatMap((line) => {
           try {
-            return line ? [JSON.parse(line)] : [];
+            const r = line ? JSON.parse(line) : null;
+            // A line without a time it can be filed under is left out, like one that does not parse
+            return r && Number.isFinite(Date.parse(r.ts)) ? [r] : [];
           } catch {
             return [];
           }

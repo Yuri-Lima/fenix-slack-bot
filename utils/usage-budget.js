@@ -7,8 +7,8 @@ import { isOwner } from './input-guard.js';
 import { DAY_MS, dateLabel, localDay, monthKey, monthStart } from './time.js';
 import { spendByUser } from './usage-store.js';
 
-// Spending limits checked before each agent reply (config.usage.budgets). Spend comes from the usage log's
-// in-memory totals, so a check costs no tokens and no file read. Owners are never blocked; everyone else
+// Spending limits checked before each agent reply (config.usage.budgets). Spend is summed from the usage table in
+// Fenix's database (spendByUser()), so a check costs no tokens. Owners are never blocked; everyone else
 // has a daily and a monthly limit of their own and shares the team's monthly limit. Every reply, owners'
 // included, is capped by the SDK's maxBudgetUsd. Limits are in billed dollars: once Anthropic's bill is synced
 // (utils/billing.js), every estimate is multiplied by the calibration factor before it is compared.

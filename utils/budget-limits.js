@@ -94,27 +94,42 @@ export function describeLimits({ id, name }, now = new Date(), spend = billedSpe
   );
 }
 
+/** @typedef {{ dailyUsd?: number, monthlyUsd?: number, until?: string }} LimitChange - until: what the owner wrote */
+
+/**
+ * Whether setLimits() would make a change, before anyone confirms it: why not, or the end it would have.
+ * @param {Person} person
+ * @param {LimitChange} change
+ * @param {Date} [now]
+ * @returns {{ error: string } | { until: Date | undefined }}
+ */
+export function checkLimitChange(person, { dailyUsd, monthlyUsd, until }, now = new Date()) {
+  if (isOwner(person.id)) return { error: `${person.name} is an owner; owners have no spending limits.` };
+  if (dailyUsd === undefined && monthlyUsd === undefined) {
+    return { error: 'Give a daily and/or a monthly limit in USD, e.g. 5 a day.' };
+  }
+  for (const v of [dailyUsd, monthlyUsd]) {
+    if (v !== undefined && !(Number.isFinite(v) && v > 0 && v <= MAX_LIMIT_USD)) {
+      return { error: `A limit must be more than $0 and at most ${money(MAX_LIMIT_USD)}.` };
+    }
+  }
+  const end = until === undefined ? undefined : parseEnd(until, now);
+  if (end && 'error' in end) return { error: end.error };
+  return { until: end?.until };
+}
+
 /**
  * Set a person's daily and/or monthly limit. Fields not given keep the limit an owner set before (while it
  * applies). Returns the reply, or an error text.
  * @param {Person} person
- * @param {{ dailyUsd?: number, monthlyUsd?: number, until?: string }} change - until: what the owner wrote, for parseEnd()
+ * @param {LimitChange} change
  * @param {string} setBy
  * @param {Date} [now]
  * @returns {{ ok: boolean, text: string }}
  */
 export function setLimits(person, { dailyUsd, monthlyUsd, until }, setBy, now = new Date()) {
-  if (isOwner(person.id)) return { ok: false, text: `${person.name} is an owner; owners have no spending limits.` };
-  if (dailyUsd === undefined && monthlyUsd === undefined) {
-    return { ok: false, text: 'Give a daily and/or a monthly limit in USD, e.g. 5 a day.' };
-  }
-  for (const v of [dailyUsd, monthlyUsd]) {
-    if (v !== undefined && !(Number.isFinite(v) && v > 0 && v <= MAX_LIMIT_USD)) {
-      return { ok: false, text: `A limit must be more than $0 and at most ${money(MAX_LIMIT_USD)}.` };
-    }
-  }
-  const end = until === undefined ? undefined : parseEnd(until, now);
-  if (end && 'error' in end) return { ok: false, text: end.error };
+  const end = checkLimitChange(person, { dailyUsd, monthlyUsd, until }, now);
+  if ('error' in end) return { ok: false, text: end.error };
 
   const before = budgetOverrides()[person.id];
   const kept = isActive(before, now) ? before : undefined;
@@ -123,7 +138,7 @@ export function setLimits(person, { dailyUsd, monthlyUsd, until }, setBy, now = 
     ...(kept?.monthlyUsd !== undefined && { monthlyUsd: kept.monthlyUsd }),
     ...(dailyUsd !== undefined && { dailyUsd }),
     ...(monthlyUsd !== undefined && { monthlyUsd }),
-    ...(end ? { until: end.until.toISOString() } : kept?.until && { until: kept.until }),
+    ...(end.until ? { until: end.until.toISOString() } : kept?.until && { until: kept.until }),
     setBy,
     setAt: now.toISOString(),
   });
@@ -137,16 +152,20 @@ export function setLimits(person, { dailyUsd, monthlyUsd, until }, setBy, now = 
  * @returns {{ ok: boolean, text: string }}
  */
 export function resetLimits(person, now = new Date()) {
-  if (!removeBudgetOverride(person.id)) {
-    const fromConfig = config.usage.budgets.perUser[person.id];
-    return {
-      ok: false,
-      text: fromConfig
-        ? `${person.name} has no limits set by asking; theirs come from fenix.config.json (usage.budgets.perUser).`
-        : `${person.name} already has the default limits.`,
-    };
-  }
+  if (!removeBudgetOverride(person.id)) return { ok: false, text: nothingToReset(person) ?? '' };
   return { ok: true, text: `Reset. ${describeLimits(person, now)}` };
+}
+
+/**
+ * Why resetLimits() would change nothing, or null when the person has limits set by asking.
+ * @param {Person} person
+ * @returns {string | null}
+ */
+export function nothingToReset(person) {
+  if (budgetOverrides()[person.id]) return null;
+  return config.usage.budgets.perUser[person.id]
+    ? `${person.name} has no limits set by asking; theirs come from fenix.config.json (usage.budgets.perUser).`
+    : `${person.name} already has the default limits.`;
 }
 
 /**

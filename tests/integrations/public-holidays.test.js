@@ -52,8 +52,11 @@ describe('holidayCalendar', () => {
     assert.strictEqual(fetchMock.mock.callCount(), fetched + 1, 'a failure is not tried again at once');
     await assert.rejects(
       holidayCalendar(settings, [2030], later),
-      /Could not load the public holidays of 2030 \(offline\)/,
+      /Could not load the public holidays of 2030 \(Nager\.Date API not reachable \(offline\)\)/,
     );
+    const tries = fetchMock.mock.callCount();
+    await assert.rejects(holidayCalendar(settings, [2030], new Date(later.getTime() + 60_000)), /tried again in a few/);
+    assert.strictEqual(fetchMock.mock.callCount(), tries, 'a year never saved is not tried again at once either');
   });
 
   it('knows which regions exist', async (t) => {

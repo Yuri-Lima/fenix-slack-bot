@@ -35,7 +35,7 @@ const base = (overrides = {}) => ({
   filesystems: [],
   reachability: { nodeUp: true, nodeLastSeen: 1350, exporterUp: true },
   healthChecks: [],
-  logs: { byService: { 'phoenix-worker': 100 }, errorCount: 0, topErrors: [] },
+  logs: { byService: { 'acme-worker': 100 }, errorCount: 0, topErrors: [] },
   ...overrides,
 });
 
@@ -44,8 +44,8 @@ describe('alertKind', () => {
     assert.strictEqual(alertKind('High System Load Over All CPU Cores Together'), 'load');
     assert.strictEqual(alertKind('High Memory Usage'), 'memory');
     assert.strictEqual(alertKind('High Storage Disk Usage'), 'disk');
-    assert.strictEqual(alertKind('Phoenix Docker Container Might be Frozen/Stuck'), 'exporter');
-    assert.strictEqual(alertKind('Phoenix Machine is Fully DOWN Health Checker'), 'machine');
+    assert.strictEqual(alertKind('Acme Docker Container Might be Frozen/Stuck'), 'exporter');
+    assert.strictEqual(alertKind('Acme Machine is Fully DOWN Health Checker'), 'machine');
     assert.strictEqual(alertKind('Uptime Kuma - Monitor Down'), 'uptime');
     assert.strictEqual(alertKind('Database Health Checker'), 'health');
   });
@@ -75,7 +75,7 @@ describe('diagnose', () => {
             pattern: 'database down: Connection pool exhausted',
             sample: 'database down: Connection pool exhausted',
             count: 3,
-            service: 'phoenix-system',
+            service: 'acme-system',
           },
         ],
       },
@@ -98,7 +98,7 @@ describe('diagnose', () => {
       load1: { max: 4, at: 1100 },
       cpu: { user: 0.3, system: 0.05, iowait: 0, steal: 0.3, idle: 0.35, pressure: null },
     });
-    assert.match(verdictOf('load', steal), /Hetzner host contention/);
+    assert.match(verdictOf('load', steal), /Host contention at ExampleCloud/);
   });
 
   it('is no false alarm when tasks queued for a CPU that looks idle', () => {
@@ -121,7 +121,7 @@ describe('diagnose', () => {
     assert.match(verdictOf('exporter', e), /Health exporter stuck, server is up/);
   });
 
-  it('blames a full database pool, not the exporter, when Phoenix logs it', () => {
+  it('blames a full database pool, not the exporter, when Acme logs it', () => {
     const e = base({
       reachability: { nodeUp: true, nodeLastSeen: 1350, exporterUp: false },
       logs: {
@@ -133,7 +133,7 @@ describe('diagnose', () => {
             sample:
               'Health Check has failed! {"database":{"status":"down","message":"Connection pool exhausted: 45 waiting"}}',
             count: 4,
-            service: 'phoenix-system',
+            service: 'acme-system',
           },
         ],
       },
@@ -141,7 +141,7 @@ describe('diagnose', () => {
     const v = diagnose('exporter', e);
     assert.strictEqual(v.status, 'action');
     assert.match(v.title, /Database connection pool full, server is up/);
-    assert.match(v.detail, /phoenix-system logged 4× "pool exhausted"/);
+    assert.match(v.detail, /acme-system logged 4× "pool exhausted"/);
     assert.match(v.nextStep, /pg_stat_activity/);
   });
 
@@ -149,14 +149,14 @@ describe('diagnose', () => {
     assert.match(verdictOf('machine', base()), /Heartbeat missing, server is up/);
   });
 
-  it('names the failing Phoenix checks', () => {
+  it('names the failing Acme checks', () => {
     const e = base({
       healthChecks: [
         { check: 'database', now: 0, minInWindow: 0 },
         { check: 'worker', now: 1, minInWindow: 1 },
       ],
     });
-    assert.match(verdictOf('health', e), /Phoenix checks failing: `database` went down and are still down/);
+    assert.match(verdictOf('health', e), /Acme checks failing: `database` went down and are still down/);
   });
 
   it('names a full database pool as the cause of failed or recovered checks', () => {
@@ -168,7 +168,7 @@ describe('diagnose', () => {
           pattern: 'x',
           sample: 'Health Check has failed! {"database":{"status":"down","message":"Connection pool exhausted"}}',
           count: 8,
-          service: 'phoenix-system',
+          service: 'acme-system',
         },
       ],
     };
@@ -178,7 +178,7 @@ describe('diagnose', () => {
     );
     assert.strictEqual(recovered.status, 'watch');
     assert.strictEqual(recovered.title, 'Database connection pool was full, recovered');
-    assert.match(recovered.detail, /Likely cause: phoenix-system logged 8× "pool exhausted" at the same time\./);
+    assert.match(recovered.detail, /Likely cause: acme-system logged 8× "pool exhausted" at the same time\./);
     assert.match(recovered.nextStep, /^It recovered on its own\. If it repeats, look for long-running queries/);
 
     const failing = diagnose(
@@ -187,7 +187,7 @@ describe('diagnose', () => {
     );
     assert.strictEqual(failing.status, 'action');
     assert.strictEqual(failing.title, 'Database connection pool full');
-    assert.match(failing.nextStep, /^First look for long-running queries .* restart phoenix-app\./);
+    assert.match(failing.nextStep, /^First look for long-running queries .* restart acme-app\./);
   });
 
   it('names other waiting errors without calling them a pool problem', () => {
@@ -200,7 +200,7 @@ describe('diagnose', () => {
       },
     });
     const v = diagnose('health', e);
-    assert.strictEqual(v.title, 'Phoenix checks recovered');
+    assert.strictEqual(v.title, 'Acme checks recovered');
     assert.match(v.detail, /Likely cause: phx-app logged 2× "timed out"/);
     assert.match(v.nextStep, /Start from the "timed out" errors below/);
   });
@@ -216,7 +216,7 @@ describe('diagnose', () => {
   });
 });
 
-const PHOENIX_HEALTH_LINE =
+const ACME_HEALTH_LINE =
   '11/13/26, 3:47 P11 - [PHX] - \x1b[31merror\x1b[39m: Health Check has failed! {"admin-api":{"status":"up"},' +
   '"database":{"status":"down","message":"Connection pool exhausted: 45 waiting, 100/100 total, 0 idle","waitingCount":45}}';
 const NGINX_LINE =
@@ -262,7 +262,7 @@ describe('evidenceFields CPU', () => {
 describe('readableLogLine', () => {
   it('drops the timestamp, colour codes and healthy components, keeping the failing one', () => {
     assert.strictEqual(
-      readableLogLine(PHOENIX_HEALTH_LINE),
+      readableLogLine(ACME_HEALTH_LINE),
       '[PHX] - error: Health Check has failed! {"database":{"status":"down","message":"Connection pool exhausted: 45 waiting, 100/100 total, 0 idle","waitingCount":45}}',
     );
   });

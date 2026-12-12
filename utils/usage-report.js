@@ -1,5 +1,5 @@
 import { billedBetween, billingState, calibration } from './billing.js';
-import { compact, money, percent } from './helpers.js';
+import { compact, money, percent, seconds } from './helpers.js';
 import { DAY_MS, HOUR_MS, localDay, monthKey, monthStart, utcDay, utcMidnight } from './time.js';
 import { readRange, totalTokens } from './usage-store.js';
 
@@ -50,7 +50,7 @@ export function formatUsageFooter(usage, monthToDate) {
     `${compact(input)} in · ${compact(output)} out${cached ? ` · ${compact(cached)} cache` : ''}`,
     money(usage.costUsd),
     `${usage.turns} step${usage.turns === 1 ? '' : 's'}`,
-    `${(usage.durationMs / 1000).toFixed(1)} s`,
+    seconds(usage.durationMs),
   ];
   if (monthToDate) parts.push(`month: ${compact(monthToDate.tokens)} tokens · ${money(monthToDate.costUsd)}`);
   return parts.join('  ·  ');
@@ -300,7 +300,7 @@ export function formatUsageSummary(s) {
         .map(([k, v]) => `${k} ${v}`)
         .join(', ') || 'none'
     }.`,
-    `Per successful reply: ${money(s.perReply.avgCostUsd)}, ${compact(s.perReply.avgTokens)} tokens, ${s.perReply.avgTurns.toFixed(1)} steps, p50 ${(s.perReply.p50Ms / 1000).toFixed(1)} s, p95 ${(s.perReply.p95Ms / 1000).toFixed(1)} s.`,
+    `Per successful reply: ${money(s.perReply.avgCostUsd)}, ${compact(s.perReply.avgTokens)} tokens, ${s.perReply.avgTurns.toFixed(1)} steps, p50 ${seconds(s.perReply.p50Ms)}, p95 ${seconds(s.perReply.p95Ms)}.`,
     `By model: ${s.byModel.map((m) => `${m.name} ${m.runs} runs ${money(m.costUsd)}`).join('; ') || 'none'}.`,
     `By user: ${s.byUser.map((u) => `${u.name} ${u.runs} ${money(u.costUsd)}`).join('; ') || 'none'}.`,
     `Top tools: ${

@@ -69,6 +69,28 @@ describe('owner tools of the agent', () => {
     assert.strictEqual(postMessage.mock.callCount(), asked);
   });
 
+  it('refuses before asking what the change itself would refuse', async () => {
+    const asked = postMessage.mock.callCount();
+    const refused = async (/** @type {any} */ tool, /** @type {object} */ args, /** @type {RegExp} */ why) => {
+      const r = await call(tool, args);
+      assert.ok(r.isError, JSON.stringify(args));
+      assert.match(r.text, why);
+    };
+    await refused(ignore, { action: 'add', part: 'web-9', duration: '2h', until: 'tomorrow' }, /not both/);
+    await refused(ignore, { action: 'add', part: 'web-9', until: 'someday' }, /./);
+    await refused(ignore, { action: 'remove', part: 'never-added' }, /is not excluded/);
+    await refused(limits, { action: 'set', person: 'U0ALLOWED', daily_usd: 5000 }, /at most/);
+    await refused(limits, { action: 'set', person: 'U0ALLOWED', daily_usd: 5, until: 'someday' }, /./);
+    await refused(limits, { action: 'reset', person: 'U0ALLOWED' }, /default limits|fenix\.config\.json/);
+    assert.strictEqual(postMessage.mock.callCount(), asked);
+  });
+
+  it('shows when a change ends as Fenix read it', async () => {
+    await call(ignore, { action: 'add', part: 'web-9', duration: '2h' });
+    assert.match(shown(), /every server whose name contains `web-9`, until /);
+    assert.doesNotMatch(shown(), /2h/);
+  });
+
   it('drops a change that could not be shown', async () => {
     postMessage.mock.mockImplementationOnce(async () => {
       throw new Error('no_access');

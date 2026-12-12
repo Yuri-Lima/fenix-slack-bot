@@ -1,5 +1,5 @@
 import { config } from '../config.js';
-import { clip, formatBytes, formatDuration, percent, settle } from '../utils/helpers.js';
+import { clip, formatBytes, formatDuration, percent, settle, thousands } from '../utils/helpers.js';
 import { DAY_SEC } from '../utils/time.js';
 import { promQuery } from './grafana.js';
 import { firstValue, instance, q } from './promql.js';
@@ -41,6 +41,16 @@ const SYSTEM_DATABASES = 'template0|template1|postgres';
  * @property {{ table: string, dead: number, live: number, lastAutovacuum: number | null } | null} deadRows - Table with the most dead rows
  * @property {number | null} replicaLagSec - Only for a replica
  */
+
+/**
+ * server_version_num as people write it: 160004 -> "16.4", and before 10, 90624 -> "9.6.24".
+ * @param {number} num
+ * @returns {string}
+ */
+export const postgresVersion = (num) =>
+  num >= 100_000
+    ? `${Math.floor(num / 10_000)}.${num % 10_000}`
+    : `${Math.floor(num / 10_000)}.${Math.floor(num / 100) % 100}.${num % 100}`;
 
 /**
  * Postgres evidence for a server over [start, end], or null when no Postgres exporter is set up for it.
@@ -121,7 +131,7 @@ export async function collectPostgresEvidence(host, { start, end }) {
 
   return {
     state: 'up',
-    version: versionNum ? `${Math.floor(versionNum / 10000)}.${versionNum % 10000}` : null,
+    version: versionNum ? postgresVersion(versionNum) : null,
     connectionsMax: firstValue(connections),
     connectionLimit: firstValue(limit),
     idleInTxMax: firstValue(idleInTx),
@@ -246,7 +256,7 @@ export function postgresVerdicts(host, pg, now) {
     verdicts.push({
       status: 'watch',
       title: 'Vacuum falling behind',
-      detail: `\`${d.table}\` has ${d.dead.toLocaleString('en')} dead rows (${percent(d.dead / (d.dead + d.live))} of its rows), ${vacuumed}.`,
+      detail: `\`${d.table}\` has ${thousands(d.dead)} dead rows (${percent(d.dead / (d.dead + d.live))} of its rows), ${vacuumed}.`,
       nextStep:
         'Check for long-open transactions (they block cleanup) and the autovacuum settings for that table; a manual VACUUM ANALYZE clears it.',
     });
@@ -289,7 +299,7 @@ export function postgresLine(pg) {
     ),
     pg.deadRows &&
       pg.deadRows.dead >= 10_000 &&
-      `most dead rows: \`${pg.deadRows.table}\` ${pg.deadRows.dead.toLocaleString('en')}`,
+      `most dead rows: \`${pg.deadRows.table}\` ${thousands(pg.deadRows.dead)}`,
     pg.replicaLagSec !== null && `replica lag ${formatDuration(pg.replicaLagSec)}`,
   ].filter(Boolean);
   return clip(`Postgres${pg.version ? ` ${pg.version}` : ''}: ${parts.join(', ')}.`, 600);

@@ -14,7 +14,7 @@ mock.module('../../integrations/grafana.js', {
     lokiLabelValues: async () => [],
   },
 });
-const { collectPostgresEvidence, postgresLine, postgresVerdicts } = await import(
+const { collectPostgresEvidence, postgresLine, postgresVerdicts, postgresVersion } = await import(
   '../../integrations/postgres-health.js'
 );
 
@@ -216,5 +216,13 @@ describe('postgresLine', () => {
   it('says when there are no database metrics', () => {
     assert.match(postgresLine({ ...healthy(), state: 'exporter-down' }), /exporter is not answering/);
     assert.strictEqual(postgresLine({ ...healthy(), state: 'down' }), 'Postgres: not answering.');
+  });
+});
+
+describe('postgresVersion', () => {
+  it('reads server_version_num from 10 on and before', () => {
+    assert.strictEqual(postgresVersion(160004), '16.4');
+    assert.strictEqual(postgresVersion(100023), '10.23');
+    assert.strictEqual(postgresVersion(90624), '9.6.24');
   });
 });

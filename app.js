@@ -1,14 +1,14 @@
-import { closeDb, db } from './utils/db.js';
-import { importFlakyLogs } from './utils/flaky-store.js';
-import { errorText } from './utils/helpers.js';
+// First, so .env is loaded before any module reads the environment (config.js reads FENIX_CONFIG as it loads)
 import 'dotenv/config';
 
 import { App, LogLevel } from '@slack/bolt';
-
 import { startConversationSweep } from './agent/sessions.js';
 import { registerListeners } from './listeners/index.js';
 import { startMcpServer } from './mcp/server.js';
 import { startBillingSync } from './utils/billing.js';
+import { closeDb, db } from './utils/db.js';
+import { importFlakyLogs } from './utils/flaky-store.js';
+import { errorText } from './utils/helpers.js';
 import { startHolidayReminders } from './utils/holiday-reminders.js';
 import { startPasswordSweep } from './utils/password-store.js';
 import { importUsageLogs } from './utils/usage-store.js';
@@ -24,7 +24,7 @@ const app = new App({
 registerListeners(app);
 
 process.on('unhandledRejection', (reason) => {
-  app.logger.error(`Unhandled rejection: ${reason}`);
+  app.logger.error(`Unhandled rejection: ${errorText(reason)}`);
 });
 
 process.on('uncaughtException', (err) => {
@@ -35,13 +35,24 @@ process.on('uncaughtException', (err) => {
 /** @type {import('node:http').Server | null} */
 let mcpServer = null;
 
-process.on('SIGTERM', async () => {
-  app.logger.info('SIGTERM received, draining...');
-  await app.stop();
-  mcpServer?.close();
-  closeDb();
-  process.exit(0);
-});
+/**
+ * Stop taking events, close the MCP endpoint and the database, then exit, even when stopping fails.
+ * @param {string} signal
+ */
+async function shutdown(signal) {
+  app.logger.info(`${signal} received, draining...`);
+  try {
+    await app.stop();
+  } catch (e) {
+    app.logger.error(`Could not stop the Slack app cleanly: ${errorText(e)}`);
+  } finally {
+    mcpServer?.close();
+    closeDb();
+    process.exit(0);
+  }
+}
+process.once('SIGTERM', () => void shutdown('SIGTERM'));
+process.once('SIGINT', () => void shutdown('SIGINT'));
 
 (async () => {
   // Open the database now, so a problem with it stops the start rather than a reply

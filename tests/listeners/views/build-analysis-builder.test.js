@@ -37,6 +37,18 @@ describe('formatAnalysis author ranking', () => {
     assert.match(lines[alice], /:first_place_medal:/);
     assert.match(lines[alice + 1], /`aaaaaaa0` Invoice validation/);
   });
+
+  it('shows commit titles and test names literally, so they cannot notify a channel or plant a link', () => {
+    const changes = [
+      commit('aaaaaaa', 'alice.example', 'Fix <!channel> <https://x.example|docs>', ['packages/api/src/invoice/a.ts']),
+    ];
+    const data = analysis(changes);
+    data.failures.testOccurrence[0].name = 'invoices: List<Invoice> & co';
+    const text = formatAnalysis(data);
+    assert.ok(!text.includes('<!channel>'), text);
+    assert.match(text, /Fix &lt;!channel&gt; &lt;https:\/\/x\.example\|docs&gt;/);
+    assert.match(text, /List&lt;Invoice&gt; &amp; co/);
+  });
 });
 
 // Fixtures modelled on a real incident: the kernel OOM killer SIGKILLed Jest

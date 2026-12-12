@@ -39,7 +39,7 @@ const firingLoad = {
 const fleet = {
   attachments: [
     {
-      title: ':rotating_light: Phoenix Docker Container Might be Frozen/Stuck — 7 firing, 0 resolved',
+      title: ':rotating_light: Acme Docker Container Might be Frozen/Stuck — 7 firing, 0 resolved',
       text: [
         '*Firing (7)*',
         '&gt; `h1`, `h2`, `h3`, `h4`, `h5`, `h6`, `h7` · since 02:05 · silence them from the alert rule',
@@ -136,7 +136,7 @@ describe('formatGrafanaAnalysis', () => {
     filesystems: [],
     reachability: { nodeUp: true, nodeLastSeen: startMs / 1000 + 300, exporterUp: true },
     healthChecks: [{ check: 'worker', now: 1, minInWindow: 1 }],
-    logs: { byService: { 'phoenix-worker': 6169 }, errorCount: 0, topErrors: [] },
+    logs: { byService: { 'acme-worker': 6169 }, errorCount: 0, topErrors: [] },
   };
 
   it('explains a firing host with verdict, evidence, repeat count, and next step', () => {

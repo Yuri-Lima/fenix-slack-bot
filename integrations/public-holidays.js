@@ -63,7 +63,12 @@ async function countryHolidays(country, year, now) {
     return saved.holidays;
   }
   const key = `${country}-${year}`;
-  if (saved && now.getTime() - (failedAt.get(key) ?? 0) < RETRY_MS) return saved.holidays;
+  // After a failure, not tried again for a while, with or without a saved copy
+  const sinceFailure = now.getTime() - (failedAt.get(key) ?? Number.NEGATIVE_INFINITY);
+  if (sinceFailure >= 0 && sinceFailure < RETRY_MS) {
+    if (saved) return saved.holidays;
+    throw new Error(`Could not load the public holidays of ${year} (tried again in a few minutes)`);
+  }
   let load = loading.get(key);
   if (!load) {
     load = fetchYear(country, year, path, now).finally(() => loading.delete(key));

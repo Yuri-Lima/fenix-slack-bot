@@ -1,5 +1,5 @@
 import { errorText } from '../../utils/helpers.js';
-import { isAllowed, isBlocked, isOwner } from '../../utils/input-guard.js';
+import { isAllowedNow, isOwner } from '../../utils/input-guard.js';
 import { deletePassword, findPassword, openPassword, passwordsEnabled } from '../../utils/password-store.js';
 import { MEMBERS_ONLY_MESSAGE, mayAskPasswords, PASSWORDS_OFF_MESSAGE } from '../events/password-request.js';
 import { passwordModal, passwordNotice, saveModal } from '../views/password-builder.js';
@@ -27,7 +27,7 @@ export async function handlePasswordSave({ ack, body, client, logger }) {
   await ack();
   try {
     const b = /** @type {any} */ (body);
-    const may = isAllowed(b.user.id) && !isBlocked(b.user.id);
+    const may = isAllowedNow(b.user.id);
     const view = !may
       ? passwordNotice(NOT_YOURS)
       : passwordsEnabled()

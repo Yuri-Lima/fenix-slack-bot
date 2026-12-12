@@ -1,4 +1,4 @@
-import { shortTestName } from '../utils/helpers.js';
+import { shortTestName, stripAnsi } from '../utils/helpers.js';
 import { changedFiles, hasFiles } from './teamcity.js';
 
 // Why a TeamCity build failed and whose commits are to blame, from what TeamCity reports: the real error in a
@@ -380,9 +380,7 @@ export function extractBuildLogErrors(logText) {
   const lines = logText
     .split('\n')
     .map((l) =>
-      l
-        // biome-ignore lint/suspicious/noControlCharactersInRegex: strips ANSI color codes, which start with ESC (\x1b)
-        .replace(/\x1b\[[0-9;]*m/g, '')
+      stripAnsi(l)
         .replace(/\[[\d;]*m/g, '')
         .replace(/\r$/, '')
         .trim(),

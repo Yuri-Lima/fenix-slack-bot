@@ -2,7 +2,7 @@ import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
 import { readJsonFile, writeJsonFile } from '../utils/json-file.js';
-import { hashSecret, randomToken } from '../utils/random-token.js';
+import { hashSecret, randomToken, safeEqual } from '../utils/random-token.js';
 import { nowSec } from '../utils/time.js';
 
 // Named MCP clients (Cursor, Grok, ...), each with its own bearer token and
@@ -67,7 +67,7 @@ function writeStore(clients) {
 export function clientForToken(token) {
   if (!token.startsWith(TOKEN_PREFIX)) return null;
   const hash = hashSecret(token);
-  const client = Object.values(readStore()).find((c) => c.tokenHash === hash);
+  const client = Object.values(readStore()).find((c) => safeEqual(c.tokenHash, hash));
   return client ? { name: client.name, scopes: client.scopes, sendApproval: client.sendApproval } : null;
 }
 

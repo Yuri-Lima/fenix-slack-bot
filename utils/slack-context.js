@@ -15,9 +15,9 @@ import { webContext } from './web-context.js';
 /** Slack message links read from one question; more are named as not read. */
 export const MAX_LINKS_PER_MESSAGE = 3;
 /** Thread messages given with a question: the parent and the newest after it. */
-export const MAX_THREAD_MESSAGES = 30;
+const MAX_THREAD_MESSAGES = 30;
 /** Characters of quoted context in one prompt (about 5k tokens); the oldest replies go first when it is more. */
-export const MAX_CONTEXT_CHARS = 20_000;
+const MAX_CONTEXT_CHARS = 20_000;
 /** Characters kept of one quoted message. */
 const MAX_MESSAGE_CHARS = 4000;
 /** Message subtypes that carry what someone said; joins, topic changes and the like are left out. */

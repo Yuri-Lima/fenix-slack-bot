@@ -6,13 +6,13 @@ import {
   configIgnoreParts,
   diagnose,
   evidenceFields,
-  HETZNER_NEXT_STEP,
   ignoredBy,
   ignoredHostMessage,
   ignoreHostNames,
   ignoreHostParts,
   lastSeenWithin,
   logHosts,
+  MACHINE_NEXT_STEP,
   notableKinds,
   serverOf,
   VERDICT_ORDER,
@@ -23,7 +23,6 @@ import { collectPostgresEvidence, postgresLine, postgresVerdicts } from '../../i
 import { END_FORMS, parseEnd } from '../../utils/expiry.js';
 import { clip, settle, textResult, toolError } from '../../utils/helpers.js';
 import { addedIgnoreParts, addIgnorePart, removeIgnorePart } from '../../utils/ignore-hosts-store.js';
-import { escapeSlack } from '../../utils/slack.js';
 import { clock, dayLabel, endLabel, nowSec, parseLocalTime, utcDay } from '../../utils/time.js';
 import { confirmed } from './confirmed.js';
 
@@ -60,7 +59,8 @@ const plain = (/** @type {string} */ s) => s.replace(/:[a-z_]+: /g, '').replace(
 export const hostHealthTool = tool(
   'host_health',
   'Health of one server from Grafana metrics and logs, now or at a past moment: reachability, CPU and load, ' +
-    'memory and swap, disk, Phoenix health checks, Postgres (connections, long transactions, deadlocks, vacuum, ' +
+    `memory and swap, disk, ${config.grafana.app.name} health checks, Postgres (connections, long transactions, ` +
+    'deadlocks, vacuum, ' +
     'database size; where the Postgres exporter runs), and error patterns, with a plain-language verdict. ' +
     'Use for "how is <server> doing?", "was <server> slow yesterday at 10:00?", or a server named in an alert.',
   {
@@ -83,7 +83,7 @@ export const hostHealthTool = tool(
         return lastSeen
           ? textResult(
               `${host} is unreachable: no host metrics since ${dayLabel(lastSeen)} ${clock(lastSeen)} (${config.timeZone}). ` +
-                `${HETZNER_NEXT_STEP}.`,
+                `${MACHINE_NEXT_STEP}.`,
             )
           : textResult(`No metrics for "${host}" in the last ${LOOKBACK_DAYS} days. Check the server name.`, true);
       }
@@ -344,13 +344,28 @@ export const createConfirmedIgnoreHostsTool = (deps, may) =>
     createIgnoreHostsTool(() => deps.userName || deps.userId),
     async ({ action, part = '', exact = false, duration, until }) => {
       if (action === 'list') return null;
+      // The same checks the change makes, so nobody confirms a change that is then refused
       const value = part.trim().toLowerCase();
       if (!NAME_PART.test(value)) return { error: NAME_PART_HELP };
+      const fromConfig = configIgnoreParts().includes(value);
       const name = `\`${value}\``;
-      if (action === 'remove') return { what: `*Analyse servers again* that were excluded as ${name}` };
+      if (action === 'remove') {
+        if (addedIgnoreParts().some((a) => a.part === value)) {
+          return { what: `*Analyse servers again* that were excluded as ${name}` };
+        }
+        return {
+          error: fromConfig
+            ? `"${value}" comes from fenix.config.json (grafana.ignoreHosts); remove it there and deploy.`
+            : `"${value}" is not excluded.`,
+        };
+      }
+      if (fromConfig) return { error: `"${value}" is already excluded in fenix.config.json, with no end.` };
+      const end = ignoreEnd({ duration, until });
+      if ('error' in end) return { error: end.error };
       const which = exact ? `the server named exactly ${name}` : `every server whose name contains ${name}`;
-      const end = until ? `until ${escapeSlack(until)}` : duration ? `for ${escapeSlack(duration)}` : 'until removed';
-      return { what: `*Stop analysing alerts* of ${which}, ${end}` };
+      return {
+        what: `*Stop analysing alerts* of ${which}, ${end.until ? `until ${endLabel(end.until)}` : 'until removed'}`,
+      };
     },
     deps,
     may,

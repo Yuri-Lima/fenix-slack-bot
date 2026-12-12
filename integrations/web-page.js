@@ -16,7 +16,7 @@ import { errorText } from '../utils/helpers.js';
 /** Bytes of a page that are read, once unpacked; the rest is left out. */
 export const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 /** How long one page may take, redirects included. */
-export const PAGE_TIMEOUT_MS = 10_000;
+const PAGE_TIMEOUT_MS = 10_000;
 /** Redirects followed before a page is given up. */
 export const MAX_REDIRECTS = 3;
 /** Media types that are read; anything else (images, PDFs, downloads) is refused. */
@@ -66,7 +66,7 @@ for (const [net, prefix] of /** @type {[string, number][]} */ ([
   NOT_PUBLIC.addSubnet(net, prefix, 'ipv4');
 }
 // IPv6: unspecified, loopback and IPv4-compatible (::/96), the old IPv4-translated form, NAT64, discard, IETF and 6to4
-// (which carry IPv4 addresses), documentation, unique local, link-local, multicast. IPv4-mapped addresses
+// (which carry IPv4 addresses), documentation, unique local, link-local, the deprecated site-local, multicast. IPv4-mapped addresses
 // (::ffff:a.b.c.d) are checked by the IPv4 rules above.
 for (const [net, prefix] of /** @type {[string, number][]} */ ([
   ['::', 96],
@@ -79,6 +79,7 @@ for (const [net, prefix] of /** @type {[string, number][]} */ ([
   ['2002::', 16],
   ['fc00::', 7],
   ['fe80::', 10],
+  ['fec0::', 10],
   ['ff00::', 8],
 ])) {
   NOT_PUBLIC.addSubnet(net, prefix, 'ipv6');

@@ -83,11 +83,8 @@ export const readFileTool = tool(
           .join('\n');
       }
 
-      let truncated = false;
-      if (content.length > MAX_FILE_CHARS) {
-        content = content.slice(0, MAX_FILE_CHARS);
-        truncated = true;
-      }
+      const truncated = content.length > MAX_FILE_CHARS;
+      if (truncated) content = clip(content, MAX_FILE_CHARS);
 
       const suffix = truncated ? '\n\n--- truncated ---' : '';
       const ext = path.split('.').pop() || '';

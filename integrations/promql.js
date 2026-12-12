@@ -1,6 +1,8 @@
 // The one place PromQL and LogQL pieces are written and results are read: escaping, the matchers Fenix uses,
 // and a sample's value. Pure, no I/O (the client is integrations/grafana.js), so tests that fake Grafana keep them.
 
+import { escapeRegExp } from '../utils/helpers.js';
+
 /**
  * A value escaped for a PromQL/LogQL string (`"…"`).
  * @param {string} value
@@ -13,7 +15,7 @@ export const q = (value) => value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
  * @param {string} value
  * @returns {string}
  */
-export const re = (value) => q(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+export const re = (value) => q(escapeRegExp(value));
 
 /**
  * The `instance="…"` matcher for a host (node_exporter and postgres_exporter label servers by instance).

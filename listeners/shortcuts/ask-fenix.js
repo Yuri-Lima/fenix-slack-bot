@@ -1,5 +1,5 @@
 import { errorText } from '../../utils/helpers.js';
-import { ACCESS_DENIED_MESSAGE, isAllowed } from '../../utils/input-guard.js';
+import { ACCESS_DENIED_MESSAGE, isAllowedNow } from '../../utils/input-guard.js';
 import { askModal, askNotice } from '../views/ask-fenix-builder.js';
 
 /**
@@ -12,7 +12,7 @@ export async function handleAskFenixShortcut({ ack, shortcut, client, logger }) 
   await ack();
   try {
     const sc = /** @type {any} */ (shortcut);
-    const view = isAllowed(sc.user?.id)
+    const view = isAllowedNow(sc.user?.id)
       ? askModal({
           channelId: sc.channel?.id || '',
           messageTs: sc.message?.ts || '',

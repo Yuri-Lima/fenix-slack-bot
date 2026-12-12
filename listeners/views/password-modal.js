@@ -1,6 +1,6 @@
 import { parseEnd } from '../../utils/expiry.js';
 import { errorText } from '../../utils/helpers.js';
-import { isAllowed, isBlocked } from '../../utils/input-guard.js';
+import { isAllowedNow } from '../../utils/input-guard.js';
 import { nameWords } from '../../utils/password-request.js';
 import { passwordNamed, savePassword } from '../../utils/password-store.js';
 import { endLabel } from '../../utils/time.js';
@@ -16,7 +16,7 @@ const NAME = /^[\p{L}\p{N}][\p{L}\p{N} .,:/()+-]*$/u;
  */
 export async function handlePasswordModal({ ack, body, logger }) {
   const userId = body.user.id;
-  if (!isAllowed(userId) || isBlocked(userId)) {
+  if (!isAllowedNow(userId)) {
     await ack();
     return;
   }

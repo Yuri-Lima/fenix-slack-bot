@@ -1,7 +1,7 @@
 import { threadKey } from '../../thread-context/index.js';
 import { errorText } from '../../utils/helpers.js';
 import { threadMessages } from '../../utils/slack.js';
-import { setPrefs } from '../../utils/translate-prefs.js';
+import { setPrefs, translateUserIds } from '../../utils/translate-prefs.js';
 import { translateFor } from '../events/translate-watch.js';
 import { buildTranslation, stoppedTranslation } from '../views/translation-builder.js';
 
@@ -16,18 +16,20 @@ import { buildTranslation, stoppedTranslation } from '../views/translation-build
 const refOf = (body) => JSON.parse(body.actions[0].value);
 
 /**
- * True when the clicker is the person the translation is for; otherwise tells them so.
+ * True when the clicker is the person the translation is for and still gets translations (an owner on the list);
+ * otherwise tells them why not.
  * @param {import('@slack/web-api').WebClient} client
  * @param {any} body
  * @param {string} owner
  */
 async function isTheirs(client, body, owner) {
-  if (body.user.id === owner) return true;
+  const theirs = body.user.id === owner;
+  if (theirs && translateUserIds().includes(owner)) return true;
   await client.chat.postEphemeral({
     channel: body.channel.id,
     user: body.user.id,
     thread_ts: body.message.thread_ts,
-    text: `These buttons are for <@${owner}>'s translation.`,
+    text: theirs ? 'Translations are no longer on for you.' : `These buttons are for <@${owner}>'s translation.`,
   });
   return false;
 }

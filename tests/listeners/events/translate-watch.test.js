@@ -233,6 +233,15 @@ describe('translation buttons', () => {
     assert.strictEqual(languageFor(OWNER, threadKey('C1', '1.0')), 'en');
   });
 
+  it('does nothing for someone who no longer gets translations (not an owner any more)', async () => {
+    // U0ALLOWED is on translate.userIds in the fixture but is not an owner
+    const client = fakeClient([{ ts: '2.0', user: 'U0A', text: 'Wer fixt das?' }]);
+    const theirs = { ...ref, o: 'U0ALLOWED', to: 'pt-BR' };
+    await handleTranslateLanguage({ ack: mock.fn(), client, logger, body: body('U0ALLOWED', theirs) });
+    assert.strictEqual(translateMessages.mock.callCount(), 0);
+    assert.match(client.chat.postEphemeral.mock.calls[0].arguments[0].text, /no longer on for you/);
+  });
+
   it('stop turns the thread off and removes the buttons', async () => {
     const client = fakeClient();
     await handleTranslateStop({ ack: mock.fn(), client, logger, body: body(OWNER, ref) });

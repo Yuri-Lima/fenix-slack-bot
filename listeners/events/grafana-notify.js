@@ -8,8 +8,8 @@ import {
   serverOf,
   VERDICT_STATUS,
 } from '../../integrations/host-health.js';
-import { andMore, clip, errorText } from '../../utils/helpers.js';
-import { channelHistory, unescapeSlack } from '../../utils/slack.js';
+import { andMore, clip, errorText, seconds } from '../../utils/helpers.js';
+import { channelHistory, escapeSlack, unescapeSlack } from '../../utils/slack.js';
 import { DAY_SEC } from '../../utils/time.js';
 import { recordUsage, ruleBasedRun } from '../../utils/usage-store.js';
 import { context, section } from '../views/blocks.js';
@@ -245,7 +245,7 @@ export function formatGrafanaAnalysis(alert, analysed, history, run = {}) {
     if (errors.length) {
       blocks.push(
         section(
-          `:warning: *Top errors*\n${errors.map((t) => `> ${t.count}× _${t.service}_  \`${clip(t.sample.replace(/`/g, "'"), MAX_ERROR_CHARS)}\``).join('\n')}`,
+          `:warning: *Top errors*\n${errors.map((t) => `> ${t.count}× _${escapeSlack(t.service)}_  \`${escapeSlack(clip(t.sample.replace(/`/g, "'"), MAX_ERROR_CHARS))}\``).join('\n')}`,
         ),
       );
     }
@@ -274,7 +274,7 @@ export function formatGrafanaAnalysis(alert, analysed, history, run = {}) {
   }
 
   if (!last) return null;
-  const took = run.elapsedMs !== undefined ? ` · ${(run.elapsedMs / 1000).toFixed(1)} s` : '';
+  const took = run.elapsedMs !== undefined ? ` · ${seconds(run.elapsedMs)}` : '';
   last.push(context(`:gear: Rule-based analysis of Grafana metrics and logs · no AI model, 0 tokens${took}`));
   return { text: `${alert.rule}: ${summary.join('; ')}`, attachments: cards };
 }

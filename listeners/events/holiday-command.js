@@ -14,7 +14,7 @@ import { commandText } from './command-text.js';
 //   sick 2.3. - 4.3.                                  days of sick leave, which give the holiday back
 //   holidays calendar [2027]                          the year's public holidays
 //   holidays add 16.8.2027 Asunción | holidays remove 15.8.2027   correct the calendar (the town's days, moves)
-//   holidays share @Dennes | holidays unshare @Dennes   let someone ask Fenix about them (never the sick leave)
+//   holidays share @Dana | holidays unshare @Dana   let someone ask Fenix about them (never the sick leave)
 //   holidays settings 28 days ES-AS [carry 31.03. | carry none] [since 1.3.2026] [from 2027] [carried 5 [in 2027]]
 //                     [taken 20 [in 2026]] [extra 2 [in 2026]] [workdays mon-fri]
 // The answer always goes to the owner's DM with Fenix, since it is theirs alone. A message that only starts like a
@@ -41,7 +41,7 @@ const SETTING_START = /^(\d|[a-z]{2}(-|$)|carry|since|from|carried|taken|extra|w
 const HOLIDAY_HELP =
   'Try `holidays`, `holiday 21.12. - 31.12.` (a note after the days is optional: `holiday 28.12. - 5.1. Family trip`), ' +
   '`holiday 24.12. half`, `sick 2.3. - 4.3.`, `holidays calendar`, ' +
-  '`holidays add 1.6.2027 Fiesta local`, `holidays remove 15.8.2027`, `holidays share @Dennes` or `holidays settings 28 days ES-AS` (with ' +
+  '`holidays add 1.6.2027 Fiesta local`, `holidays remove 15.8.2027`, `holidays share @Dana` or `holidays settings 28 days ES-AS` (with ' +
   '`carry 31.03.` or `carry none`, `since 1.3.2026`, `from 2027`, `carried 5`, `taken 20`, `extra 2` for public\n' +
   'holidays you worked, `workdays mon-fri`).';
 

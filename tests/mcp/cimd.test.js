@@ -26,7 +26,7 @@ const claudeCodeDoc = {
 };
 
 /** A fetch that serves one document; records calls. */
-const serving = (doc) => mock.fn(async () => ({ ok: true, text: async () => JSON.stringify(doc) }));
+const serving = (doc) => mock.fn(async () => new Response(JSON.stringify(doc)));
 
 const pkce = () => {
   const verifier = randomBytes(32).toString('base64url');
@@ -85,6 +85,16 @@ describe('startAuthorization with a client metadata document', () => {
     assert.ok(r.ok, r.error);
     assert.strictEqual(r.request.clientName, 'Claude Code');
     assert.strictEqual(r.request.clientOrigin, 'https://claude.ai');
+  });
+
+  it('refuses a document larger than a client metadata document can be, without reading all of it', async () => {
+    // An ID of its own: Claude Code's document is kept for an hour once read
+    const id = 'https://claude.ai/oauth/big-client-metadata';
+    const big = { ...claudeCodeDoc, client_id: id, client_name: 'x'.repeat(20 * 1024) };
+    const r = await startAuthorization(authorizeParams(id, 'http://localhost:54321/callback', pkce().challenge), {
+      fetchImpl: serving(big),
+    });
+    assert.strictEqual(r.ok, false);
   });
 
   it('never fetches client IDs from other origins', async () => {

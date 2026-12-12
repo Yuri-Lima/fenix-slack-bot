@@ -1,4 +1,4 @@
-import { compact, money, percent } from '../../utils/helpers.js';
+import { compact, money, percent, seconds } from '../../utils/helpers.js';
 import { billedLine } from '../../utils/usage-report.js';
 import { context, section } from './blocks.js';
 
@@ -7,9 +7,6 @@ import { context, section } from './blocks.js';
 /** Display names for runs that use no Fenix AI tokens. */
 /** @type {Record<string, string>} */
 const ANALYSIS_LABELS = { grafana: 'Grafana alerts', teamcity: 'TeamCity builds', mcp: 'Claude Code (MCP) calls' };
-
-/** @param {number} ms */
-const secs = (ms) => `${(ms / 1000).toFixed(1)} s`;
 
 /**
  * Proportional bar for day-by-day cost, e.g. `▇▇▇▁▁`.
@@ -52,7 +49,7 @@ export function buildUsageReportBlocks(s) {
       `:coin: *Tokens*\n${compact(s.tokens.total)} · ${compact(s.tokens.input)} in · ${compact(s.tokens.output)} out`,
       `:recycle: *From cache*\n${compact(s.tokens.cached)} tokens · ${percent(s.cacheShare)} of input`,
       `:receipt: *Per reply*\n${money(s.perReply.avgCostUsd)} · ${compact(s.perReply.avgTokens)} tokens · ${s.perReply.avgTurns.toFixed(1)} steps`,
-      `:stopwatch: *Reply time*\np50 ${secs(s.perReply.p50Ms)} · p95 ${secs(s.perReply.p95Ms)}`,
+      `:stopwatch: *Reply time*\np50 ${seconds(s.perReply.p50Ms)} · p95 ${seconds(s.perReply.p95Ms)}`,
     ].map((text) => ({ type: 'mrkdwn', text })),
   });
 

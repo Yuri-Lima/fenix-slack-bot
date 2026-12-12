@@ -71,13 +71,28 @@ const SIGNS = [
 ];
 
 /**
+ * A text as a model reads it, for matching: compatibility forms (full-width letters and the like) as plain ones,
+ * invisible and hidden characters out. Only for matching; the text itself is passed on as it was.
+ * @param {string} text
+ * @returns {string}
+ */
+export const asModelReads = (text) => text.normalize('NFKC').replace(INVISIBLE, '').replace(HIDDEN, '');
+
+/**
+ * A text without the characters that hide text from people (HIDDEN): what every text with a `content` policy is passed
+ * on as.
+ * @param {string} text
+ * @returns {string}
+ */
+export const withoutHidden = (text) => text.replace(HIDDEN, '');
+
+/**
  * The signs that a text speaks to an AI, by name; empty when there are none.
  * @param {string} text
  * @returns {string[]}
  */
 export function instructionSigns(text) {
-  // Read as a model does: compatibility forms (full-width letters and the like) as plain ones, invisible characters out
-  const plain = text.normalize('NFKC').replace(INVISIBLE, '');
+  const plain = asModelReads(text);
   const signs = SIGNS.filter(([, patterns]) => patterns.some((p) => p.test(plain))).map(([name]) => name);
   HIDDEN.lastIndex = 0;
   if (HIDDEN.test(text)) signs.push('hidden characters, taken out');
@@ -108,7 +123,7 @@ export function checkContent(text, content, source) {
   const signs = instructionSigns(text);
   if (!signs.length) return { text, signs };
   if (content === 'block') return { text: null, signs };
-  return { text: `${labelLine(source, signs)}\n${text.replace(HIDDEN, '')}`, signs };
+  return { text: `${labelLine(source, signs)}\n${withoutHidden(text)}`, signs };
 }
 
 /**

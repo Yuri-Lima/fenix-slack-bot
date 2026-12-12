@@ -1,9 +1,18 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { findPerson, listLimits, notFoundText, resetLimits, setLimits } from '../../utils/budget-limits.js';
+import {
+  checkLimitChange,
+  findPerson,
+  listLimits,
+  notFoundText,
+  nothingToReset,
+  resetLimits,
+  setLimits,
+} from '../../utils/budget-limits.js';
 import { END_FORMS } from '../../utils/expiry.js';
 import { textResult, toolError } from '../../utils/helpers.js';
 import { escapeSlack } from '../../utils/slack.js';
+import { endLabel } from '../../utils/time.js';
 import { formatUsageSummary, usageStatsFor } from '../../utils/usage-report.js';
 import { confirmed } from './confirmed.js';
 
@@ -16,9 +25,13 @@ export const usageReportTool = tool(
     period: z.string().optional().describe("'month' (default), 'last-month', '7d', '24h', or a month like '2026-10'"),
   },
   async ({ period }) => {
-    const stats = usageStatsFor(period || '');
-    if (!stats) return textResult(`Unknown period "${period}". Use month, last-month, 7d, 24h or YYYY-MM.`, true);
-    return textResult(formatUsageSummary(stats));
+    try {
+      const stats = usageStatsFor(period || '');
+      if (!stats) return textResult(`Unknown period "${period}". Use month, last-month, 7d, 24h or YYYY-MM.`, true);
+      return textResult(formatUsageSummary(stats));
+    } catch (e) {
+      return toolError('Could not read the usage log', e);
+    }
   },
 );
 
@@ -76,15 +89,19 @@ export const createConfirmedBudgetLimitsTool = (deps, may, nameOf) =>
       const found = await findPerson(person, nameOf);
       if ('candidates' in found) return { error: await notFoundText(person, found.candidates, nameOf) };
       const name = `*${escapeSlack(found.name)}* (${found.id})`;
-      if (action === 'reset') return { what: `*Reset the spending limits* of ${name}` };
+      // The same checks the change makes, so nobody confirms a change that is then refused
+      if (action === 'reset') {
+        const nothing = nothingToReset(found);
+        return nothing ? { error: nothing } : { what: `*Reset the spending limits* of ${name}` };
+      }
+      const end = checkLimitChange(found, { dailyUsd, monthlyUsd, until });
+      if ('error' in end) return end;
       const limits = [
+        // Exact, as the owner gave them (money() rounds)
         dailyUsd !== undefined && `$${dailyUsd} a day`,
         monthlyUsd !== undefined && `$${monthlyUsd} a month`,
-        until && `until ${escapeSlack(until)}`,
+        end.until && `until ${endLabel(end.until)}`,
       ].filter(Boolean);
-      if (dailyUsd === undefined && monthlyUsd === undefined) {
-        return { error: 'Give a daily and/or a monthly limit in USD, e.g. 5 a day.' };
-      }
       return { what: `*Set the spending limits* of ${name}: ${limits.join(', ')}` };
     },
     deps,

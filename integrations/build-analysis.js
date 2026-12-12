@@ -11,30 +11,33 @@ import { classifyTest, failedTests, getTestHistory, testRuns } from './test-hist
 
 // ── Historical correlation ──────────────────────────────────────────────
 
-/** Changed files per finished build. A finished build's changes never change, so entries never go stale. */
+/**
+ * Changed files per finished build, as the load that gives them: a build's changes never change, so entries never go
+ * stale, and builds shared by several tests (looked up at the same time) are fetched once. Failed loads are not kept.
+ * @type {Map<number, Promise<string[]>>}
+ */
 const buildFilesCache = new Map();
 const BUILD_FILES_CACHE_MAX = 500;
 
 /**
- * Files changed in a build, cached across analyses.
+ * Files changed in a build, cached across analyses; none when they cannot be read.
  * @param {number} buildId
  * @returns {Promise<string[]>}
  */
-async function filesChangedInBuild(buildId) {
+function filesChangedInBuild(buildId) {
   const cached = buildFilesCache.get(buildId);
   if (cached) return cached;
-  /** @type {string[]} */
-  let files = [];
-  try {
-    files = (await buildChanges(buildId)).flatMap(changedFiles);
-  } catch {
-    return [];
-  }
-  buildFilesCache.set(buildId, files);
+  const load = buildChanges(buildId)
+    .then((changes) => changes.flatMap(changedFiles))
+    .catch(() => {
+      buildFilesCache.delete(buildId);
+      return /** @type {string[]} */ ([]);
+    });
+  buildFilesCache.set(buildId, load);
   if (buildFilesCache.size > BUILD_FILES_CACHE_MAX) {
-    buildFilesCache.delete(buildFilesCache.keys().next().value);
+    buildFilesCache.delete(/** @type {number} */ (buildFilesCache.keys().next().value));
   }
-  return files;
+  return load;
 }
 
 /**
@@ -67,8 +70,7 @@ async function getHistoricalCorrelation(newFailures, configId, currentBuildId) {
     }),
   );
 
-  // Each (test, past build) pair counts once, as before; builds shared by
-  // several tests are fetched once thanks to the cache.
+  // Each (test, past build) pair counts once; builds shared by several tests are fetched once (see buildFilesCache)
   const filesPerPair = await Promise.all(pastBuildLists.flat().map((bid) => filesChangedInBuild(bid)));
   const fileFreq = new Map();
   for (const files of filesPerPair) {

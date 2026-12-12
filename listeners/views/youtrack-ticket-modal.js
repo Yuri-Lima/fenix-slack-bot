@@ -1,14 +1,10 @@
-import {
-  attachSlackFiles,
-  issueUrl as buildIssueUrl,
-  createIssue,
-  DEFAULT_PRIORITY,
-  DEFAULT_TYPE,
-} from '../../integrations/youtrack.js';
+import { attachSlackFiles, issueUrl as buildIssueUrl, createIssue } from '../../integrations/youtrack.js';
 import { errorText } from '../../utils/helpers.js';
-import { isAllowed } from '../../utils/input-guard.js';
-import { escapeSlack } from '../../utils/slack.js';
+import { isAllowedNow } from '../../utils/input-guard.js';
+import { maskSecrets } from '../../utils/mask-secrets.js';
+import { escapeSlack, resolveUserName } from '../../utils/slack.js';
 import { ticketContext } from '../shortcuts/youtrack-ticket.js';
+import { readTicketForm } from './youtrack-ticket-builder.js';
 
 /**
  * Handle the YouTrack ticket modal submission: gather the conversation again from the source the modal kept
@@ -19,23 +15,28 @@ import { ticketContext } from '../shortcuts/youtrack-ticket.js';
  */
 export async function handleYouTrackTicketModal({ ack, body, client, context, logger }) {
   await ack();
-  if (!isAllowed(body.user.id)) return;
+  if (!isAllowedNow(body.user.id)) return;
 
   try {
-    const values = body.view.state.values;
-    const summary = values.summary_block.summary_input.value || '';
-    const type = values.type_block.type_select.selected_option?.value || DEFAULT_TYPE;
-    const priority = values.priority_block.priority_select.selected_option?.value || DEFAULT_PRIORITY;
-    const extra = values.extra_block?.extra_input?.value || '';
+    const { summary, type, priority, extra } = readTicketForm(body.view.state.values);
 
     /** @type {import('../shortcuts/youtrack-ticket.js').TicketSource} */
     const source = JSON.parse(body.view.private_metadata || '{}');
     const { channelId, messageTs } = source;
-    const { authorName, files, fullText, token } = await ticketContext(client, source, body.user.id, logger);
+    const [{ authorName, files, fullText, token }, askerName] = await Promise.all([
+      ticketContext(client, source, body.user.id, logger),
+      resolveUserName(client, body.user.id),
+    ]);
 
+    // Every line quoted (the messages are separated by blank lines), secrets masked, and who asked for it
+    const quoted = maskSecrets(fullText)
+      .split('\n')
+      .map((line) => `> ${line}`)
+      .join('\n');
     const description =
-      `## Original message\n**From:** ${authorName}\n\n> ${fullText}` +
-      (extra ? `\n\n## Additional context\n${extra}` : '');
+      `## Original message\n**From:** ${authorName}\n\n${quoted}` +
+      (extra ? `\n\n## Additional context\n${maskSecrets(extra)}` : '') +
+      `\n\n_Asked for by ${askerName} in Slack with the Create YouTrack Ticket shortcut._`;
 
     const issue = await createIssue({ summary, description, type, priority });
     const issueUrl = buildIssueUrl(issue.idReadable);

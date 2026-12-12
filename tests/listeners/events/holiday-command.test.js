@@ -241,40 +241,6 @@ describe('holiday commands', () => {
     );
     assert.strictEqual(ran, false);
   });
-
-  it('says so when the public holidays cannot be loaded', async (t) => {
-    t.mock.method(globalThis, 'fetch', async () => {
-      throw new Error('offline');
-    });
-    assert.match(await run('holidays 2031'), /Could not load the public holidays of \d{4} \(offline\)/);
-  });
-
-  it("deletes a booking from the card, only the clicker's own, even when the card cannot be drawn", async (t) => {
-    const { id } = /** @type {any} */ (holidaysOf(OWNER)).entries[0];
-    const updated = fakeClient();
-    const click = (/** @type {string} */ user) =>
-      handleHolidayDelete(
-        /** @type {any} */ ({
-          ack: async () => {},
-          body: { user: { id: user }, actions: [{ value: id }], channel: { id: 'D1' }, message: { ts: '1.0' } },
-          client: updated,
-          logger: { error: () => {} },
-        }),
-      );
-    const before = holidaysOf(OWNER)?.entries.length;
-    await click('U0ALLOWED');
-    assert.strictEqual(holidaysOf(OWNER)?.entries.length, before, 'not an owner');
-    t.mock.method(globalThis, 'fetch', async () => {
-      throw new Error('offline');
-    });
-    rmSync(`${resolvePath(config.dataDir)}/public-holidays`, { recursive: true, force: true });
-    await click(OWNER);
-    assert.strictEqual(holidaysOf(OWNER)?.entries.length, /** @type {number} */ (before) - 1);
-    assert.match(
-      updated.chat.update.mock.calls.at(-1)?.arguments[0].text,
-      /Deleted: .* The card could not be drawn again/,
-    );
-  });
 });
 
 describe('holiday tools of the agent', () => {
@@ -460,5 +426,56 @@ describe('shared holidays', () => {
     shareHolidays('U0FORMEROWNER', READER, true);
     await run(`holidays unshare <@${READER}>`);
     assert.deepStrictEqual(createSharedHolidayTools(readerDm, isOwner), [], 'unshared, and the other is no owner');
+  });
+});
+
+// Last in the file: a failed load is not tried again for some minutes, so it would hold back the tests after it
+describe('holiday commands while the public holidays cannot be loaded', () => {
+  it("deletes a booking from the card, only the clicker's own, even when the card cannot be drawn", async (t) => {
+    const { id } = /** @type {any} */ (holidaysOf(OWNER)).entries[0];
+    const updated = fakeClient();
+    const click = (/** @type {string} */ user) =>
+      handleHolidayDelete(
+        /** @type {any} */ ({
+          ack: async () => {},
+          body: { user: { id: user }, actions: [{ value: id }], channel: { id: 'D1' }, message: { ts: '1.0' } },
+          client: updated,
+          logger: { error: () => {} },
+        }),
+      );
+    const before = holidaysOf(OWNER)?.entries.length;
+    await click('U0ALLOWED');
+    assert.strictEqual(holidaysOf(OWNER)?.entries.length, before, 'not an owner');
+    t.mock.method(globalThis, 'fetch', async () => {
+      throw new Error('offline');
+    });
+    rmSync(`${resolvePath(config.dataDir)}/public-holidays`, { recursive: true, force: true });
+    await click(OWNER);
+    assert.strictEqual(holidaysOf(OWNER)?.entries.length, /** @type {number} */ (before) - 1);
+    assert.match(
+      updated.chat.update.mock.calls.at(-1)?.arguments[0].text,
+      /Deleted: .* The card could not be drawn again/,
+    );
+  });
+
+  it('says so', async (t) => {
+    const client = fakeClient();
+    t.mock.method(globalThis, 'fetch', async () => {
+      throw new Error('offline');
+    });
+    const command = /** @type {any} */ (parseHolidayCommand('holidays 2031', TODAY));
+    const reply = mock.fn(async (/** @type {string} */ _t) => {});
+    await handleHolidayCommand({
+      client: /** @type {any} */ (client),
+      userId: OWNER,
+      command,
+      dm: { channel: 'D1' },
+      reply,
+      now: NOW,
+    });
+    assert.match(
+      shown(client.chat.postMessage.mock.calls.at(-1)?.arguments[0]),
+      /Could not load the public holidays of \d{4} \(Nager\.Date API not reachable \(offline\)\)/,
+    );
   });
 });

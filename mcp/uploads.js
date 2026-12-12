@@ -7,7 +7,7 @@ import { SNIFF_BYTES, sniffFile, textChecker, textType } from '../utils/file-typ
 import { errorText } from '../utils/helpers.js';
 import { readJsonFile, writeJsonFile } from '../utils/json-file.js';
 import { randomToken } from '../utils/random-token.js';
-import { nowSec } from '../utils/time.js';
+import { HOUR_MS, nowSec } from '../utils/time.js';
 
 // Files MCP clients upload (POST or PUT /uploads) to attach to slack_send_message:
 // images, videos, PDFs and plain-text files such as logs. The bytes stream from the
@@ -25,7 +25,7 @@ const INDEX_FILE = join(resolvePath(config.dataDir), 'mcp-uploads.json');
 /** How long an upload waits to be attached. */
 export const UPLOAD_TTL_SEC = 60 * 60;
 /** Files older than this are removed whatever holds them (upload TTL + the 30-minute approval window, with margin). */
-const ORPHAN_AGE_MS = 2 * 60 * 60 * 1000;
+const ORPHAN_AGE_MS = 2 * HOUR_MS;
 
 /** Per-file and total limits, from config (mcp.maxUploadMb, mcp.maxUploadTotalMb). */
 const maxUploadBytes = () => config.mcp.maxUploadMb * 1024 * 1024;

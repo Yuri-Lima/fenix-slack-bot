@@ -632,7 +632,13 @@ export function createSlackSendMessageTool(
     async (/** @type {any} */ { to, text = '', thread, attachment, attachment_alt, image, image_alt }) => {
       const uploadId = attachment || image;
       if (!text.trim() && !uploadId) return textResult('Give the message `text`, an `attachment`, or both.', true);
-      const target = await resolveSendTarget(directory, { to, thread });
+      /** @type {Awaited<ReturnType<typeof resolveSendTarget>>} */
+      let target;
+      try {
+        target = await resolveSendTarget(directory, { to, thread });
+      } catch (e) {
+        return toolError('Could not look up where to send it', e);
+      }
       if ('error' in target) return textResult(target.error, true);
       if (!uploadId) return approve ? approve(target, text) : deliverMessage(client, directory, target, text);
 
@@ -681,7 +687,13 @@ export function createSlackEditMessageTool(client, directory = slackDirectory(cl
     },
     async ({ message, text }) => {
       if (!text.trim()) return textResult('Give the new `text`.', true);
-      const target = await resolveEditTarget(client, directory, message);
+      /** @type {Awaited<ReturnType<typeof resolveEditTarget>>} */
+      let target;
+      try {
+        target = await resolveEditTarget(client, directory, message);
+      } catch (e) {
+        return toolError('Could not read the message', e);
+      }
       if ('error' in target) return textResult(target.error, true);
       if (target.before === text) return textResult('The message already says exactly that.', true);
       return approve ? approve(target, text) : deliverMessage(client, directory, target, text);

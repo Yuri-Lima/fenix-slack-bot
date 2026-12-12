@@ -23,8 +23,9 @@ import {
 import { requestSendApproval } from './send-approval.js';
 import { deleteUploadFile, storeUploadStream, takeUpload, UPLOAD_TTL_SEC } from './uploads.js';
 
-// MCP server for Claude Code: Fenix's read-only tools over Streamable HTTP, plus
-// owner-only tools (slack_send_message, slack_edit_message) for the static-token connection.
+// MCP server for Claude Code and other clients: Fenix's read-only tools over Streamable HTTP, plus the tools that
+// change Slack (slack_send_message, slack_edit_message) for callers with the send scope (the static token and
+// registered clients given it; never OAuth sign-ins).
 // Stateless (a fresh server per request), protected by a bearer token, and
 // every tool call is recorded in the usage log as kind 'mcp'. It reuses the
 // exact tool definitions the Slack agent uses, so there is one source per tool.
@@ -253,10 +254,12 @@ PRIVATE.addAddress('::1', 'ipv6');
  * @returns {string | null}
  */
 export function proxiedAddress(req) {
-  const last = String(req.headers['x-forwarded-for'] ?? '')
+  const seen = String(req.headers['x-forwarded-for'] ?? '')
     .split(',')
     .at(-1)
     ?.trim();
+  // An IPv4 address the proxy wrote in its IPv6 form (::ffff:a.b.c.d) is that IPv4 address
+  const last = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(seen ?? '')?.[1] ?? seen;
   if (!last || !isIP(last) || PRIVATE.check(last, isIP(last) === 6 ? 'ipv6' : 'ipv4')) return null;
   if (isIP(last) === 4) return last;
   const [head, tail = ''] = last.split('::');
@@ -354,7 +357,7 @@ export function startMcpServer(logger, slack) {
         }
       }
 
-      // Images and videos for slack_send_message: the client uploads the bytes here (POST, or PUT as
+      // Files for slack_send_message (images, videos, PDFs, text): the client uploads the bytes here (POST, or PUT as
       // `curl -T` sends), then passes the upload_id. The file streams to disk, never into memory.
       if (pathname === '/uploads' && (req.method === 'POST' || req.method === 'PUT')) {
         const caller = identifyCaller(req.headers.authorization || '', token, oauth);
@@ -439,7 +442,9 @@ export function startMcpServer(logger, slack) {
   // The bind address may not exist yet at boot (Docker creates its bridge after Fenix starts);
   // retry instead of letting the error take down the Slack bot.
   http.on('error', (/** @type {NodeJS.ErrnoException} */ e) => {
-    logger.error(`MCP server could not listen on ${host}:${port} (${e.code || e.message}); retrying in ${RETRY_SEC} s`);
+    logger.error(
+      `MCP server could not listen on ${host}:${port} (${e.code || errorText(e)}); retrying in ${RETRY_SEC} s`,
+    );
     setTimeout(() => http.listen(port, host), RETRY_SEC * 1000).unref();
   });
   http.on('listening', () =>

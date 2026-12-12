@@ -99,6 +99,38 @@ export function money(usd) {
   return `$${usd.toFixed(2)}`;
 }
 
+/** Groups of thousands, cached: what thousands() formats with. */
+const THOUSANDS = new Intl.NumberFormat('en');
+
+/**
+ * A whole count for people, in groups of thousands: 12345 -> "12,345".
+ * @param {number} n
+ * @returns {string}
+ */
+export const thousands = (n) => THOUSANDS.format(n);
+
+/**
+ * Milliseconds as seconds for people, to a tenth: 2345 -> "2.3 s".
+ * @param {number} ms
+ * @returns {string}
+ */
+export const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
+
+/**
+ * Text made literal inside a regular expression.
+ * @param {string} text
+ * @returns {string}
+ */
+export const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Text without ANSI colour codes (build and container logs).
+ * @param {string} text
+ * @returns {string}
+ */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI colour codes start with ESC (\x1b)
+export const stripAnsi = (text) => text.replace(/\x1b\[[0-9;]*m/g, '');
+
 /**
  * A share for people: 0.256 -> "26%".
  * @param {number} share - 0 to 1

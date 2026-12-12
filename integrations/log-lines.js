@@ -1,3 +1,4 @@
+import { clip, stripAnsi } from '../utils/helpers.js';
 import { maskSecrets } from '../utils/mask-secrets.js';
 
 // The one place Fenix reads log lines from Loki: which lines report a problem, how a line is made readable
@@ -20,11 +21,9 @@ const MAX_SAMPLE_CHARS = 1000;
  * @returns {string}
  */
 export function readableLogLine(line) {
-  return (
-    maskSecrets(line)
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: strips ANSI color codes, which start with ESC (\x1b)
-      .replace(/\x1b\[[0-9;]*m/g, '')
-      // Leading timestamps: ISO, nginx (2026/11/13 17:38:24), Phoenix (11/13/26, 3:47 P11 -)
+  return clip(
+    stripAnsi(maskSecrets(line))
+      // Leading timestamps: ISO, nginx (2026/11/13 17:38:24), the app's own (11/13/26, 3:47 P11 -)
       .replace(/^\s*\d{4}-\d\d-\d\d[T ][\d:.,]+Z?\s*/, '')
       .replace(/^\s*\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d\s*/, '')
       .replace(/^\s*\d\d?\/\d\d?\/\d\d(\d\d)?,? \d\d?:\d\d(:\d\d)?(\s+[A-Z]\w*)?\s*-?\s*/, '')
@@ -35,8 +34,8 @@ export function readableLogLine(line) {
       .replace(/"[\w-]+":\{"status":"up"\},?/g, '')
       .replace(/,\}/g, '}')
       .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, MAX_SAMPLE_CHARS)
+      .trim(),
+    MAX_SAMPLE_CHARS,
   );
 }
 

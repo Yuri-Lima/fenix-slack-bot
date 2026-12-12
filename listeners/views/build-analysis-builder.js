@@ -10,7 +10,8 @@ import {
   shortSha,
 } from '../../integrations/teamcity.js';
 import { INFRA_KILL_NAME_SUFFIX, isInfraKill } from '../../integrations/test-history.js';
-import { andMore, clip, formatDuration, shortTestName } from '../../utils/helpers.js';
+import { andMore, clip, formatDuration, seconds, shortTestName } from '../../utils/helpers.js';
+import { escapeSlack } from '../../utils/slack.js';
 
 // The analysis of a failed TeamCity build as the Slack message Fenix posts under TeamCity's notification
 // (data from integrations/build-analysis.js).
@@ -58,12 +59,12 @@ function pushAuthorRanking(lines, scored) {
   sorted.forEach(([author, data], i) => {
     const rank = MEDALS[i] || `#${i + 1}`;
     const n = data.commits.length;
-    lines.push(`  ${rank} *${author}* (${n} commit${n > 1 ? 's' : ''}, ${data.totalFiles} files)`);
+    lines.push(`  ${rank} *${escapeSlack(author)}* (${n} commit${n > 1 ? 's' : ''}, ${data.totalFiles} files)`);
     const top = data.commits
       .sort((/** @type {any} */ a, /** @type {any} */ b) => b.score - a.score)
       .slice(0, COMMITS_PER_AUTHOR);
     for (const { commit } of top) {
-      lines.push(`      \`${shortSha(commit)}\` ${clip(commitTitle(commit), 100)}`);
+      lines.push(`      \`${shortSha(commit)}\` ${escapeSlack(clip(commitTitle(commit), 100))}`);
     }
     const moreCommits = andMore(n, COMMITS_PER_AUTHOR, '      ');
     if (moreCommits) lines.push(moreCommits);
@@ -133,8 +134,8 @@ export function formatAnalysis({
     lines.push('');
     lines.push(`*:red_circle: New failures (${realNew.length}):*`);
     for (const t of realNew.slice(0, 10)) {
-      const dur = t.duration ? ` (${(t.duration / 1000).toFixed(1)}s)` : '';
-      lines.push(`  - \`${shortTestName(t.name)}\`${dur}`);
+      const dur = t.duration ? ` (${seconds(t.duration)})` : '';
+      lines.push(`  - \`${escapeSlack(shortTestName(t.name))}\`${dur}`);
     }
     const moreNew = andMore(realNew.length, 10);
     if (moreNew) lines.push(moreNew);
@@ -155,7 +156,7 @@ export function formatAnalysis({
     lines.push(`*:recycle: Flaky tests (${totalFlaky}):*`);
     for (const t of allFlaky.slice(0, 8)) {
       const pct = flakyMap.get(t.name) || '?';
-      lines.push(`  - \`${shortTestName(t.name)}\` (${pct}% fail rate)`);
+      lines.push(`  - \`${escapeSlack(shortTestName(t.name))}\` (${pct}% fail rate)`);
     }
     const moreFlaky = andMore(allFlaky.length, 8);
     if (moreFlaky) lines.push(moreFlaky);
@@ -165,7 +166,7 @@ export function formatAnalysis({
     lines.push('');
     lines.push(`*:large_yellow_circle: Pre-existing (${brokenPre.length}):*`);
     for (const t of brokenPre.slice(0, 5)) {
-      lines.push(`  - \`${shortTestName(t.name)}\``);
+      lines.push(`  - \`${escapeSlack(shortTestName(t.name))}\``);
     }
     const morePre = andMore(brokenPre.length, 5);
     if (morePre) lines.push(morePre);
@@ -176,7 +177,7 @@ export function formatAnalysis({
     const n = infraKills.length;
     lines.push(`*:gear: Infra: worker SIGKILLed (${n}):*`);
     for (const t of infraKills.slice(0, 5)) {
-      lines.push(`  - \`${infraKillLabel(t.name)}\``);
+      lines.push(`  - \`${escapeSlack(infraKillLabel(t.name))}\``);
     }
     const moreInfra = andMore(n, 5);
     if (moreInfra) lines.push(moreInfra);
@@ -214,10 +215,10 @@ export function formatAnalysis({
     const { core: coreError, hookContext } = extractRealError(b.statusText || '');
 
     if (coreError) {
-      lines.push(`*:rotating_light: Build error:* ${clip(coreError, 300)}`);
+      lines.push(`*:rotating_light: Build error:* ${escapeSlack(clip(coreError, 300))}`);
       if (hookContext) {
-        const suite = hookContext.suite ? `, suite \`${hookContext.suite}\` was skipped` : '';
-        lines.push(`  _failed in a \`${hookContext.hook}\` hook${suite}_`);
+        const suite = hookContext.suite ? `, suite \`${escapeSlack(hookContext.suite)}\` was skipped` : '';
+        lines.push(`  _failed in a \`${escapeSlack(hookContext.hook)}\` hook${suite}_`);
       }
     }
 
@@ -226,7 +227,7 @@ export function formatAnalysis({
     if (extraErrors.length > 0) {
       if (!coreError) lines.push('*:rotating_light: Build errors:*');
       for (const err of extraErrors.slice(0, coreError ? 2 : 5)) {
-        lines.push(`  - ${clip(err, 300)}`);
+        lines.push(`  - ${escapeSlack(clip(err, 300))}`);
       }
     }
 
@@ -262,7 +263,9 @@ export function formatAnalysis({
         lines.push('');
         lines.push('*Commits in this build* (_error predates them, probably not the cause_):');
         for (const c of currentCommits.slice(0, 4)) {
-          lines.push(`  - ${commitAuthor(c)}: \`${shortSha(c)}\` ${clip(commitTitle(c), 90)}`);
+          lines.push(
+            `  - ${escapeSlack(commitAuthor(c))}: \`${shortSha(c)}\` ${escapeSlack(clip(commitTitle(c), 90))}`,
+          );
         }
         const moreC = andMore(currentCommits.length, 4);
         if (moreC) lines.push(moreC);

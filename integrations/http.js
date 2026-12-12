@@ -1,3 +1,5 @@
+import { errorText } from '../utils/helpers.js';
+
 /** Timeout for every outbound API request (TeamCity, GitLab, YouTrack, Grafana, Slack files). */
 export const FETCH_TIMEOUT_MS = 15_000;
 
@@ -21,7 +23,8 @@ export function requireConfigured(service, { base, token, configHint }) {
 }
 
 /**
- * `fetch` with the shared timeout and a uniform error for non-2xx responses.
+ * `fetch` with the shared timeout and uniform errors: `<Service> API error (HTTP n)` for a non-2xx response,
+ * `<Service> API not reachable (…)` when there is none (timeout, network).
  * @param {string} service - Display name used in error messages
  * @param {string | URL} url
  * @param {RequestInit & { timeoutMs?: number }} [init]
@@ -29,8 +32,16 @@ export function requireConfigured(service, { base, token, configHint }) {
  */
 export async function httpRequest(service, url, init = {}) {
   const { timeoutMs = FETCH_TIMEOUT_MS, ...rest } = init;
-  const res = await fetch(url, { ...rest, signal: AbortSignal.timeout(timeoutMs) });
+  /** @type {Response} */
+  let res;
+  try {
+    res = await fetch(url, { ...rest, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (e) {
+    throw new Error(`${service} API not reachable (${errorText(e)})`, { cause: e });
+  }
   if (!res.ok) {
+    // Its body is never read: let the connection go now, not when the response is collected
+    await res.body?.cancel().catch(() => {});
     const err = /** @type {Error & { status?: number }} */ (new Error(`${service} API error (HTTP ${res.status})`));
     err.status = res.status;
     throw err;

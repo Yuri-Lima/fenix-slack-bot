@@ -2,8 +2,9 @@ import { config } from '../../config.js';
 import { sessionStore } from '../../thread-context/index.js';
 import { errorText } from '../../utils/helpers.js';
 import { GENERIC_ERROR_MESSAGE, isAllowed, isHolidayReader, screenRequest } from '../../utils/input-guard.js';
+import { maskSecrets } from '../../utils/mask-secrets.js';
 import { mayHoldPassword, PASSWORD_TEXT } from '../../utils/password-request.js';
-import { isUserMessage, resolveUserName } from '../../utils/slack.js';
+import { escapeSlack, isUserMessage, resolveUserName, typedText } from '../../utils/slack.js';
 import { replyWithAgent } from '../reply-with-agent.js';
 import { quote } from '../views/blocks.js';
 import { runOwnerCommand } from './owner-commands.js';
@@ -21,9 +22,11 @@ async function forwardDmToOwner(client, event, logger) {
   try {
     const name = await resolveUserName(client, event.user);
     const text = event.text || '(no text)';
+    // Shown as typed, secrets masked, so it can neither notify anyone nor plant a link
+    const shown = mayHoldPassword(text) ? PASSWORD_TEXT : escapeSlack(maskSecrets(typedText(text)));
     await client.chat.postMessage({
       channel: adminChannel,
-      text: `*${name}* replied in DM:\n${quote(mayHoldPassword(text) ? PASSWORD_TEXT : text)}`,
+      text: `*${escapeSlack(name)}* replied in DM:\n${quote(shown)}`,
     });
   } catch (e) {
     logger.error(`Failed to forward DM to owner: ${errorText(e)}`);

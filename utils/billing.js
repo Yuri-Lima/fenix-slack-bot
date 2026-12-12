@@ -3,7 +3,7 @@ import { config, resolvePath } from '../config.js';
 import { billedCostByDay, billingConfigured } from '../integrations/anthropic-billing.js';
 import { errorText } from './helpers.js';
 import { jsonStore } from './json-file.js';
-import { DAY_MS, monthStart, utcDay, utcMidnight } from './time.js';
+import { DAY_MS, HOUR_MS, monthStart, utcDay, utcMidnight } from './time.js';
 import { readRange } from './usage-store.js';
 
 // Fenix's budgets in billed dollars. The Agent SDK only estimates each reply's cost; Anthropic's Usage and Cost
@@ -108,6 +108,7 @@ export function billedBetween(fromDay, toDay) {
 /**
  * Fetch the bill now and then every `usage.billing.refreshHours`; does nothing when billing is not configured.
  * @param {{ info: Function, warn: Function }} logger
+ * @returns {NodeJS.Timeout | undefined} the refresh timer (unref'd)
  */
 export function startBillingSync(logger) {
   if (!billingConfigured()) {
@@ -122,5 +123,5 @@ export function startBillingSync(logger) {
       })
       .catch((e) => logger.warn(`Billing: sync failed: ${errorText(e)}`));
   void run();
-  setInterval(run, config.usage.billing.refreshHours * 3600_000).unref();
+  return setInterval(run, config.usage.billing.refreshHours * HOUR_MS).unref();
 }

@@ -103,6 +103,16 @@ describe('youtrack_update_issue', () => {
     assert.match(last(client.chat.update).text, /expired or was already decided/);
   });
 
+  it('signs a field change without a comment with a comment that says what changed and who asked', async () => {
+    await toolFor('youtrack_update_issue').handler({ issue_id: 'DEV-7', state: 'Fixed', priority: 'Major' }, {});
+    assert.match(shownText(), /A comment says what changed: Asked for by Dana/);
+    await click();
+    assert.deepStrictEqual(calls()[1], {
+      url: '/api/issues/DEV-7/comments',
+      body: { text: '_Changed state, priority. Asked for by Dana in Slack, written by Fenix._' },
+    });
+  });
+
   it('changes nothing when cancelled, or when the person may no longer', async () => {
     await toolFor('youtrack_update_issue').handler({ issue_id: 'DEV-7', state: 'Fixed' }, {});
     await click('U0ALLOWED', 'agent_cancel');

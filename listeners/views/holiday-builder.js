@@ -25,7 +25,7 @@ export const daysText = (n) => `${Math.round(n * 100) / 100} ${n === 1 ? 'day' :
  * A booking's days: "Mon 21 Dec – Thu, 31 Dec 2026", "Thu, 24 Dec 2026 (half day)".
  * @param {Pick<HolidayEntry, 'from' | 'to' | 'half'>} entry
  */
-export function rangeText({ from, to, half }) {
+function rangeText({ from, to, half }) {
   if (from === to) return `${dayKeyLabel(from, { year: true })}${half ? ' (half day)' : ''}`;
   const sameYear = from.slice(0, 4) === to.slice(0, 4);
   return `${dayKeyLabel(from, { year: !sameYear })} – ${dayKeyLabel(to, { year: true })}`;
@@ -81,7 +81,7 @@ export function balanceText(b, today, { sick = true } = {}) {
  * @param {Calendar} calendar
  * @param {string} today
  */
-export const comingText = (calendar, today) =>
+const comingText = (calendar, today) =>
   comingHolidays(calendar, today)
     .slice(0, 3)
     .map(([day, name]) => `${dayKeyLabel(day)} ${escapeSlack(name)}`)

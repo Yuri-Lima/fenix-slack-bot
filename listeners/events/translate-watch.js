@@ -3,7 +3,8 @@ import { config } from '../../config.js';
 import { threadKey } from '../../thread-context/index.js';
 import { errorText } from '../../utils/helpers.js';
 import { mayHoldPassword } from '../../utils/password-request.js';
-import { isUserMessage, plainMentions, resolveUserName, threadMessages } from '../../utils/slack.js';
+import { isUserMessage, mentionedIds, plainMentions, resolveUserName, threadMessages } from '../../utils/slack.js';
+import { DAY_MS } from '../../utils/time.js';
 import { languageFor, translateUserIds } from '../../utils/translate-prefs.js';
 import { noModelRun, recordUsage, whereOf } from '../../utils/usage-store.js';
 import { buildTranslation } from '../views/translation-builder.js';
@@ -15,7 +16,7 @@ import { buildTranslation } from '../views/translation-builder.js';
 // until its batch is translated and never stored.
 
 /** How long a thread's participants are trusted before Slack is asked again. */
-const PARTICIPANTS_TTL_MS = 24 * 3600_000;
+const PARTICIPANTS_TTL_MS = DAY_MS;
 /** Threads whose participants are remembered; the oldest are forgotten first. */
 const MAX_THREADS = 2000;
 /** Messages in one translation reply; a fuller batch is translated at once. */
@@ -68,7 +69,8 @@ async function threadParticipants(client, channel, threadTs) {
   /** @type {Set<string>} */
   const ids = new Set();
   for await (const m of threadMessages(client, channel, threadTs)) {
-    for (const id of people) if (m.user === id || m.text?.includes(`<@${id}>`)) ids.add(id);
+    const mentioned = mentionedIds(m.text || '');
+    for (const id of people) if (m.user === id || mentioned.includes(id)) ids.add(id);
     if (ids.size === people.length) break;
   }
   remember(key, ids);
@@ -209,7 +211,8 @@ export async function handleTranslateWatch({ client, event, logger }) {
   const text = e.text || '';
   const threadTs = e.thread_ts || e.ts;
   const key = threadKey(e.channel, threadTs);
-  const mentioned = people.filter((id) => text.includes(`<@${id}>`));
+  const inText = mentionedIds(text);
+  const mentioned = people.filter((id) => inText.includes(id));
   noteParticipants(key, [...(people.includes(e.user) ? [e.user] : []), ...mentioned], !e.thread_ts);
   if (!mightBeGerman(checkable(text)) || mayHoldPassword(text)) return;
 

@@ -17,7 +17,7 @@ import {
   triggeredBy,
 } from '../../integrations/teamcity.js';
 import { failedTests } from '../../integrations/test-history.js';
-import { clip, formatDuration, textResult, toolError } from '../../utils/helpers.js';
+import { clip, formatDuration, seconds, textResult, toolError } from '../../utils/helpers.js';
 import { maskSecrets } from '../../utils/mask-secrets.js';
 import { clock, dayLabel, parseLocalTime } from '../../utils/time.js';
 
@@ -124,7 +124,7 @@ export const getBuildFailuresTool = tool(
       }
       const lines = tests.map((t) => {
         const tag = t.newFailure ? ':red_circle: NEW' : ':large_yellow_circle: PRE';
-        const dur = t.duration ? ` (${(t.duration / 1000).toFixed(1)}s)` : '';
+        const dur = t.duration ? ` (${seconds(t.duration)})` : '';
         return `${tag} — ${t.name}${dur}`;
       });
       const summary = `**${total} failed tests** (${tests.filter((t) => t.newFailure).length} new):\n\n`;

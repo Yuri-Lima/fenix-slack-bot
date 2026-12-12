@@ -1,5 +1,5 @@
 import { errorText } from '../../utils/helpers.js';
-import { ACCESS_DENIED_MESSAGE, isAllowed, isBlocked } from '../../utils/input-guard.js';
+import { ACCESS_DENIED_MESSAGE, isAllowedNow } from '../../utils/input-guard.js';
 import { passwordsEnabled } from '../../utils/password-store.js';
 import { typedText } from '../../utils/slack.js';
 import { PASSWORDS_OFF_MESSAGE } from '../events/password-request.js';
@@ -16,7 +16,7 @@ export async function handleSavePasswordShortcut({ ack, shortcut, client, logger
   await ack();
   try {
     const sc = /** @type {any} */ (shortcut);
-    const may = isAllowed(sc.user.id) && !isBlocked(sc.user.id);
+    const may = isAllowedNow(sc.user.id);
     const view = !may
       ? passwordNotice(ACCESS_DENIED_MESSAGE)
       : passwordsEnabled()

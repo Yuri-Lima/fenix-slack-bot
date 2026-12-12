@@ -3,7 +3,12 @@ import { config, resolvePath } from '../config.js';
 import { jsonStore } from './json-file.js';
 import { randomToken } from './random-token.js';
 
-const store = jsonStore(join(resolvePath(config.dataDir), 'feedback.json'), () => /** @type {FeedbackEntry[]} */ ([]));
+// The one way Fenix keeps the feedback people give on its answers (the agent's feedback tools): data/feedback.json,
+// 0600 since it holds what people wrote and their names, at most MAX_ENTRIES, the oldest dropped first.
+
+const store = jsonStore(join(resolvePath(config.dataDir), 'feedback.json'), () => /** @type {FeedbackEntry[]} */ ([]), {
+  mode: 0o600,
+});
 const MAX_ENTRIES = 500;
 
 /** Feedback categories, used by the agent's feedback tools and their schemas. */

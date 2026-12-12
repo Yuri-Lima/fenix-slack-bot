@@ -10,7 +10,7 @@ import {
 } from '../../integrations/test-history.js';
 import { getRecentFailures, searchTests } from '../../utils/flaky-store.js';
 import { andMore, shortTestName, textResult, toolError } from '../../utils/helpers.js';
-import { utcDay } from '../../utils/time.js';
+import { dayLabel, utcDay } from '../../utils/time.js';
 import { EXAMPLE_CONFIG, KEY_CONFIGS_HINT } from './teamcity.js';
 
 /** Fail-rate increase between two windows that counts as getting worse. */
@@ -112,15 +112,15 @@ export const flakyTrendsTool = tool(
     days: z.number().optional().describe('Compare last N days vs the N days before that (default 7).'),
   },
   async ({ config_id, days = 7 }) => {
-    const candidates = getRecentFailures(config_id, days * 2).slice(0, MAX_CANDIDATES);
-    if (candidates.length === 0) {
-      return textResult(
-        `No failures logged for \`${config_id}\` in the last ${days * 2} days, so there is nothing to compare. ` +
-          'The failure log fills up as build failure notifications arrive.',
-      );
-    }
-
     try {
+      const candidates = getRecentFailures(config_id, days * 2).slice(0, MAX_CANDIDATES);
+      if (candidates.length === 0) {
+        return textResult(
+          `No failures logged for \`${config_id}\` in the last ${days * 2} days, so there is nothing to compare. ` +
+            'The failure log fills up as build failure notifications arrive.',
+        );
+      }
+
       const histories = await Promise.all(candidates.map((c) => getTestHistory(c.name, config_id, MAX_HISTORY_RUNS)));
       const worsening = candidates
         .map((c, i) => ({ shortName: c.shortName, ...compareWindows(histories[i].runs, days) }))
@@ -159,41 +159,54 @@ export const testTimelineTool = tool(
     test_name: z.string().describe('Full or partial test name to look up.'),
   },
   async ({ config_id, test_name }) => {
-    const matches = searchTests(config_id, test_name);
-    const exact = matches.find((m) => m.name === test_name);
-    if (!exact && matches.length > 1) {
-      const lines = [`Multiple matches for "${test_name}":\n`];
-      for (const m of matches.slice(0, 10)) {
-        lines.push(`- \`${m.shortName}\` (${m.failures} logged failures)`);
-      }
-      lines.push('\nUse a more specific name to see the full timeline.');
-      return textResult(lines.join('\n'));
+    try {
+      return await testTimeline(config_id, test_name);
+    } catch (e) {
+      return toolError('Test timeline error', e);
     }
-    const name = exact?.name || matches[0]?.name || test_name;
-
-    const hist = await getTestHistory(name, config_id, 20);
-    if (hist.rate < 0) return textResult(`Could not load history for "${test_name}" from TeamCity.`, true);
-    if (hist.total === 0) return textResult(`No runs of "${test_name}" found in TeamCity for \`${config_id}\`.`);
-
-    const pct = Math.round(hist.rate * 100);
-    const lastFail = hist.runs.find((r) => r.status === 'FAILURE');
-    const lastFailDate = lastFail?.ts ? utcDay(new Date(lastFail.ts)) : 'not in these runs';
-    const chronological = [...hist.runs].reverse();
-
-    const lines = [
-      `**${shortTestName(name)}**`,
-      `Fail rate: **${pct}%** over the last ${hist.total} runs (${classifyTest(hist.rate, hist.total)})`,
-      `Last failed: ${lastFailDate}\n`,
-      '*Recent runs (oldest → newest):*',
-      chronological.map((r) => (r.status === 'FAILURE' ? ':red_circle:' : ':large_green_circle:')).join(''),
-      chronological
-        .map((r) => {
-          const d = r.ts ? new Date(r.ts).toISOString().slice(5, 10) : '--';
-          const build = r.buildNumber ? ` #${r.buildNumber}` : '';
-          return `  ${d} ${r.status === 'FAILURE' ? 'F' : 'P'}${build}`;
-        })
-        .join('\n'),
-    ];
-    return textResult(lines.join('\n'));
   },
 );
+
+/**
+ * The pass/fail timeline of a test, or the matches to choose from.
+ * @param {string} config_id
+ * @param {string} test_name
+ */
+async function testTimeline(config_id, test_name) {
+  const matches = searchTests(config_id, test_name);
+  const exact = matches.find((m) => m.name === test_name);
+  if (!exact && matches.length > 1) {
+    const lines = [`Multiple matches for "${test_name}":\n`];
+    for (const m of matches.slice(0, 10)) {
+      lines.push(`- \`${m.shortName}\` (${m.failures} logged failures)`);
+    }
+    lines.push('\nUse a more specific name to see the full timeline.');
+    return textResult(lines.join('\n'));
+  }
+  const name = exact?.name || matches[0]?.name || test_name;
+
+  const hist = await getTestHistory(name, config_id, 20);
+  if (hist.rate < 0) return textResult(`Could not load history for "${test_name}" from TeamCity.`, true);
+  if (hist.total === 0) return textResult(`No runs of "${test_name}" found in TeamCity for \`${config_id}\`.`);
+
+  const pct = Math.round(hist.rate * 100);
+  const lastFail = hist.runs.find((r) => r.status === 'FAILURE');
+  const lastFailDate = lastFail?.ts ? utcDay(new Date(lastFail.ts)) : 'not in these runs';
+  const chronological = [...hist.runs].reverse();
+
+  const lines = [
+    `**${shortTestName(name)}**`,
+    `Fail rate: **${pct}%** over the last ${hist.total} runs (${classifyTest(hist.rate, hist.total)})`,
+    `Last failed: ${lastFailDate}\n`,
+    '*Recent runs (oldest → newest):*',
+    chronological.map((r) => (r.status === 'FAILURE' ? ':red_circle:' : ':large_green_circle:')).join(''),
+    chronological
+      .map((r) => {
+        const d = r.ts ? dayLabel(r.ts / 1000) : '--';
+        const build = r.buildNumber ? ` #${r.buildNumber}` : '';
+        return `  ${d} ${r.status === 'FAILURE' ? 'F' : 'P'}${build}`;
+      })
+      .join('\n'),
+  ];
+  return textResult(lines.join('\n'));
+}

@@ -38,4 +38,20 @@ describe('serviceClient', () => {
       fetch.mock.restore();
     }
   });
+
+  it('releases the body of an error response, and names the service when there is no response at all', async () => {
+    const response = new Response('nope', { status: 500 });
+    const fetch = mock.method(globalThis, 'fetch', async () => response);
+    try {
+      const request = serviceClient({ service: 'Demo', base: 'https://demo', getToken: () => 't', configHint: 'x' });
+      await assert.rejects(request('/a'), /Demo API error \(HTTP 500\)/);
+      assert.strictEqual(response.bodyUsed, true, 'cancelled, not left open');
+      fetch.mock.mockImplementation(async () => {
+        throw new Error('getaddrinfo ENOTFOUND demo');
+      });
+      await assert.rejects(request('/b'), /^Error: Demo API not reachable \(getaddrinfo ENOTFOUND demo\)$/);
+    } finally {
+      fetch.mock.restore();
+    }
+  });
 });

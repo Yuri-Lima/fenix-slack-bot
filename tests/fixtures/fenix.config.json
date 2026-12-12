@@ -30,7 +30,9 @@
     "prometheusUid": "prom",
     "lokiUid": "loki",
     "replyMode": "thread",
-    "ignoreHosts": ["test"]
+    "ignoreHosts": ["test"],
+    "app": { "name": "Acme", "container": "acme-app", "healthMetricPrefix": "acme_", "healthMetricSuffix": "_from_py" },
+    "hostProvider": "ExampleCloud"
   },
   "mcp": {
     "enabled": false,

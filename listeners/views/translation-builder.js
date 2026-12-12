@@ -1,3 +1,5 @@
+import { thousands } from '../../utils/helpers.js';
+import { escapeSlack } from '../../utils/slack.js';
 import { LANGUAGES } from '../../utils/translate-prefs.js';
 import { context, section, sectionChunks } from './blocks.js';
 
@@ -62,7 +64,7 @@ export function buildTranslation(ref, language, messages) {
   /** @type {Block[]} */
   const blocks = [
     context(`${flag} <@${ref.o}> · translated into ${label}`),
-    ...messages.map((m) => section(`*${m.author}:* ${noMentions(m.text)}`)),
+    ...messages.map((m) => section(`*${escapeSlack(m.author)}:* ${noMentions(m.text)}`)),
     {
       type: 'actions',
       elements: [
@@ -128,7 +130,7 @@ export function noticeModal(text) {
  */
 export function translationModal(source, author, language, translation) {
   const { flag, label } = LANGUAGES[language];
-  const note = source.cut ? ` · the first ${MODAL_TEXT_CHARS.toLocaleString('en')} characters` : '';
+  const note = source.cut ? ` · the first ${thousands(MODAL_TEXT_CHARS)} characters` : '';
   /** @type {Block[]} */
   const blocks = [
     context(`${flag} ${label} · ${author}'s message${note}`),

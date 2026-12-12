@@ -1,5 +1,8 @@
 import { db } from '../utils/db.js';
 import { DAY_SEC } from '../utils/time.js';
+
+// The one way Fenix remembers which agent session continues a conversation: one session ID per person in a thread,
+// in the sessions table of Fenix's database (utils/db.js), so a restart loses none. Never the messages themselves.
 /**
  * What a thread's agent session has cost so far. The SDK reports a resumed session's usage as the running
  * total of the whole thread, so the next reply's own usage is its total minus these.

@@ -7,7 +7,7 @@ import { HOUR_MS } from './time.js';
 import { createTokenReader } from './tokens.js';
 
 /** The user token, or null when none is set. */
-export const getSlackUserToken = createTokenReader('SLACK_USER_TOKEN', '.slack_user_token');
+const getSlackUserToken = createTokenReader('SLACK_USER_TOKEN', '.slack_user_token');
 
 /** Slack errors that mean the bot cannot read a conversation that a person's token may read. */
 const NO_BOT_ACCESS = new Set(['channel_not_found', 'not_in_channel']);

@@ -194,7 +194,7 @@ describe('classifyBuildInfraFailure', () => {
     'Tests passed: 361; exit code 1 (Step: Infra Up (Command Line)); error message: ' +
     'Step Infra Up (Command Line) failed; exit code 1 (Step: Running Electron Browser (Command Line))';
   const LOG_OOM = [
-    'target phoenix-app: failed to solve: ResourceExhausted: process "/bin/sh -c npm install -g corepack ' +
+    'target acme-app: failed to solve: ResourceExhausted: process "/bin/sh -c npm install -g corepack ' +
       '&& corepack enable && corepack prepare yarn@4.13.0 --activate && yarn install" did not complete successfully: cannot allocate memory',
   ];
 

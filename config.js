@@ -2,6 +2,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// The one way Fenix reads its deployment's settings: fenix.config.json (or FENIX_CONFIG), over generic DEFAULTS.
+// Owners, URLs, IDs and names live there, never in source.
+
 const ROOT = dirname(fileURLToPath(import.meta.url));
 
 /**
@@ -23,27 +26,43 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
  *   buildkitBuilder: the buildx builder container on the agents, named in the check Fenix suggests after a memory kill.
  * @property {{ url: string | null, project: string | null, defaultBranch: string }} gitlab
  * @property {{ url: string | null, project: string }} youtrack
- * @property {{ url: string | null, botId: string | null, prometheusUid: string | null, lokiUid: string | null, replyMode: 'dm' | 'thread' | 'off', ignoreHosts: string[], postgresJob: string }} grafana
+ * @property {{ url: string | null, botId: string | null, prometheusUid: string | null, lokiUid: string | null, replyMode: 'dm' | 'thread' | 'off', ignoreHosts: string[], postgresJob: string, app: MonitoredApp, hostProvider: string }} grafana
  *   Grafana alert analysis. replyMode 'dm' sends analyses to adminDmChannel (preview), 'thread' replies under the alert.
  *   ignoreHosts: name parts (case-insensitive) of servers never analysed, e.g. ["test"].
  *   postgresJob: Prometheus job of postgres_exporter, to tell a server without it from one whose exporter is down.
+ *   app: the application the servers run, as alert analyses name it; hostProvider: where the servers are hosted,
+ *   named in the next steps ("Check the server in the <hostProvider> console").
  * @property {string} contextFile - Markdown appended to the system prompt (team-specific knowledge)
  * @property {{ enabled: boolean, host: string, port: number, path: string, publicUrl: string | null, oauthRedirectUris: string[], cimdOrigins: string[], maxUploadMb: number, maxUploadTotalMb: number }} mcp
- *   MCP server (read-only tools). Static bearer FENIX_MCP_TOKEN for Claude Code; OAuth with Slack approval for
- *   Claude app connectors when publicUrl is set (only redirect URIs listed in oauthRedirectUris may register).
- * @property {{ retentionMonths: number, budgets: UsageBudgets, billing: UsageBilling }} usage - Agent usage log: monthly
- *   files kept for this many months, the spending limits checked before each agent reply, and the bill they follow
+ *   MCP server: read-only tools for every caller, Slack send and edit for callers with the send scope. Static bearer
+ *   FENIX_MCP_TOKEN for Claude Code; OAuth with Slack approval for Claude app connectors when publicUrl is set (only
+ *   redirect URIs listed in oauthRedirectUris may register, client metadata is fetched only from cimdOrigins);
+ *   uploads for slack_send_message up to maxUploadMb each, maxUploadTotalMb waiting at once.
+ * @property {{ retentionMonths: number, budgets: UsageBudgets, billing: UsageBilling }} usage - Agent usage log: runs
+ *   kept in the database for this many months, the spending limits checked before each agent reply, and the bill
+ *   they follow
  * @property {TranslateConfig} translate - German messages translated for owners who do not read German
  * @property {WebConfig} web - Web pages Fenix reads when someone links one in a question (utils/web-context.js)
  * @property {string} timeZone - IANA time zone for times shown in Slack (alerts use it too)
- * @property {string} dataDir - Directory for persisted state (feedback, failure log), relative to the project root
+ * @property {string} dataDir - Directory for persisted state (the database, feedback, holidays, ...), relative to the
+ *   project root
  * @property {string} database - SQLite file in dataDir for state that must survive a restart (utils/db.js);
  *   ':memory:' keeps it in memory, one per process (tests)
  */
 
 /**
- * Spending limits in USD (the SDK's cost estimates). Owners are never blocked; everyone else is checked before each
- * reply. Set a limit to null to turn it off.
+ * The application on the monitored servers, as alert analyses name it and read its health checks.
+ * @typedef {Object} MonitoredApp
+ * @property {string} name - what people call it, e.g. "Acme"
+ * @property {string} container - the container to restart when the app hangs, e.g. "acme-app"
+ * @property {string | null} healthMetricPrefix - its health exporter's metrics start with this, e.g. "acme_"; null
+ *   when it has none (no health checks are read)
+ * @property {string} healthMetricSuffix - and end with this, e.g. "_from_py"
+ */
+
+/**
+ * Spending limits in billed USD (estimates turned into the bill by UsageBilling, utils/billing.js). Owners are never
+ * blocked; everyone else is checked before each reply. Set a limit to null to turn it off.
  * @typedef {Object} UsageBudgets
  * @property {number | null} userDailyUsd - Per person per day (in timeZone)
  * @property {number | null} userMonthlyUsd - Per person per calendar month (UTC, like the usage log)
@@ -100,6 +119,8 @@ const DEFAULTS = {
     replyMode: 'dm',
     ignoreHosts: [],
     postgresJob: 'postgres-exporter',
+    app: { name: 'the app', container: 'the app container', healthMetricPrefix: null, healthMetricSuffix: '' },
+    hostProvider: 'the hosting provider',
   },
   contextFile: 'prompts/context.local.md',
   dataDir: 'data',
@@ -150,7 +171,11 @@ function loadConfig() {
     teamcity: { ...DEFAULTS.teamcity, ...file.teamcity },
     gitlab: { ...DEFAULTS.gitlab, ...file.gitlab },
     youtrack: { ...DEFAULTS.youtrack, ...file.youtrack },
-    grafana: { ...DEFAULTS.grafana, ...file.grafana },
+    grafana: {
+      ...DEFAULTS.grafana,
+      ...file.grafana,
+      app: { ...DEFAULTS.grafana.app, ...file.grafana?.app },
+    },
     usage: {
       ...DEFAULTS.usage,
       ...file.usage,
@@ -181,4 +206,5 @@ export function baseUrl(url) {
   return url ? url.replace(/\/+$/, '') : null;
 }
 
+/** Fenix's settings, read once at start. */
 export const config = loadConfig();

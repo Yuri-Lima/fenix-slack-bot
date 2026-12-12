@@ -8,7 +8,7 @@ import { DEFAULT_TYPE, issueUrl, YT_PROJECT } from '../integrations/youtrack.js'
 import { threadKey } from '../thread-context/index.js';
 import { checkedTool } from '../utils/content-check.js';
 import { addFeedback, FEEDBACK_CATEGORIES, FEEDBACK_SENTIMENTS } from '../utils/feedback-store.js';
-import { clip, money, percent, textResult, toolError } from '../utils/helpers.js';
+import { clip, errorText, money, percent, textResult, toolError } from '../utils/helpers.js';
 import { isAllowed, isOwner } from '../utils/input-guard.js';
 import { maskTokens } from '../utils/mask-secrets.js';
 import { resolveUserName } from '../utils/slack.js';
@@ -452,8 +452,7 @@ function createThreadTools(deps) {
         await deps.surface.react(emoji_name);
         return textResult(`Reacted with :${emoji_name}:`);
       } catch (e) {
-        const err = /** @type {any} */ (e);
-        return toolError('Could not add reaction', err);
+        return toolError('Could not add reaction', e);
       }
     },
   );
@@ -468,8 +467,7 @@ function createThreadTools(deps) {
         await deps.surface.markResolved();
         return textResult('Thread marked as resolved.');
       } catch (e) {
-        const err = /** @type {any} */ (e);
-        return toolError('Could not mark resolved', err);
+        return toolError('Could not mark resolved', e);
       }
     },
   );
@@ -540,11 +538,11 @@ export function agentToolsFor(deps) {
 }
 
 /**
- * Run the Fenix agent for one user message in a Slack thread. Every run, including
+ * Run the Fenix agent for one user message in a conversation (deps.surface). Every run, including
  * rejected and failed ones, is recorded in the usage log.
  * @param {string} text - The user's message text.
  * @param {string | undefined} sessionId - An existing session ID to resume the thread's conversation.
- * @param {FenixDeps} deps - Slack context for the thread; Slack-bound tools close over it.
+ * @param {FenixDeps} deps - the conversation and who asks; the thread tools close over it.
  * @param {{ attachments?: import('../utils/slack.js').SlackAttachment[], threadTotals?: import('../thread-context/store.js').ThreadTotals | null }} [input]
  *   attachments: files attached to the message (images, PDFs, text). threadTotals: the resumed session's running totals after its previous reply
  *   (from the session store), so this reply is logged with its own cost and the thread limit can be checked.
@@ -588,7 +586,7 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
     return { responseText: AGENT_BUSY_MESSAGE, sessionId: null, usage: record('busy'), threadTotals: null };
   }
 
-  // Spending limits, from the in-memory usage totals (no tokens spent on a refusal)
+  // Spending limits, summed from the usage log (no tokens spent on a refusal)
   const previous = sessionId ? threadTotals : null;
   const budget = checkBudget(deps.userId, previous?.costUsd ?? 0);
   if (!budget.ok) {
@@ -636,10 +634,10 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
   const tools = {};
   /**
    * The reply when the Anthropic account's usage limit refused the run, else null.
-   * @param {string | undefined} errorText
+   * @param {string | undefined} message - the error's text
    */
-  const apiLimitReply = (errorText) => {
-    const limit = apiLimitReached(errorText);
+  const apiLimitReply = (message) => {
+    const limit = apiLimitReached(message);
     if (!limit) return null;
     void notifyApiLimitReached(deps.client, limit.until);
     return {
@@ -711,7 +709,7 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
         threadTotals: null,
       };
     }
-    const refused = apiLimitReply(/** @type {any} */ (e)?.message);
+    const refused = apiLimitReply(errorText(e));
     if (refused) return refused;
     record('error', { tools, error: String(/** @type {any} */ (e)?.name || 'Error') });
     throw e;

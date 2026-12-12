@@ -37,7 +37,7 @@ for this and assign it to me"* get answered in the thread where they were asked.
 | | Capability | What it does |
 |---|---|---|
 | 🔴 | **Automatic build-failure analysis** | Watches TeamCity notifications in Slack and replies in-thread with new vs. pre-existing failures, flaky tests, the real error behind Cypress/Docker boilerplate, and a ranked list of likely-culprit commits. Workers SIGKILLed by the host (OOM) are reported as infrastructure, not blamed on commits. |
-| 📈 | **Grafana alert analysis** | Explains each Grafana alert from real metrics and logs: whether load was real CPU pressure or waiting tasks, which Phoenix checks failed, whether the machine is unreachable, which errors coincided, how often it repeats, and what to do next. Fleet-wide alerts are reported as one central cause. |
+| 📈 | **Grafana alert analysis** | Explains each Grafana alert from real metrics and logs: whether load was real CPU pressure or waiting tasks, which of the app's health checks failed, whether the machine is unreachable, which errors coincided, how often it repeats, and what to do next. Fleet-wide alerts are reported as one central cause. |
 | 🪵 | **Server logs on request** | Ask "what happened on web-01 in the last 5 minutes?" (or yesterday at 11:10) and Fenix reads that server's logs from Grafana Loki (read-only), resolves the name you typed, groups repeated lines into a timeline with secrets masked, and answers your question instead of pasting logs. |
 | 🖼️ | **Reads screenshots, PDFs and logs** | Attach a screenshot, a PDF or a log file to a DM or mention (an error dialog, a Grafana panel, a report, an exported log) and Fenix reads it with your question, then checks the servers or code it points to. |
 | ♻️ | **Flaky-test tracker** | Answers "what's flaky?", "what got worse this week?", and "when did this test start failing?" from TeamCity's test history. |
@@ -197,13 +197,13 @@ When the Grafana Slack app posts a firing alert, Fenix reads everything it needs
 rule, each host with its exact start time (from the 🔍 logs link) and its labels (from the silence link). For each
 firing host (up to three per message) it then pulls, read-only through a Grafana Viewer token:
 
-- **Reachability:** when node_exporter last delivered a sample, and whether the Phoenix health exporter answers.
+- **Reachability:** when node_exporter last delivered a sample, and whether the app's health exporter answers.
 - **CPU and load:** load average against real CPU use by mode (user, system, disk wait, steal), the time
   tasks waited for a CPU, processes running and blocked. CPU use is a share of the CPU time that was measured, so
   missing samples do not look like a busy CPU. A load spike with an idle CPU and little waiting is called out as
   waiting tasks, not CPU pressure.
 - **Memory, swap, disk:** peak memory use, swap growth, disk busy time, filesystem fill level and growth per day.
-- **Phoenix health checks:** which `phoenix_*_from_py` checks dropped during the alert.
+- **App health checks:** which of the app's health metrics (`grafana.app`, e.g. `acme_*_from_py`) dropped during the alert.
 - **Logs (Loki):** volume per service and the most frequent error patterns, with errors that explain waiting tasks
   (pool exhausted, timeouts, connection resets) linked to the verdict.
 - **Recurrence:** how often the same rule fired for the host in the last 24 hours and 7 days.
@@ -219,7 +219,7 @@ Load 12.6 on 2 CPUs (629%), but the CPU was 86% idle. Tasks were waiting, not co
 
 🧠 CPU             14% busy of 2 cores · tasks waited 7% of the time   📈 Load      peak 12.6 at 23:32 · 10 running
 💾 Memory          67% used · swap flat      💽 Disk      busy 0%
-🩺 Phoenix checks  all 6 healthy             📜 Logs      12.5k lines · 25 errors
+🩺 Acme checks     all 6 healthy             📜 Logs      12.5k lines · 25 errors
 
 ⚠️ Top errors
 > 10× phx-app  recv() failed (Connection reset by peer) while reading response header …
@@ -307,7 +307,7 @@ To translate one message on demand, open its ⋯ menu (or *Connect to apps*) and
 
 ### Ask Fenix shortcut
 
-Slack does not let an app be added to a DM two people already have ("Agents can only be added at the start of direct messages"). To ask Fenix about a message there, or anywhere else, open its ⋯ menu and pick **Ask Fenix**, then type what Fenix should do ("create a ticket for this and assign it to Dennes"). Fenix reads the message with its thread and starts a thread in your DM with Fenix: your question with a link to the message, then the answer, with all of Fenix's tools. Reply in that thread to go on. Nothing is posted where the message is, and every change still waits for your **Confirm**.
+Slack does not let an app be added to a DM two people already have ("Agents can only be added at the start of direct messages"). To ask Fenix about a message there, or anywhere else, open its ⋯ menu and pick **Ask Fenix**, then type what Fenix should do ("create a ticket for this and assign it to Dana"). Fenix reads the message with its thread and starts a thread in your DM with Fenix: your question with a link to the message, then the answer, with all of Fenix's tools. Reply in that thread to go on. Nothing is posted where the message is, and every change still waits for your **Confirm**.
 
 Where Fenix is not a member, such as a DM between two people, it reads with the Slack user token (`SLACK_USER_TOKEN`), and only for the person that token belongs to; anyone else is told Fenix cannot read that message. Screenshots in such a conversation are read only if the user token has `files:read` (in the manifest's user scopes; reinstall the app and replace the token after adding it). Links to private pages, such as a claude.ai artifact, cannot be opened; paste what matters. A question that looks like it holds a password is refused in the form. It is for owners and `allowedUserIds`.
 
@@ -594,6 +594,8 @@ cp fenix.config.example.json fenix.config.json
 | `grafana.replyMode` | `dm` (default) sends analyses to `adminDmChannel` as a preview, `thread` replies under the alert, `off` disables it. |
 | `grafana.ignoreHosts` | Parts of server names Fenix never analyses, case-insensitive (e.g. `["test"]`): their alerts get no reply and `host_logs` / `host_health` decline them. Default none. Owners can add more by asking (see *Excluding servers*). |
 | `grafana.postgresJob` | Prometheus job of postgres_exporter (default `postgres-exporter`), used to tell a server whose exporter is down from one without it. |
+| `grafana.app` | The application on the servers, as analyses name it: `name`, the `container` to restart when it hangs, and its health exporter's metrics (`healthMetricPrefix` / `healthMetricSuffix`, e.g. `acme_` / `_from_py`; no prefix, no health checks read). |
+| `grafana.hostProvider` | Where the servers are hosted, named in next steps ("Check the server in the ExampleCloud console"). |
 | `mcp.enabled` / `mcp.host` / `mcp.port` / `mcp.path` | MCP endpoint for Claude Code (default off, `127.0.0.1:8787/mcp`). |
 | `mcp.publicUrl` / `mcp.oauthRedirectUris` / `mcp.cimdOrigins` | Public HTTPS origin of the endpoint, which turns on OAuth sign-in for Claude app connectors; the callback URLs clients may register; and the origins whose client metadata documents may be fetched (defaults: Claude's). |
 | `mcp.maxUploadMb` / `mcp.maxUploadTotalMb` | Largest file an MCP client may upload for `slack_send_message` (default 200 MB), and the total held on disk at once (default 1024 MB). |
