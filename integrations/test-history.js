@@ -1,6 +1,6 @@
 import { errorText } from '../utils/helpers.js';
 import { DAY_MS } from '../utils/time.js';
-import { buildTypeLocator, locatorValue, tcApi } from './teamcity.js';
+import { buildTypeLocator, locatorValue, parseTcDate, tcApi } from './teamcity.js';
 
 // TeamCity is the single source of truth for pass/fail history. The local
 // flaky store only logs which tests failed (build notifications carry
@@ -77,19 +77,6 @@ export async function testRuns(testName, configId, { count, failedOnly = false }
     `/app/rest/testOccurrences?locator=${locator}&fields=testOccurrence(status,build(id,number,finishDate))`,
   );
   return data.testOccurrence || [];
-}
-
-/**
- * Parse a TeamCity timestamp such as `20261029T094450+0100`.
- * @param {string | undefined} value
- * @returns {number} epoch milliseconds, or 0 when missing/unparseable
- */
-export function parseTcDate(value) {
-  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})([+-]\d{2})(\d{2})$/.exec(value || '');
-  if (!m) return 0;
-  const [, y, mo, d, h, mi, s, tzh, tzm] = m;
-  const ts = Date.parse(`${y}-${mo}-${d}T${h}:${mi}:${s}${tzh}:${tzm}`);
-  return Number.isNaN(ts) ? 0 : ts;
 }
 
 /**

@@ -12,12 +12,14 @@ import {
   getBuild,
   listBuildConfigs,
   listBuilds,
+  parseTcDate,
   shortSha,
   triggeredBy,
 } from '../../integrations/teamcity.js';
 import { failedTests } from '../../integrations/test-history.js';
 import { clip, formatDuration, textResult, toolError } from '../../utils/helpers.js';
 import { maskSecrets } from '../../utils/mask-secrets.js';
+import { clock, dayLabel, parseLocalTime } from '../../utils/time.js';
 
 /** Example config ID for tool descriptions, from the deployment's key configs. */
 export const EXAMPLE_CONFIG = config.teamcity.keyConfigs[0]?.id || 'Project_Build';
@@ -31,7 +33,8 @@ export const listRecentBuildsTool = tool(
   'teamcity_list_builds',
   'List recent builds for a TeamCity build configuration. ' +
     KEY_CONFIGS_HINT +
-    'Use this to check recent CI status or find a specific build.',
+    'Each line says when the build started. Use this to check recent CI status, find a specific build, or count ' +
+    'builds in a period with `since` (raise `count` to 100 so none are left out).',
   {
     config_id: z
       .string()
@@ -42,15 +45,33 @@ export const listRecentBuildsTool = tool(
       .enum(['SUCCESS', 'FAILURE', 'any'])
       .describe("Filter by status: 'SUCCESS', 'FAILURE', or 'any' (default 'any').")
       .optional(),
+    since: z
+      .string()
+      .describe(
+        `Only builds started at or after this time, "YYYY-MM-DD HH:MM" in ${config.timeZone}, e.g. 24 hours before the ` +
+          'time the question was sent.',
+      )
+      .optional(),
   },
-  async ({ config_id, count = 5, status = 'any' }) => {
+  async ({ config_id, count = 5, status = 'any', since }) => {
     try {
-      const builds = await listBuilds({ configId: config_id, count, status: status === 'any' ? undefined : status });
+      const sinceSec = since === undefined ? undefined : parseLocalTime(since);
+      if (sinceSec === null) return textResult(`"${since}" is not a time; use "YYYY-MM-DD HH:MM".`, true);
+      const builds = await listBuilds({
+        configId: config_id,
+        count,
+        status: status === 'any' ? undefined : status,
+        sinceSec,
+      });
       if (builds.length === 0) return textResult('No builds found matching the criteria.');
       const lines = builds.map((b) => {
         const config = b.buildType?.name || b.buildType?.id || '';
-        return `${buildStatusEmoji(b.status)} **#${b.number}** (id:${b.id}) ${config} — ${b.statusText || b.status} — triggered by ${triggeredBy(b)}`;
+        const started = parseTcDate(b.startDate) / 1000;
+        const when = started ? `${dayLabel(started)} ${clock(started)} — ` : '';
+        return `${buildStatusEmoji(b.status)} **#${b.number}** (id:${b.id}) ${when}${config} — ${b.statusText || b.status} — triggered by ${triggeredBy(b)}`;
       });
+      // A full page may have left builds out, so a count from it is only a lower bound
+      if (builds.length === count) lines.push(`(Only the newest ${count}; there may be more.)`);
       return textResult(lines.join('\n'));
     } catch (e) {
       return toolError('TeamCity error', e);

@@ -1,7 +1,15 @@
 import assert from 'node:assert';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
-
-import { buildDurationMs, buildStatusEmoji, buildTypeLocator, locatorValue } from '../../integrations/teamcity.js';
+import { listRecentBuildsTool } from '../../agent/tools/teamcity.js';
+import {
+  buildDurationMs,
+  buildStatusEmoji,
+  buildTypeLocator,
+  listBuilds,
+  locatorValue,
+  parseTcDate,
+  tcDate,
+} from '../../integrations/teamcity.js';
 import { getTestHistory } from '../../integrations/test-history.js';
 
 // Real-world shape: commas and colons are locator syntax, and TeamCity
@@ -72,5 +80,69 @@ describe('TeamCity read helpers', () => {
     assert.strictEqual(buildDurationMs({ id: 1 }), null);
     assert.strictEqual(buildStatusEmoji('SUCCESS'), ':large_green_circle:');
     assert.strictEqual(buildStatusEmoji('FAILURE'), ':red_circle:');
+  });
+});
+
+describe('TeamCity dates', () => {
+  it('parses TeamCity timestamps with their offset', () => {
+    assert.strictEqual(parseTcDate('20261029T094450+0100'), Date.parse('2026-10-29T08:44:50Z'));
+  });
+
+  it('returns 0 for missing or malformed values', () => {
+    assert.strictEqual(parseTcDate(undefined), 0);
+    assert.strictEqual(parseTcDate('yesterday'), 0);
+  });
+
+  it('writes a time in the format it reads', () => {
+    const sec = Date.parse('2026-12-12T13:05:09Z') / 1000;
+    assert.strictEqual(tcDate(sec), '20261212T130509+0000');
+    assert.strictEqual(parseTcDate(tcDate(sec)), sec * 1000);
+  });
+});
+
+describe('builds since a time', () => {
+  const originalFetch = globalThis.fetch;
+  let fetchMock;
+  const build = (n, startDate) => ({
+    id: n,
+    number: String(n),
+    status: 'FAILURE',
+    statusText: 'Tests failed',
+    buildType: { name: 'E2E' },
+    startDate,
+  });
+
+  beforeEach(() => {
+    process.env.TEAMCITY_TOKEN = 'test-token';
+    fetchMock = mock.fn(async () => ({
+      ok: true,
+      json: async () => ({ build: [build(2, '20261212T120000+0000'), build(1, '20261211T235900+0000')] }),
+    }));
+    globalThis.fetch = fetchMock;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('asks TeamCity for builds started since then, the + encoded', async () => {
+    await listBuilds({ count: 100, status: 'FAILURE', sinceSec: Date.parse('2026-12-11T13:00:00Z') / 1000 });
+    const url = fetchMock.mock.calls[0].arguments[0];
+    assert.ok(url.includes('locator=count:100,status:FAILURE,sinceDate:20261211T130000%2B0000&'), url);
+  });
+
+  it('shows when each build started, and says when the page is full', async () => {
+    // Tests run in UTC (the fixture's time zone)
+    const result = await listRecentBuildsTool.handler({ count: 2, since: '2026-12-11 13:00' }, {});
+    const text = result.content[0].text;
+    assert.match(text, /\*\*#2\*\* \(id:2\) Sat 12 Dec 12:00 — E2E/);
+    assert.match(text, /Only the newest 2; there may be more/);
+    assert.ok(fetchMock.mock.calls[0].arguments[0].includes('sinceDate:20261211T130000%2B0000'));
+  });
+
+  it('refuses a since that is not a time, without asking TeamCity', async () => {
+    const result = await listRecentBuildsTool.handler({ since: 'yesterday' }, {});
+    assert.strictEqual(result.isError, true);
+    assert.strictEqual(fetchMock.mock.callCount(), 0);
   });
 });

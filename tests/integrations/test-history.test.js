@@ -9,7 +9,6 @@ import {
   getTestHistory,
   isInfraKill,
   MIN_RUNS,
-  parseTcDate,
 } from '../../integrations/test-history.js';
 import { recordBuildResults } from '../../utils/flaky-store.js';
 import { flushJsonWrites } from '../../utils/json-file.js';
@@ -58,17 +57,6 @@ describe('isInfraKill', () => {
     );
     assert.ok(!isInfraKill({ name: '' }));
     assert.ok(!isInfraKill({}));
-  });
-});
-
-describe('parseTcDate', () => {
-  it('parses TeamCity timestamps with their offset', () => {
-    assert.strictEqual(parseTcDate('20261029T094450+0100'), Date.parse('2026-10-29T08:44:50Z'));
-  });
-
-  it('returns 0 for missing or malformed values', () => {
-    assert.strictEqual(parseTcDate(undefined), 0);
-    assert.strictEqual(parseTcDate('yesterday'), 0);
   });
 });
 

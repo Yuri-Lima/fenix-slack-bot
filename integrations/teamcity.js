@@ -107,6 +107,26 @@ export function locatorValue(value) {
   return `$base64:${Buffer.from(value, 'utf-8').toString('base64url')}`;
 }
 
+/**
+ * Parse a TeamCity timestamp such as `20261029T094450+0100`.
+ * @param {string | undefined} value
+ * @returns {number} epoch milliseconds, or 0 when missing/unparseable
+ */
+export function parseTcDate(value) {
+  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})([+-]\d{2})(\d{2})$/.exec(value || '');
+  if (!m) return 0;
+  const [, y, mo, d, h, mi, s, tzh, tzm] = m;
+  const ts = Date.parse(`${y}-${mo}-${d}T${h}:${mi}:${s}${tzh}:${tzm}`);
+  return Number.isNaN(ts) ? 0 : ts;
+}
+
+/**
+ * A time in TeamCity's own format, e.g. `20261212T130000+0000`, for locators such as `sinceDate`.
+ * @param {number} sec - Unix seconds
+ * @returns {string}
+ */
+export const tcDate = (sec) => `${new Date(sec * 1000).toISOString().replace(/[-:]|\.\d+Z$/g, '')}+0000`;
+
 // ── Typed reads: the one place each TeamCity query and its fields are written ──
 
 /**
@@ -142,11 +162,17 @@ export function buildTypeLocator(configId) {
 
 /**
  * Recent builds, newest first.
- * @param {{ configId?: string, count?: number, status?: 'SUCCESS' | 'FAILURE' }} filter
+ * @param {{ configId?: string, count?: number, status?: 'SUCCESS' | 'FAILURE', sinceSec?: number }} filter -
+ *   sinceSec: only builds that started at or after it (Unix seconds)
  * @returns {Promise<TcBuild[]>}
  */
-export async function listBuilds({ configId, count = 5, status }) {
-  const locator = [`count:${count}`, configId && buildTypeLocator(configId), status && `status:${status}`]
+export async function listBuilds({ configId, count = 5, status, sinceSec }) {
+  const locator = [
+    `count:${count}`,
+    configId && buildTypeLocator(configId),
+    status && `status:${status}`,
+    sinceSec !== undefined && `sinceDate:${encodeURIComponent(tcDate(sinceSec))}`,
+  ]
     .filter(Boolean)
     .join(',');
   return (await tcApi(`/app/rest/builds?locator=${locator}&fields=build(${BUILD_FIELDS})`)).build || [];
