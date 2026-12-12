@@ -1,6 +1,6 @@
 import { closeDb, db } from './utils/db.js';
+import { importFlakyLogs } from './utils/flaky-store.js';
 import { errorText } from './utils/helpers.js';
-import { flushJsonWrites } from './utils/json-file.js';
 import 'dotenv/config';
 
 import { App, LogLevel } from '@slack/bolt';
@@ -39,8 +39,6 @@ process.on('SIGTERM', async () => {
   app.logger.info('SIGTERM received, draining...');
   await app.stop();
   mcpServer?.close();
-  // Writes still queued (flaky-test logs) land before the process ends
-  await flushJsonWrites();
   closeDb();
   process.exit(0);
 });
@@ -50,6 +48,8 @@ process.on('SIGTERM', async () => {
   db();
   const imported = importUsageLogs();
   if (imported) app.logger.info(`Usage log: imported ${imported} runs from the JSONL files into the database`);
+  const flakyRuns = importFlakyLogs();
+  if (flakyRuns) app.logger.info(`Failure log: imported ${flakyRuns} test runs from the JSON files into the database`);
   await app.start();
   app.logger.info('Fenix is running!');
   mcpServer = startMcpServer(app.logger, app.client);

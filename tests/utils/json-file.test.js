@@ -1,8 +1,8 @@
 import assert from 'node:assert';
-import { readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { rmSync, statSync, writeFileSync } from 'node:fs';
 import { after, describe, it } from 'node:test';
 
-import { flushJsonWrites, jsonStore, readJsonFile, writeJsonFileQueued } from '../../utils/json-file.js';
+import { jsonStore, readJsonFile } from '../../utils/json-file.js';
 
 const dir = new URL(`../.data/json-file-${process.hrtime.bigint().toString(36)}/`, import.meta.url).pathname;
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -25,19 +25,6 @@ describe('jsonStore', () => {
     const path = `${dir}secret.json`;
     jsonStore(path, () => ({}), { mode: 0o600 }).set({ token: 'hash' });
     assert.strictEqual(statSync(path).mode & 0o777, 0o600);
-  });
-});
-
-describe('writeJsonFileQueued', () => {
-  it('lands writes to one file in order, with the data as it was at each call', async () => {
-    const path = `${dir}queued.json`;
-    const data = { n: 1 };
-    void writeJsonFileQueued(path, data);
-    data.n = 2;
-    void writeJsonFileQueued(path, data);
-    data.n = 3;
-    await flushJsonWrites();
-    assert.deepStrictEqual(JSON.parse(readFileSync(path, 'utf-8')), { n: 2 });
   });
 });
 

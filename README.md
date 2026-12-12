@@ -114,7 +114,7 @@ turned off (`tools: []`), so nothing else is offered to the model.
 > **TeamCity is the source of truth.** Every fail rate, label, trend, and timeline is computed from TeamCity's test
 > history (up to 60 runs per test). A test failing in 90% or more of its runs is **broken**, not flaky, and at least
 > 3 runs are needed before a test is labelled. Fenix also keeps a local *failure log* from build notifications
-> (`data/flaky/`), used only to find candidate tests and to match partial names: notifications only cover failed
+> (in the SQLite database `data/fenix.db`), used only to find candidate tests and to match partial names: notifications only cover failed
 > builds, so the log cannot produce fail rates on its own. Infra kills (test workers SIGKILLed by the host, see
 > below) never enter the log, so they cannot inflate a test's apparent flakiness.
 
@@ -531,7 +531,7 @@ flowchart LR
     M --> T4[Slack Web API]
 
     N --> T1
-    N --> F[(data/flaky)]
+    N --> F[(data/fenix.db)]
     A --> S[(Session store<br/>thread → session)]
     A --> FB[(data/feedback.json)]
 ```
@@ -543,7 +543,7 @@ flowchart LR
 | **Tools** | Defined with `tool()` and Zod schemas, served by an in-process MCP server (`createSdkMcpServer`). Slack-bound tools are closures over the current channel and thread. |
 | **Integrations** | `integrations/` holds the only TeamCity, YouTrack, GitLab, and Grafana clients (shared timeout and error format; TeamCity calls go through one limiter of 4 concurrent requests, at most 100 queued for up to 60 s). Agent tools and Slack listeners both import from it. |
 | **Conversation state** | Only SDK session IDs are stored, in the SQLite database `data/fenix.db` so a restart keeps them, keyed by channel, thread and person (24 h TTL, 1,000 entries). Each mention or DM resumes that person's session in the thread; nobody continues someone else's. The conversations themselves are SDK files in `data/agent`, deleted a day after they were last continued. |
-| **Persistence** | Under `data/`: the SQLite database `fenix.db` (sessions, input-guard strikes, the usage log), feedback (last 500 entries), and a per-configuration failure log. |
+| **Persistence** | Under `data/`: the SQLite database `fenix.db` (sessions, input-guard strikes, the usage log, the per-configuration failure log) and small JSON stores (feedback, holidays, settings). |
 
 ## Configuration
 
@@ -605,7 +605,7 @@ cp fenix.config.example.json fenix.config.json
 | `timeZone` | IANA time zone for times shown in Slack, matching the alerts (default `UTC`). |
 | `contextFile` | Markdown appended to the system prompt (default `prompts/context.local.md`). |
 | `dataDir` | Directory for persisted state: feedback and the failure log (default `data`). |
-| `database` | SQLite file in `dataDir` for sessions, input-guard strikes and the usage log (default `fenix.db`). |
+| `database` | SQLite file in `dataDir` for sessions, input-guard strikes, the usage log and the failure log (default `fenix.db`). |
 
 Integrations that are not configured fail with a clear message instead of guessing a URL.
 

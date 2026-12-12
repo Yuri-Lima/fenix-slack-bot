@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import { after, afterEach, beforeEach, describe, it, mock } from 'node:test';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import {
   BROKEN_MIN_RATE,
@@ -11,7 +11,6 @@ import {
   MIN_RUNS,
 } from '../../integrations/test-history.js';
 import { recordBuildResults } from '../../utils/flaky-store.js';
-import { flushJsonWrites } from '../../utils/json-file.js';
 
 const DAY = 86_400_000;
 
@@ -95,10 +94,6 @@ describe('getTestHistory', () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
-  });
-
-  after(async () => {
-    await flushJsonWrites();
   });
 
   it('takes fail rates from TeamCity even when the failure log has many failures', async () => {

@@ -47,6 +47,32 @@ const MIGRATIONS = [
   CREATE INDEX usage_ts ON usage (ts);
   CREATE INDEX usage_kind_ts ON usage (kind, ts);
   CREATE TABLE usage_imports (month TEXT PRIMARY KEY);`,
+  // The failure log per build configuration (utils/flaky-store.js): the builds TeamCity reported (ts: epoch ms they
+  // were recorded), each test's short name, and each test's runs. flaky_imports: configs already read from the old
+  // JSON files.
+  `CREATE TABLE flaky_builds (
+    config_id TEXT NOT NULL,
+    build_id INTEGER NOT NULL,
+    ts INTEGER NOT NULL,
+    PRIMARY KEY (config_id, build_id)
+  );
+  CREATE TABLE flaky_tests (
+    config_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    short_name TEXT NOT NULL,
+    PRIMARY KEY (config_id, name)
+  );
+  CREATE TABLE flaky_runs (
+    config_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    build_id INTEGER NOT NULL,
+    build_number TEXT,
+    status TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    PRIMARY KEY (config_id, name, build_id)
+  );
+  CREATE INDEX flaky_runs_ts ON flaky_runs (config_id, ts);
+  CREATE TABLE flaky_imports (config_id TEXT PRIMARY KEY);`,
 ];
 
 /**
