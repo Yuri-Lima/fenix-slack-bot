@@ -1,6 +1,7 @@
 import assert from 'node:assert';
 import { describe, it, mock } from 'node:test';
 
+import { config } from '../../config.js';
 import { MAX_PAGE_CHARS, MAX_WEB_LINKS, webContext, webLinksIn } from '../../utils/web-context.js';
 
 /** A page as fetchPage() returns it. */
@@ -117,5 +118,20 @@ describe('webContext', () => {
     ]);
     assert.strictEqual(read.mock.callCount(), 2);
     for (let i = 0; i < 3; i++) assert.match((await ask('U0OWNER')).text, /> A/);
+  });
+
+  it('says reading is off when no sites are listed, and fetches nothing', async () => {
+    const read = reader({ 'https://docs.example.com/a': '<p>A</p>' });
+    const listed = config.web.sites;
+    config.web.sites = [];
+    try {
+      assert.deepStrictEqual(await webContext('see https://docs.example.com/a', 'U0OWNER', { read }), {
+        text: '',
+        notes: ['[Web links were not read: reading web pages is off (no sites listed).]'],
+      });
+      assert.strictEqual(read.mock.callCount(), 0);
+    } finally {
+      config.web.sites = listed;
+    }
   });
 });

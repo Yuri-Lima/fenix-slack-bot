@@ -148,7 +148,7 @@ async function readLinked(link, userId, sites, read) {
 
 /**
  * The pages a question links to, quoted for the prompt, and a note for each link that was not read with the reason.
- * Nothing when the person may not ask Fenix, no sites are listed, or the question has no web links.
+ * Nothing when the person may not ask Fenix or the question has no web links; only a note when no sites are listed.
  * @param {string} text - the question as the person typed it
  * @param {string} userId
  * @param {{ read?: typeof fetchPage }} [via] - the page reader; tests pass their own
@@ -156,8 +156,10 @@ async function readLinked(link, userId, sites, read) {
  */
 export async function webContext(text, userId, { read = fetchPage } = {}) {
   const links = webLinksIn(text);
+  if (!links.length || !isAllowed(userId)) return { text: '', notes: [] };
   const sites = listedSites();
-  if (!links.length || !sites.length || !isAllowed(userId)) return { text: '', notes: [] };
+  if (!sites.length)
+    return { text: '', notes: ['[Web links were not read: reading web pages is off (no sites listed).]'] };
   const results = await Promise.all(links.slice(0, MAX_WEB_LINKS).map((link) => readLinked(link, userId, sites, read)));
   /** @type {string[]} */
   const notes = [];

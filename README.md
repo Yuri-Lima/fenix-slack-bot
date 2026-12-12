@@ -605,6 +605,8 @@ cp fenix.config.example.json fenix.config.json
 | `web` | Web pages Fenix reads when an owner or allowed user links one in a question: `sites` (each with its subdomains, e.g. `["docs.example.com"]`; default none, so off; links to any other site are named as not read) and `pagesPerHour` (per person, owners excepted, default 10). See *Security model*. |
 | `translate` | German translation for owners: `userIds` (owners to translate for; others are ignored; default none, so off), `defaultLanguage` (`en` or `pt-BR`, default `en`) and `batchSeconds` (messages arriving this soon after the first are translated in one reply, default 15). See *Translations*. |
 | `timeZone` | IANA time zone for times shown in Slack, matching the alerts (default `UTC`). |
+| `web.sites` | Sites whose pages Fenix reads when a question links to them, each with its subdomains (e.g. `["docs.gitlab.com", "example.com"]`). Default none: web reading is off, and a linked page gets a note saying so (see *Security model*). |
+| `web.pagesPerHour` | Pages read per hour for each allowed user (default 10); owners are not limited. |
 | `contextFile` | Markdown appended to the system prompt (default `prompts/context.local.md`). |
 | `dataDir` | Directory for persisted state: feedback and the failure log (default `data`). |
 | `database` | SQLite file in `dataDir` for sessions, input-guard strikes, the usage log and the failure log (default `fenix.db`). |
