@@ -351,7 +351,7 @@ export async function handleGrafanaNotify({ client, event, logger }) {
         unfurl_links: false,
       });
     }
-    void recordUsage(ruleBasedRun('grafana', alert.rule, startedAt));
+    recordUsage(ruleBasedRun('grafana', alert.rule, startedAt));
   } catch (e) {
     logger.error(`Grafana alert analysis failed for "${alert.rule}": ${errorText(e)}`);
   }

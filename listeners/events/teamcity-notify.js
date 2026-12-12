@@ -61,7 +61,7 @@ export async function handleTeamCityNotify({ client, event, logger }) {
       text: message,
       unfurl_links: false,
     });
-    void recordUsage(ruleBasedRun('teamcity', parsed.configId, startedAt));
+    recordUsage(ruleBasedRun('teamcity', parsed.configId, startedAt));
   } catch (err) {
     logger.error(`TeamCity notify analysis failed for build ${parsed.buildId}: ${errorText(err)}`);
     await client.chat.postMessage({

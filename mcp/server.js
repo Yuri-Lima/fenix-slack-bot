@@ -149,7 +149,7 @@ function buildMcpServer({ readOnly = [], owner: ownerTools = [], caller } = {}) 
             result = await t.handler(args, extra);
             return result;
           } finally {
-            void recordUsage({
+            recordUsage({
               ...ruleBasedRun('mcp', t.name, startedAt),
               ...(caller ? { userName: caller.name } : {}),
               outcome: result && !result.isError ? 'ok' : 'error',

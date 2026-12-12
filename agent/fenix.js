@@ -582,7 +582,7 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
       resumed: Boolean(sessionId),
       ...extra,
     };
-    void recordUsage(usage);
+    recordUsage(usage);
     return usage;
   };
 

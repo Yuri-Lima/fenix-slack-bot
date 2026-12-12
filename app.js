@@ -11,7 +11,7 @@ import { startMcpServer } from './mcp/server.js';
 import { startBillingSync } from './utils/billing.js';
 import { startHolidayReminders } from './utils/holiday-reminders.js';
 import { startPasswordSweep } from './utils/password-store.js';
-import { flushUsage } from './utils/usage-store.js';
+import { importUsageLogs } from './utils/usage-store.js';
 
 const app = new App({
   token: process.env.SLACK_BOT_TOKEN,
@@ -39,9 +39,8 @@ process.on('SIGTERM', async () => {
   app.logger.info('SIGTERM received, draining...');
   await app.stop();
   mcpServer?.close();
-  // Writes still queued (usage lines, flaky-test logs) land before the process ends
-  const flushed = await Promise.allSettled([flushUsage(), flushJsonWrites()]);
-  for (const r of flushed) if (r.status === 'rejected') app.logger.error(`Shutdown write failed: ${r.reason}`);
+  // Writes still queued (flaky-test logs) land before the process ends
+  await flushJsonWrites();
   closeDb();
   process.exit(0);
 });
@@ -49,6 +48,8 @@ process.on('SIGTERM', async () => {
 (async () => {
   // Open the database now, so a problem with it stops the start rather than a reply
   db();
+  const imported = importUsageLogs();
+  if (imported) app.logger.info(`Usage log: imported ${imported} runs from the JSONL files into the database`);
   await app.start();
   app.logger.info('Fenix is running!');
   mcpServer = startMcpServer(app.logger, app.client);

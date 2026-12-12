@@ -112,7 +112,7 @@ export async function translateFor(client, given, language, personId, { channel,
       })),
     );
     const result = await translateMessages(messages, language, options);
-    await recordUsage({
+    recordUsage({
       ...base,
       outcome: 'ok',
       subject: 'translate',
@@ -133,7 +133,7 @@ export async function translateFor(client, given, language, personId, { channel,
     });
     return { shown, ts };
   } catch (e) {
-    await recordUsage(
+    recordUsage(
       noModelRun({ ...base, outcome: 'error', subject: 'translate', error: 'translate_failed', startedAt: started }),
     );
     throw e;

@@ -11,9 +11,9 @@ import {
   nextMonthLabel,
   notifyBudgetReached,
 } from '../../utils/usage-budget.js';
-import { flushUsage, recordUsage } from '../../utils/usage-store.js';
+import { recordUsage } from '../../utils/usage-store.js';
 
-// Fixture budgets: $3 a day, $30 a month, team $10000 (test runs add up in tests/.data), $1 a reply, $2 a thread, warn at 80%;
+// Fixture budgets: $3 a day, $30 a month, team $10000, $1 a reply, $2 a thread, warn at 80%;
 // U0BIG has $10 a day and no monthly limit.
 const defaults = { dailyUsd: 3, monthlyUsd: 30 };
 const evaluate = (over = {}) =>
@@ -27,10 +27,9 @@ const evaluate = (over = {}) =>
     ...over,
   });
 
-// tests/.data keeps the usage log between runs, so people who spend get IDs of their own each run
-const run = Date.now().toString(36).toUpperCase();
-const SPENT = `U0SPENT${run}`;
-const NOTE = `U0NOTE${run}`;
+// Each test file has an in-memory usage log of its own (the fixture's `database`)
+const SPENT = 'U0SPENT';
+const NOTE = 'U0NOTE';
 
 /** One agent reply costing `costUsd`, now. */
 const spend = (userId, costUsd) =>
@@ -110,20 +109,18 @@ describe('nextMonthLabel', () => {
 });
 
 describe('checkBudget and budgetNote with the usage log', () => {
-  it('refuses a person whose replies today reached the daily limit', async () => {
-    await spend(SPENT, 3.2);
-    await flushUsage();
+  it('refuses a person whose replies today reached the daily limit', () => {
+    spend(SPENT, 3.2);
     const v = checkBudget(SPENT);
     assert.strictEqual(!v.ok && v.limit, 'daily');
     assert.strictEqual(checkBudget('U0OWNER').ok, true);
   });
 
-  it('shows what is left once 80% of a limit is used, and nothing for owners', async () => {
+  it('shows what is left once 80% of a limit is used, and nothing for owners', () => {
     assert.strictEqual(budgetNote(NOTE), null);
-    await spend(NOTE, 2.5);
-    await flushUsage();
+    spend(NOTE, 2.5);
     assert.match(/** @type {string} */ (budgetNote(NOTE)), /budget today: \$2\.50 of \$3\.00/);
-    assert.match(/** @type {string} */ (budgetNote(`U0FRESH${run}`, 1.7)), /this thread: \$1\.70 of \$2\.00/);
+    assert.match(/** @type {string} */ (budgetNote('U0FRESH', 1.7)), /this thread: \$1\.70 of \$2\.00/);
     assert.strictEqual(budgetNote('U0OWNER', 5), null);
   });
 });

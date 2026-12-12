@@ -7,7 +7,7 @@ const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const { config } = await import('../../config.js');
 const { isAuthorized, startMcpServer } = await import('../../mcp/server.js');
-const { flushUsage, readMonth } = await import('../../utils/usage-store.js');
+const { readMonth } = await import('../../utils/usage-store.js');
 
 const quietLogger = { info: () => {}, error: () => {} };
 
@@ -57,7 +57,6 @@ describe('MCP server', () => {
     const result = await client.callTool({ name: 'usage_report', arguments: { period: '24h' } });
     assert.match(result.content[0].text, /^Usage last 24 hours:/);
     await client.close();
-    await flushUsage();
     const calls = readMonth(new Date().toISOString().slice(0, 7)).filter(
       (r) => r.kind === 'mcp' && r.subject === 'usage_report',
     );

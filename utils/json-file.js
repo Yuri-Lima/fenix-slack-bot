@@ -4,11 +4,11 @@ import { dirname } from 'node:path';
 import { errorText } from './helpers.js';
 import { randomToken } from './random-token.js';
 
-// The one way Fenix keeps state in data/: JSON files, written whole through a temporary file and a rename, so a
+// The one way Fenix keeps state in data/ as JSON files, written whole through a temporary file and a rename, so a
 // crash or restart mid-write never leaves half a file. A store that is read often uses jsonStore() (read once,
 // then served from memory); a large file written on every event uses writeJsonFileQueued() (off the event loop,
-// in order), and shutdown waits for those with flushJsonWrites(). The usage log is the one exception: it is an
-// append-only JSONL file (utils/usage-store.js).
+// in order), and shutdown waits for those with flushJsonWrites(). State that must survive a restart row by row
+// (sessions, strikes, the usage log) is in Fenix's database instead (utils/db.js).
 
 /**
  * Read a JSON file, or `fallback` when it is missing or unreadable.

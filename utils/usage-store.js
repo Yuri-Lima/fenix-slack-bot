@@ -1,18 +1,16 @@
-import { mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
-import { appendFile } from 'node:fs/promises';
+import { readdirSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { config, resolvePath } from '../config.js';
+import { db, transaction } from './db.js';
 import { errorText } from './helpers.js';
-import { localDay, monthKey } from './time.js';
+import { localDay, monthKey, monthStart, parseLocalTime } from './time.js';
 
-// Usage log: one JSON line per Fenix run (agent replies, Grafana and TeamCity
-// analyses), in one file per calendar month (UTC): data/usage/2026-11.jsonl.
-// The current month's file is the only write target; files older than
-// config.usage.retentionMonths are deleted when a new month starts. Message
-// text is never stored.
+// Usage log: one row per Fenix run (agent replies, Grafana and TeamCity analyses) in the usage table of Fenix's
+// database (utils/db.js). Rows older than config.usage.retentionMonths are deleted when a new month starts. Message
+// text is never stored. Logs written before the database (data/usage/YYYY-MM.jsonl) are imported once at start.
 
+/** Where the monthly JSONL logs were kept before the database; read only to import them. */
 const USAGE_DIR = join(resolvePath(config.dataDir), 'usage');
-mkdirSync(USAGE_DIR, { recursive: true });
 
 /**
  * @typedef {Object} ModelTokens
@@ -41,27 +39,20 @@ mkdirSync(USAGE_DIR, { recursive: true });
  * @property {string} [subject] - Non-content label for analyses, e.g. the alert rule
  */
 
-/** @param {string} month */
-const fileFor = (month) => join(USAGE_DIR, `${month}.jsonl`);
-
-/** Months present on disk, oldest first. */
-function storedMonths() {
-  return readdirSync(USAGE_DIR)
-    .filter((f) => /^\d{4}-\d{2}\.jsonl$/.test(f))
-    .map((f) => f.slice(0, 7))
-    .sort();
-}
-
 /**
- * Delete monthly files older than the retention window.
+ * Delete runs older than the retention window, and the JSONL backups of the months they were in.
  * @param {string} currentMonth
  * @returns {string[]} months removed
  */
 export function pruneOldMonths(currentMonth) {
   const [y, m] = currentMonth.split('-').map(Number);
   const oldestKept = monthKey(new Date(Date.UTC(y, m - config.usage.retentionMonths, 1)));
-  const removed = storedMonths().filter((month) => month < oldestKept);
-  for (const month of removed) unlinkSync(fileFor(month));
+  const cutoff = `${oldestKept}-01T00:00:00.000Z`;
+  const removed = /** @type {Array<{ month: string }>} */ (
+    db().prepare('SELECT DISTINCT substr(ts, 1, 7) AS month FROM usage WHERE ts < ? ORDER BY month').all(cutoff)
+  ).map((r) => r.month);
+  db().prepare('DELETE FROM usage WHERE ts < ?').run(cutoff);
+  for (const file of jsonlFiles('.jsonl.imported')) if (file.month < oldestKept) unlinkSync(file.path);
   return removed;
 }
 
@@ -106,85 +97,33 @@ export function totalTokens(/** @type {UsageRecord} */ r) {
   return Object.values(r.models).reduce((sum, t) => sum + t.input + t.output + t.cacheRead + t.cacheWrite, 0);
 }
 
-/** A local day starts at most this long before now, whatever the time zone. */
-const DAY_LOOKBACK_MS = 27 * 3600_000;
+/** The month pruneOldMonths() last ran for. */
+let prunedMonth = '';
 
 /**
- * Agent totals for the current month and day, kept in memory so footers and budget checks never re-read the log.
- * users: Slack user ID -> spend this month and today.
- */
-const totals = {
-  month: '',
-  day: '',
-  runs: 0,
-  tokens: 0,
-  costUsd: 0,
-  /** @type {Map<string, { monthUsd: number, dayUsd: number }>} */
-  users: new Map(),
-};
-let writeChain = Promise.resolve();
-
-/** @param {string | undefined} userId */
-function userTotals(userId) {
-  const id = userId || 'unknown';
-  if (!totals.users.has(id)) totals.users.set(id, { monthUsd: 0, dayUsd: 0 });
-  return /** @type {{ monthUsd: number, dayUsd: number }} */ (totals.users.get(id));
-}
-
-/**
- * Bring the totals to the month and day of `now`, reading the log only when one of them changed. A new
- * month also deletes the months past retention.
- * @param {Date} now
+ * Add one run to the log. A failure is logged, never thrown: a run is never lost to its own bookkeeping.
+ * @param {Omit<UsageRecord, 'ts'> & { ts?: string }} record
  * @returns {void}
  */
-function ensureCurrent(now) {
-  const month = monthKey(now);
-  const day = localDay(now);
-  if (totals.month !== month) {
-    if (totals.month) pruneOldMonths(month);
-    Object.assign(totals, { month, runs: 0, tokens: 0, costUsd: 0 });
-    totals.users.clear();
-    for (const r of readMonth(month)) {
-      if (r.kind !== 'agent') continue;
-      totals.runs++;
-      totals.tokens += totalTokens(r);
-      totals.costUsd += r.costUsd;
-      userTotals(r.userId).monthUsd += r.costUsd;
+export function recordUsage(record) {
+  const full = /** @type {UsageRecord} */ ({ ...record, ts: new Date(record.ts ?? Date.now()).toISOString() });
+  try {
+    const month = monthKey(new Date());
+    if (prunedMonth !== month) {
+      pruneOldMonths(month);
+      prunedMonth = month;
     }
-    totals.day = '';
-  }
-  if (totals.day !== day) {
-    totals.day = day;
-    for (const u of totals.users.values()) u.dayUsd = 0;
-    // The local day can start in the previous UTC month, so read by time range, not by month file
-    for (const r of readRange(new Date(now.getTime() - DAY_LOOKBACK_MS), now)) {
-      if (r.kind === 'agent' && localDay(new Date(r.ts)) === day) userTotals(r.userId).dayUsd += r.costUsd;
-    }
+    insert(full);
+  } catch (e) {
+    console.error(`Usage log write failed: ${errorText(e)}`);
   }
 }
 
-/**
- * Append one run to its month's log. Writes are chained so lines never interleave. Agent runs of the
- * current month (and day) are added to the in-memory totals.
- * @param {Omit<UsageRecord, 'ts'> & { ts?: string }} record
- * @returns {Promise<void>}
- */
-export function recordUsage(record) {
-  const at = record.ts ? new Date(record.ts) : new Date();
-  const full = /** @type {UsageRecord} */ ({ ...record, ts: at.toISOString() });
-  ensureCurrent(new Date());
-  if (full.kind === 'agent' && monthKey(at) === totals.month) {
-    totals.runs++;
-    totals.tokens += totalTokens(full);
-    totals.costUsd += full.costUsd;
-    const u = userTotals(full.userId);
-    u.monthUsd += full.costUsd;
-    if (localDay(at) === totals.day) u.dayUsd += full.costUsd;
-  }
-  writeChain = writeChain
-    .then(() => appendFile(fileFor(monthKey(at)), `${JSON.stringify(full)}\n`, 'utf-8'))
-    .catch((e) => console.error(`Usage log write failed: ${errorText(e)}`));
-  return writeChain;
+/** @param {UsageRecord} r */
+function insert(r) {
+  db()
+    .prepare('INSERT INTO usage (ts, kind, outcome, user_id, cost_usd, tokens, record) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(r.ts, r.kind, r.outcome, r.userId ?? null, r.costUsd, totalTokens(r), JSON.stringify(r));
 }
 
 /**
@@ -192,64 +131,120 @@ export function recordUsage(record) {
  * @returns {{ month: string, runs: number, tokens: number, costUsd: number }}
  */
 export function monthToDate() {
-  ensureCurrent(new Date());
-  const { month, runs, tokens, costUsd } = totals;
-  return { month, runs, tokens, costUsd };
+  const month = monthKey(new Date());
+  const row = /** @type {{ runs: number, tokens: number, costUsd: number }} */ (
+    db()
+      .prepare(
+        `SELECT count(*) AS runs, coalesce(sum(tokens), 0) AS tokens, coalesce(sum(cost_usd), 0) AS costUsd
+         FROM usage WHERE kind = 'agent' AND ts >= ?`,
+      )
+      .get(monthStart(new Date()).toISOString())
+  );
+  return { month, ...row };
 }
 
 /**
  * What each person's agent replies cost this month (UTC) and today (config.timeZone).
- * @returns {Map<string, { monthUsd: number, dayUsd: number }>} Slack user ID -> spend (a copy)
+ * @returns {Map<string, { monthUsd: number, dayUsd: number }>} Slack user ID -> spend
  */
 export function spendByUser() {
-  ensureCurrent(new Date());
-  return new Map([...totals.users].map(([id, u]) => [id, { ...u }]));
+  const now = new Date();
+  const today = /** @type {number} */ (parseLocalTime(`${localDay(now)} 00:00`)) * 1000;
+  const from = Math.min(monthStart(now).getTime(), today);
+  const rows = /** @type {Array<{ person: string, monthUsd: number, dayUsd: number }>} */ (
+    db()
+      .prepare(
+        `SELECT coalesce(user_id, 'unknown') AS person,
+           sum(CASE WHEN ts >= ? THEN cost_usd ELSE 0 END) AS monthUsd,
+           sum(CASE WHEN ts >= ? THEN cost_usd ELSE 0 END) AS dayUsd
+         FROM usage WHERE kind = 'agent' AND ts >= ? GROUP BY person`,
+      )
+      .all(monthStart(now).toISOString(), new Date(today).toISOString(), new Date(from).toISOString())
+  );
+  return new Map(rows.map(({ person, monthUsd, dayUsd }) => [person, { monthUsd, dayUsd }]));
 }
 
 /**
- * All records of one month; unreadable lines are skipped.
+ * All records of one month (UTC).
  * @param {string} month
  * @returns {UsageRecord[]}
  */
 export function readMonth(month) {
-  let raw;
-  try {
-    raw = readFileSync(fileFor(month), 'utf-8');
-  } catch {
-    return [];
-  }
-  /** @type {UsageRecord[]} */
-  const records = [];
-  for (const line of raw.split('\n')) {
-    if (!line) continue;
-    try {
-      records.push(JSON.parse(line));
-    } catch {
-      // a partially written last line after a crash; skip it
-    }
-  }
-  return records;
+  const from = new Date(`${month}-01T00:00:00.000Z`);
+  return select('ts >= ? AND ts < ?', from.toISOString(), monthStart(from, 1).toISOString());
 }
 
 /**
- * Records between two times, reading only the monthly files that overlap.
+ * Records between two times, both included, oldest first.
  * @param {Date} from
  * @param {Date} to
  * @returns {UsageRecord[]}
  */
 export function readRange(from, to) {
-  const first = monthKey(from);
-  const last = monthKey(to);
-  return storedMonths()
-    .filter((m) => m >= first && m <= last)
-    .flatMap(readMonth)
-    .filter((r) => r.ts >= from.toISOString() && r.ts <= to.toISOString());
+  return select('ts >= ? AND ts <= ?', from.toISOString(), to.toISOString());
 }
 
 /**
- * Resolves once every write started so far has finished (for shutdown and tests).
- * @returns {Promise<void>}
+ * @param {string} where
+ * @param {...string} params
+ * @returns {UsageRecord[]}
  */
-export function flushUsage() {
-  return writeChain;
+function select(where, ...params) {
+  const rows = /** @type {Array<{ record: string }>} */ (
+    db()
+      .prepare(`SELECT record FROM usage WHERE ${where} ORDER BY ts, id`)
+      .all(...params)
+  );
+  return rows.map((r) => JSON.parse(r.record));
+}
+
+/**
+ * The JSONL log files in `dir` with this ending, by month.
+ * @param {string} ending
+ * @param {string} [dir]
+ * @returns {Array<{ month: string, path: string }>}
+ */
+function jsonlFiles(ending, dir = USAGE_DIR) {
+  let names;
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  return names
+    .filter((f) => /^\d{4}-\d{2}\./.test(f) && f.slice(7) === ending)
+    .sort()
+    .map((f) => ({ month: f.slice(0, 7), path: join(dir, f) }));
+}
+
+/**
+ * Import the monthly JSONL logs written before the database, once: each month in one transaction, its file then
+ * kept as `<month>.jsonl.imported` until the month leaves the retention window. Unreadable lines (a half-written last
+ * line after a crash) are skipped.
+ * @param {string} [dir]
+ * @returns {number} runs imported
+ */
+export function importUsageLogs(dir = USAGE_DIR) {
+  let imported = 0;
+  for (const { month, path } of jsonlFiles('.jsonl', dir)) {
+    const done = db().prepare('SELECT 1 FROM usage_imports WHERE month = ?').get(month);
+    if (!done) {
+      const records = readFileSync(path, 'utf-8')
+        .split('\n')
+        .flatMap((line) => {
+          try {
+            return line ? [JSON.parse(line)] : [];
+          } catch {
+            return [];
+          }
+        });
+      transaction(db(), () => {
+        for (const r of records) insert({ ...r, ts: new Date(r.ts).toISOString() });
+        db().prepare('INSERT INTO usage_imports (month) VALUES (?)').run(month);
+      });
+      imported += records.length;
+    }
+    renameSync(path, `${path}.imported`);
+  }
+  return imported;
 }

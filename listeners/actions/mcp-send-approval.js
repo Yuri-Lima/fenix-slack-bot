@@ -24,7 +24,7 @@ export const handleMcpSendDecision = ownerDecision('MCP send approval', async ({
   }
   if (draft) {
     // The client's tool call was logged when it drafted; this records the owner's decision
-    void recordUsage({
+    recordUsage({
       ...ruleBasedRun(
         'mcp',
         `${draft.target.editTs ? 'slack_edit_message' : 'slack_send_message'} ${outcome}`,

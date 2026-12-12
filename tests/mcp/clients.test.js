@@ -9,7 +9,7 @@ const { config } = await import('../../config.js');
 const { startMcpServer } = await import('../../mcp/server.js');
 const { clientForToken, createClient, listClients, revokeClient } = await import('../../mcp/clients.js');
 const { handleMcpSendDecision } = await import('../../listeners/actions/mcp-send-approval.js');
-const { flushUsage, readMonth } = await import('../../utils/usage-store.js');
+const { readMonth } = await import('../../utils/usage-store.js');
 const { monthKey } = await import('../../utils/time.js');
 const { DISCARD_ACTION, SEND_ACTION } = await import('../../listeners/views/mcp-send-approval-builder.js');
 
@@ -224,7 +224,6 @@ describe('MCP endpoint with named clients', () => {
   });
 
   it('records each owner decision in the usage log, under the client and the owner', async () => {
-    await flushUsage();
     const decisions = readMonth(monthKey(new Date())).filter((r) => r.subject?.startsWith('slack_send_message '));
     const sent = decisions.findLast((r) => r.subject === 'slack_send_message sent');
     const discarded = decisions.findLast((r) => r.subject === 'slack_send_message discarded');

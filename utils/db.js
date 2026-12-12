@@ -32,6 +32,21 @@ const MIGRATIONS = [
     count INTEGER NOT NULL,
     ts INTEGER NOT NULL
   );`,
+  // The usage log, one row per run (utils/usage-store.js): the record as JSON, and what reports and budgets filter or
+  // add up as columns. ts: ISO time the run finished. usage_imports: months already read from the old JSONL files.
+  `CREATE TABLE usage (
+    id INTEGER PRIMARY KEY,
+    ts TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    user_id TEXT,
+    cost_usd REAL NOT NULL,
+    tokens INTEGER NOT NULL,
+    record TEXT NOT NULL
+  );
+  CREATE INDEX usage_ts ON usage (ts);
+  CREATE INDEX usage_kind_ts ON usage (kind, ts);
+  CREATE TABLE usage_imports (month TEXT PRIMARY KEY);`,
 ];
 
 /**
@@ -62,7 +77,7 @@ export function openDb(path) {
  * @param {() => T} work
  * @returns {T}
  */
-function transaction(database, work) {
+export function transaction(database, work) {
   database.exec('BEGIN IMMEDIATE');
   try {
     const result = work();

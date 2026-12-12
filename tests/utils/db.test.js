@@ -18,7 +18,7 @@ describe('openDb', () => {
     const tables = database.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all();
     assert.deepStrictEqual(
       tables.map((t) => t.name),
-      ['sessions', 'strikes'],
+      ['sessions', 'strikes', 'usage', 'usage_imports'],
     );
     database.close();
   });
