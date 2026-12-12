@@ -1,18 +1,9 @@
-import { dropExpired } from '../utils/expiry.js';
+import { db } from '../utils/db.js';
 import { DAY_SEC } from '../utils/time.js';
 /**
  * What a thread's agent session has cost so far. The SDK reports a resumed session's usage as the running
  * total of the whole thread, so the next reply's own usage is its total minus these.
  * @typedef {Pick<import('../utils/usage-store.js').UsageRecord, 'models' | 'costUsd'>} ThreadTotals
- */
-
-/**
- * @typedef {Object} StoreEntry
- * @property {string} sessionId
- * @property {number} timestamp
- * @property {ThreadTotals | null} totals
- * @property {string | null} seenTs - the last question answered in the thread; later messages are new to the session
- * @property {Set<string>} replies - ts of the replies it wrote, which it knows without reading them again
  */
 
 /**
@@ -25,25 +16,46 @@ export function threadKey(channelId, threadTs) {
   return `${channelId}:${threadTs}`;
 }
 
-/** @param {string} channelId @param {string} threadTs @param {string} userId */
-const sessionKey = (channelId, threadTs, userId) => `${threadKey(channelId, threadTs)}:${userId}`;
+/**
+ * @typedef {Object} SessionRow
+ * @property {string} session_id
+ * @property {string | null} totals
+ * @property {string | null} seen_ts
+ * @property {string} replies
+ */
 
 /**
- * In-memory session ID store with TTL-based cleanup. Each person has their own session in a thread: what one asked,
- * and what Fenix's tools returned for them, is never in the conversation another continues.
+ * Session ID store, kept in Fenix's database so a restart or deploy does not lose the thread a follow-up continues
+ * (the conversations themselves are files in data/agent). Each person has their own session in a thread: what one
+ * asked, and what Fenix's tools returned for them, is never in the conversation another continues. Entries expire
+ * a day after their last reply; past maxEntries the oldest go first.
  */
 export class SessionStore {
   /**
    * @param {number} [ttlSeconds] - default one day
    * @param {number} [maxEntries=1000]
+   * @param {import('node:sqlite').DatabaseSync} [database] - default Fenix's database (utils/db.js)
    */
-  constructor(ttlSeconds = DAY_SEC, maxEntries = 1000) {
-    /** @type {Map<string, StoreEntry>} */
-    this._store = new Map();
+  constructor(ttlSeconds = DAY_SEC, maxEntries = 1000, database = undefined) {
     /** @private @type {number} */
-    this._ttlSeconds = ttlSeconds;
+    this._ttlMs = ttlSeconds * 1000;
     /** @private @type {number} */
     this._maxEntries = maxEntries;
+    /** @private @type {import('node:sqlite').DatabaseSync | undefined} */
+    this._database = database;
+  }
+
+  /**
+   * @private
+   * @param {string} sql
+   */
+  _sql(sql) {
+    return (this._database ?? db()).prepare(sql);
+  }
+
+  /** @private Entries last answered before this are expired. */
+  _cutoff() {
+    return Date.now() - this._ttlMs;
   }
 
   /**
@@ -53,7 +65,7 @@ export class SessionStore {
    * @returns {string | null}
    */
   getSession(channelId, threadTs, userId) {
-    return this._entry(channelId, threadTs, userId)?.sessionId ?? null;
+    return this._entry(channelId, threadTs, userId)?.session_id ?? null;
   }
 
   /**
@@ -64,7 +76,8 @@ export class SessionStore {
    * @returns {ThreadTotals | null}
    */
   getTotals(channelId, threadTs, userId) {
-    return this._entry(channelId, threadTs, userId)?.totals ?? null;
+    const totals = this._entry(channelId, threadTs, userId)?.totals;
+    return totals ? JSON.parse(totals) : null;
   }
 
   /**
@@ -77,7 +90,7 @@ export class SessionStore {
    */
   getKnown(channelId, threadTs, userId) {
     const entry = this._entry(channelId, threadTs, userId);
-    return { seenTs: entry?.seenTs ?? null, replies: entry?.replies ?? new Set() };
+    return { seenTs: entry?.seen_ts ?? null, replies: new Set(entry ? JSON.parse(entry.replies) : []) };
   }
 
   /**
@@ -90,15 +103,20 @@ export class SessionStore {
    * @returns {void}
    */
   setSession(channelId, threadTs, userId, sessionId, totals = null, seenTs = null) {
-    const replies = this._entry(channelId, threadTs, userId)?.replies ?? new Set();
-    this._store.set(sessionKey(channelId, threadTs, userId), {
-      sessionId,
-      timestamp: Date.now(),
-      totals,
-      seenTs,
-      replies,
-    });
-    this._cleanup();
+    const cutoff = this._cutoff();
+    // An entry that has not expired keeps the replies it wrote; the row keeps its place among the oldest
+    this._sql(
+      `INSERT INTO sessions (channel_id, thread_ts, user_id, session_id, updated_at, totals, seen_ts)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (channel_id, thread_ts, user_id) DO UPDATE SET
+         session_id = excluded.session_id, totals = excluded.totals, seen_ts = excluded.seen_ts,
+         replies = CASE WHEN updated_at > ? THEN replies ELSE '[]' END, updated_at = excluded.updated_at`,
+    ).run(channelId, threadTs, userId, sessionId, Date.now(), totals && JSON.stringify(totals), seenTs, cutoff);
+    this._sql('DELETE FROM sessions WHERE updated_at <= ?').run(cutoff);
+    this._sql(
+      `DELETE FROM sessions WHERE rowid IN (SELECT rowid FROM sessions ORDER BY updated_at, rowid
+       LIMIT max(0, (SELECT count(*) FROM sessions) - ?))`,
+    ).run(this._maxEntries);
   }
 
   /**
@@ -110,7 +128,10 @@ export class SessionStore {
    * @returns {void}
    */
   addReply(channelId, threadTs, userId, ts) {
-    this._entry(channelId, threadTs, userId)?.replies.add(ts);
+    this._sql(
+      `UPDATE sessions SET replies = json_insert(replies, '$[#]', ?)
+       WHERE channel_id = ? AND thread_ts = ? AND user_id = ? AND updated_at > ?`,
+    ).run(ts, channelId, threadTs, userId, this._cutoff());
   }
 
   /**
@@ -118,17 +139,15 @@ export class SessionStore {
    * @param {string} channelId
    * @param {string} threadTs
    * @param {string} userId
-   * @returns {StoreEntry | null}
+   * @returns {SessionRow | undefined}
    */
   _entry(channelId, threadTs, userId) {
-    const key = sessionKey(channelId, threadTs, userId);
-    const entry = this._store.get(key);
-    if (!entry) return null;
-    if (Date.now() - entry.timestamp > this._ttlSeconds * 1000) {
-      this._store.delete(key);
-      return null;
-    }
-    return entry;
+    return /** @type {SessionRow | undefined} */ (
+      this._sql(
+        `SELECT session_id, totals, seen_ts, replies FROM sessions
+         WHERE channel_id = ? AND thread_ts = ? AND user_id = ? AND updated_at > ?`,
+      ).get(channelId, threadTs, userId, this._cutoff())
+    );
   }
 
   /**
@@ -139,7 +158,11 @@ export class SessionStore {
    * @returns {void}
    */
   dropSession(channelId, threadTs, userId) {
-    this._store.delete(sessionKey(channelId, threadTs, userId));
+    this._sql('DELETE FROM sessions WHERE channel_id = ? AND thread_ts = ? AND user_id = ?').run(
+      channelId,
+      threadTs,
+      userId,
+    );
   }
 
   /**
@@ -149,23 +172,6 @@ export class SessionStore {
    * @returns {void}
    */
   deleteSession(channelId, threadTs) {
-    const thread = sessionKey(channelId, threadTs, '');
-    for (const key of this._store.keys()) if (key.startsWith(thread)) this._store.delete(key);
-  }
-
-  /**
-   * @private
-   * @returns {void}
-   */
-  _cleanup() {
-    const now = Date.now();
-    dropExpired(this._store, (entry) => now - entry.timestamp > this._ttlSeconds * 1000);
-    if (this._store.size > this._maxEntries) {
-      const sorted = [...this._store.entries()].sort((a, b) => a[1].timestamp - b[1].timestamp);
-      const toRemove = sorted.slice(0, this._store.size - this._maxEntries);
-      for (const [key] of toRemove) {
-        this._store.delete(key);
-      }
-    }
+    this._sql('DELETE FROM sessions WHERE channel_id = ? AND thread_ts = ?').run(channelId, threadTs);
   }
 }

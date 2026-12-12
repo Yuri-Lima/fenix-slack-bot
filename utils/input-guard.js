@@ -1,6 +1,6 @@
 import { config } from '../config.js';
 import { IGNORE_INSTRUCTIONS, NO_RESTRICTIONS } from './content-check.js';
-import { dropExpired } from './expiry.js';
+import { db } from './db.js';
 import { sharingWith } from './holiday-store.js';
 import { HAS_PASSWORD } from './password-request.js';
 
@@ -83,12 +83,12 @@ export function classifyInput(text) {
   return { verdict: 'clean', matched: null };
 }
 
-/** @type {Map<string, { count: number, ts: number }>} strikes of the last STRIKE_TTL, by user */
-const strikes = new Map();
 const STRIKE_TTL_HOURS = 24;
 const STRIKE_TTL = STRIKE_TTL_HOURS * 60 * 60_000;
 /** Strikes within the TTL window that block a user. */
 const MAX_STRIKES = 2;
+
+// Strikes are kept in Fenix's database (utils/db.js), so a restart does not unblock anyone.
 
 /**
  * Record a strike for a user. Returns the new strike count.
@@ -97,16 +97,19 @@ const MAX_STRIKES = 2;
  */
 function addStrike(userId) {
   const now = Date.now();
-  // Forget strikes past the window, so people who never come back do not stay in memory
-  dropExpired(strikes, (e) => now - e.ts >= STRIKE_TTL);
-  const entry = strikes.get(userId);
-  if (entry && now - entry.ts < STRIKE_TTL) {
-    entry.count++;
-    entry.ts = now;
-    return entry.count;
-  }
-  strikes.set(userId, { count: 1, ts: now });
-  return 1;
+  // Forget strikes past the window, so people who never come back are not kept
+  db()
+    .prepare('DELETE FROM strikes WHERE ts <= ?')
+    .run(now - STRIKE_TTL);
+  const row = /** @type {{ count: number }} */ (
+    db()
+      .prepare(
+        `INSERT INTO strikes (user_id, count, ts) VALUES (?, 1, ?)
+         ON CONFLICT (user_id) DO UPDATE SET count = count + 1, ts = excluded.ts RETURNING count`,
+      )
+      .get(userId, now)
+  );
+  return row.count;
 }
 
 /**
@@ -115,13 +118,12 @@ function addStrike(userId) {
  * @returns {boolean}
  */
 export function isBlocked(userId) {
-  const entry = strikes.get(userId);
-  if (!entry) return false;
-  if (Date.now() - entry.ts > STRIKE_TTL) {
-    strikes.delete(userId);
-    return false;
-  }
-  return entry.count >= MAX_STRIKES;
+  const row = /** @type {{ count: number } | undefined} */ (
+    db()
+      .prepare('SELECT count FROM strikes WHERE user_id = ? AND ts > ?')
+      .get(userId, Date.now() - STRIKE_TTL)
+  );
+  return (row?.count ?? 0) >= MAX_STRIKES;
 }
 
 const FIRST_WARNING = `This is your first warning. If you try again, your access will be blocked for ${STRIKE_TTL_HOURS} hours.`;

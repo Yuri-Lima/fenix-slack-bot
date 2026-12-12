@@ -1,3 +1,4 @@
+import { closeDb, db } from './utils/db.js';
 import { errorText } from './utils/helpers.js';
 import { flushJsonWrites } from './utils/json-file.js';
 import 'dotenv/config';
@@ -41,10 +42,13 @@ process.on('SIGTERM', async () => {
   // Writes still queued (usage lines, flaky-test logs) land before the process ends
   const flushed = await Promise.allSettled([flushUsage(), flushJsonWrites()]);
   for (const r of flushed) if (r.status === 'rejected') app.logger.error(`Shutdown write failed: ${r.reason}`);
+  closeDb();
   process.exit(0);
 });
 
 (async () => {
+  // Open the database now, so a problem with it stops the start rather than a reply
+  db();
   await app.start();
   app.logger.info('Fenix is running!');
   mcpServer = startMcpServer(app.logger, app.client);

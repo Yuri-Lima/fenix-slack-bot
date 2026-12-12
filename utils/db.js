@@ -1,0 +1,93 @@
+import { closeSync, mkdirSync, openSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { config, resolvePath } from '../config.js';
+
+// The one way Fenix keeps state that must survive a restart in SQLite: one file in data/ (config.database, 0600),
+// opened once, in WAL mode, its schema brought up to date by MIGRATIONS when it opens. Small stores read whole stay
+// JSON files (utils/json-file.js). Never store message text here.
+
+/**
+ * Each entry brings the schema one version further (PRAGMA user_version). Only ever append: a migration that has
+ * shipped is never changed, and migrations only add, so older code still runs on a newer file.
+ */
+const MIGRATIONS = [
+  // Agent sessions, one per person in a thread (thread-context/store.js). updated_at: epoch ms of the last reply;
+  // totals: the session's running usage (JSON); replies: ts of the replies it wrote (JSON array).
+  `CREATE TABLE sessions (
+    channel_id TEXT NOT NULL,
+    thread_ts TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    totals TEXT,
+    seen_ts TEXT,
+    replies TEXT NOT NULL DEFAULT '[]',
+    PRIMARY KEY (channel_id, thread_ts, user_id)
+  );
+  CREATE INDEX sessions_updated_at ON sessions (updated_at);`,
+  // Input guard strikes (utils/input-guard.js). ts: epoch ms of the last strike.
+  `CREATE TABLE strikes (
+    user_id TEXT PRIMARY KEY,
+    count INTEGER NOT NULL,
+    ts INTEGER NOT NULL
+  );`,
+];
+
+/**
+ * Open a database and bring its schema up to date; a file is created 0600 with its folder.
+ * @param {string} path - a file, or ':memory:'
+ * @returns {DatabaseSync}
+ */
+export function openDb(path) {
+  if (path !== ':memory:') {
+    mkdirSync(dirname(path), { recursive: true });
+    closeSync(openSync(path, 'a', 0o600));
+  }
+  const database = new DatabaseSync(path);
+  database.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;');
+  const { user_version: version } = /** @type {{ user_version: number }} */ (
+    database.prepare('PRAGMA user_version').get()
+  );
+  for (let v = version; v < MIGRATIONS.length; v++) {
+    transaction(database, () => database.exec(`${MIGRATIONS[v]} PRAGMA user_version = ${v + 1};`));
+  }
+  return database;
+}
+
+/**
+ * Run `work` in one transaction: all of it is kept, or none.
+ * @template T
+ * @param {DatabaseSync} database
+ * @param {() => T} work
+ * @returns {T}
+ */
+function transaction(database, work) {
+  database.exec('BEGIN IMMEDIATE');
+  try {
+    const result = work();
+    database.exec('COMMIT');
+    return result;
+  } catch (e) {
+    database.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+/** @type {DatabaseSync | null} */
+let shared = null;
+
+/**
+ * Fenix's database, opened on first use.
+ * @returns {DatabaseSync}
+ */
+export function db() {
+  shared ??= openDb(config.database === ':memory:' ? ':memory:' : join(resolvePath(config.dataDir), config.database));
+  return shared;
+}
+
+/** Close Fenix's database (shutdown); the next db() opens it again. */
+export function closeDb() {
+  shared?.close();
+  shared = null;
+}

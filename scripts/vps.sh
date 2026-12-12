@@ -63,7 +63,9 @@ case "${1:-}" in
     # data/ as a tar, only readable by you. Saved passwords in it are encrypted; keep FENIX_PASSWORD_KEY somewhere else
     FILE="${2:?Usage: $0 backup <file.tgz>}"
     [[ ! -e $FILE ]] || { echo "$FILE exists already." >&2; exit 1; }
-    (umask 077 && remote "tar -C $VPS_PATH -cz --exclude=data/agent --exclude=data/uploads data" > "$FILE")
+    # The database is copied through SQLite (scripts/db-snapshot.js) and the live file left out, so the copy is whole
+    SNAPSHOT=data/database-backup.sqlite
+    (umask 077 && remote "cd $VPS_PATH && sudo -u $SERVICE_USER node scripts/db-snapshot.js $SNAPSHOT && tar -cz --exclude=data/agent --exclude=data/uploads --exclude='data/*.db' --exclude='data/*.db-wal' --exclude='data/*.db-shm' data; rc=\$?; rm -f $SNAPSHOT; exit \$rc" > "$FILE")
     tar -tzf "$FILE" > /dev/null && echo "Saved $FILE"
     ;;
   *)

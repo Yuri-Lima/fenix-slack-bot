@@ -55,7 +55,7 @@ npm test             # Run all tests
 ### Conventions
 
 - Test files live in `tests/` and mirror the source directory structure
-- Tests run with `tests/fixtures/fenix.config.json`, whose `dataDir` is `tests/.data`, so they never touch real data in `data/`
+- Tests run with `tests/fixtures/fenix.config.json`, whose `dataDir` is `tests/.data` and whose `database` is `:memory:` (one per test file), so they never touch real data in `data/`
 - File naming: `<source-file>.test.js` (not `.spec.js`)
 - Use `describe()` / `it()` / `beforeEach()` blocks from `node:test`
 - Use `mock.fn()` from `node:test` for mocking — no external mock libraries
@@ -67,7 +67,7 @@ npm test             # Run all tests
 
 - **View builders** — pure functions, test structure and data correctness
 - **Listener handlers** — mock `ack`, `client`, `context`, `logger`; verify API calls and error handling
-- **SessionStore** — instantiate directly, test CRUD, TTL expiry, and eviction
+- **SessionStore** — instantiate directly on its own database (`openDb(':memory:')`), test CRUD, TTL expiry, eviction, and that a session survives reopening the file
 
 ## Architecture
 
@@ -87,7 +87,7 @@ The agent is defined in `agent/fenix.js` using the Claude Agent SDK:
 
 `thread-context/store.js` exports a `SessionStore` that stores **session IDs only** (not full message history), one per **person** in a thread, so what one person asked and what tools returned for them is never in the conversation another continues. Fenix's replies to others reach a session as quoted thread messages (`promptContext()`). The Claude Agent SDK keeps the conversations themselves as files in `data/agent` (`agent/sessions.js`, which also gives the SDK's process its environment: an allowlist, never Fenix's own tokens); they hold message text, and are deleted a day after they were last continued. The store passes `{ resume: sessionId }` on subsequent turns to continue a conversation.
 
-The store uses a `Map` keyed by `${channelId}:${threadTs}:${userId}` with TTL-based cleanup (24 hours) and a max entry limit (1000). Build keys with `threadKey()` from `thread-context/`.
+The store keeps its entries in the `sessions` table of Fenix's database (`utils/db.js`), keyed by channel, thread and person, so a restart or deploy does not lose the session a follow-up continues; entries expire 24 hours after their last reply, and past 1000 the oldest go first. Build thread keys with `threadKey()` from `thread-context/`.
 
 ### Access
 
@@ -120,7 +120,8 @@ Each of these is the one place its job is done; import it instead of writing it 
 - `utils/time.js`: `DAY_SEC`, `DAY_MS`, `HOUR_MS`, `nowSec()`, UTC keys (`utcDay`, `monthKey`, `utcMidnight`, `monthStart`), `localDay()` in `config.timeZone`, and the times shown to people or parsed from them (`clock`, `dayLabel`, `endLabel`, `dateLabel`, `parseLocalTime`), and whole days as `YYYY-MM-DD` (`isDay`, `addDays`, `weekdayOf`, `dayKeyLabel`, `parseDay` for `24.12.` and the like). Formatters are cached; never call `toLocale*String` or `toISOString().slice()` for these.
 - `utils/helpers.js`: `textResult`, `errorText(e)` (the text of any thrown value; never `${e}` or `e.message`), `toolError(what, e)` for a tool's `catch`, `clip()` (never cut text with a bare `slice()`), `percent`, `money`, `compact`, `formatBytes`, `formatDuration`.
 - `utils/file-type.js`: what a file is from its bytes (`sniffFile`, `textChecker`, `textType`), for MCP uploads and Slack files.
-- `utils/json-file.js`: every file in data/ goes through it. `jsonStore(path, empty, { mode, key })` for a store read often (read once, served from memory, `set`/`save` write through atomically), `writeJsonFileQueued()` for a large file written on every event (off the event loop, in order), `flushJsonWrites()` at shutdown and in tests, `readJsonFile`/`writeJsonFile` otherwise. The append-only usage log (`utils/usage-store.js`) is the one exception.
+- `utils/db.js`: Fenix's SQLite database (`node:sqlite`, `data/` + `config.database`, 0600, WAL), for state that must survive a restart: `db()` (opened once), `openDb(path)` (tests, scripts), `closeDb()` at shutdown. The schema is `MIGRATIONS`, applied in order by `PRAGMA user_version`; only ever append one. Tables: `sessions` (`SessionStore`) and `strikes` (input guard). `scripts/vps.sh backup` copies it through `scripts/db-snapshot.js`, never as a plain file.
+- `utils/json-file.js`: every other file in data/ goes through it. `jsonStore(path, empty, { mode, key })` for a store read often (read once, served from memory, `set`/`save` write through atomically), `writeJsonFileQueued()` for a large file written on every event (off the event loop, in order), `flushJsonWrites()` at shutdown and in tests, `readJsonFile`/`writeJsonFile` otherwise. The append-only usage log (`utils/usage-store.js`) is the one exception.
 - `utils/expiry.js`: `dropExpired(entries, isExpired, onDrop)` for every TTL sweep, and the `until` end that budget limits and excluded servers carry: `parseEnd()` reads what people write (a day through its end, a time, "end of month", a duration; `END_FORMS` describes them), `isActive()`/`untilEnd()` read a stored `until` (an ISO instant, or a day as written in fenix.config.json).
 - `utils/content-check.js`: `checkContent()` for any text other people wrote before a model reads it, `checkedTool()` for a tool's results (see *Safety Gate*).
 - `utils/mask-secrets.js`: `maskTokens()` (what is a secret by its shape, and literals assigned to a secret's name; safe on source code; `textResult()` applies it to every tool result and `runFenixAgent()` to every answer) and `maskSecrets()` (also whatever follows `password=` and the like; for logs, Slack text and files, the question itself, tickets and configuration files). Patterns must stay linear; the test measures them.

@@ -541,8 +541,8 @@ flowchart LR
 | **Agent** | `query()` from the Claude Agent SDK with a generated system prompt, `maxTurns: 15`, and a 120 s timeout. At most 3 agent runs execute concurrently, and one per thread. |
 | **Tools** | Defined with `tool()` and Zod schemas, served by an in-process MCP server (`createSdkMcpServer`). Slack-bound tools are closures over the current channel and thread. |
 | **Integrations** | `integrations/` holds the only TeamCity, YouTrack, GitLab, and Grafana clients (shared timeout and error format; TeamCity calls go through one limiter of 4 concurrent requests, at most 100 queued for up to 60 s). Agent tools and Slack listeners both import from it. |
-| **Conversation state** | Only SDK session IDs are stored, keyed by `channel:thread_ts:user` (24 h TTL, 1,000 entries). Each mention or DM resumes that person's session in the thread; nobody continues someone else's. The conversations themselves are SDK files in `data/agent`, deleted a day after they were last continued. |
-| **Persistence** | Files under `data/`: feedback (last 500 entries), a per-configuration failure log, and monthly usage logs. |
+| **Conversation state** | Only SDK session IDs are stored, in the SQLite database `data/fenix.db` so a restart keeps them, keyed by channel, thread and person (24 h TTL, 1,000 entries). Each mention or DM resumes that person's session in the thread; nobody continues someone else's. The conversations themselves are SDK files in `data/agent`, deleted a day after they were last continued. |
+| **Persistence** | Under `data/`: the SQLite database `fenix.db` (sessions, input-guard strikes), feedback (last 500 entries), a per-configuration failure log, and monthly usage logs. |
 
 ## Configuration
 
@@ -604,6 +604,7 @@ cp fenix.config.example.json fenix.config.json
 | `timeZone` | IANA time zone for times shown in Slack, matching the alerts (default `UTC`). |
 | `contextFile` | Markdown appended to the system prompt (default `prompts/context.local.md`). |
 | `dataDir` | Directory for persisted state: feedback and the failure log (default `data`). |
+| `database` | SQLite file in `dataDir` for sessions and input-guard strikes, which survive a restart (default `fenix.db`). |
 
 Integrations that are not configured fail with a clear message instead of guessing a URL.
 
@@ -652,7 +653,7 @@ npm run vps:deploy                  # committed files only, npm ci without scrip
 |---|---|
 | `npm run vps:deploy` | Copies the committed files (it refuses uncommitted changes), installs production dependencies without running their scripts, gives the code to root and `data/` to the service, and restarts it. |
 | `npm run vps:harden` | Installs the service limits in `deploy/hardening.conf` (it may write to `data/` only) and restarts it; takes them out again if the service does not stay up. |
-| `npm run vps:backup -- <file.tgz>` | Saves `data/` to a file only you can read. Keep `FENIX_PASSWORD_KEY` somewhere else. |
+| `npm run vps:backup -- <file.tgz>` | Saves `data/` to a file only you can read; the database is in it as `data/database-backup.sqlite` (restore: stop Fenix, put it back as `data/fenix.db`). Keep `FENIX_PASSWORD_KEY` somewhere else. |
 | `npm run vps:status` / `vps:restart` / `vps:stop` | Manage the systemd service. |
 | `npm run vps:logs` / `vps:logs:follow` | Last 50 log lines, or follow the journal. |
 

@@ -19,6 +19,7 @@
   },
   "contextFile": "tests/fixtures/no-context.md",
   "dataDir": "tests/.data",
+  "database": ":memory:",
   "translate": {
     "userIds": ["U0OWNER", "U0ALLOWED"],
     "batchSeconds": 0.05

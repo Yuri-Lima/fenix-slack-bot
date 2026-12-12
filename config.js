@@ -37,6 +37,8 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
  * @property {WebConfig} web - Web pages Fenix reads when someone links one in a question (utils/web-context.js)
  * @property {string} timeZone - IANA time zone for times shown in Slack (alerts use it too)
  * @property {string} dataDir - Directory for persisted state (feedback, failure log), relative to the project root
+ * @property {string} database - SQLite file in dataDir for state that must survive a restart (utils/db.js);
+ *   ':memory:' keeps it in memory, one per process (tests)
  */
 
 /**
@@ -101,6 +103,7 @@ const DEFAULTS = {
   },
   contextFile: 'prompts/context.local.md',
   dataDir: 'data',
+  database: 'fenix.db',
   usage: {
     retentionMonths: 12,
     budgets: {
