@@ -119,6 +119,7 @@ function ownIssueId(id) {
  * @returns {Promise<{ files: SlackFileRef[], notes: string[] } | { error: string }>} notes: what is left out
  */
 async function threadFiles(deps, names) {
+  if (deps.surface.platform !== 'slack') return { error: 'Files can only be attached from a Slack thread.' };
   /** @type {Map<string | undefined, SlackFileRef>} */
   const shared = new Map();
   for (const m of await readThread(deps.client, deps.channelId, deps.threadTs)) {

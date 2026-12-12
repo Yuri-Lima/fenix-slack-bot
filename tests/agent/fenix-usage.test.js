@@ -31,7 +31,15 @@ const API_LIMIT_ERROR =
   'You will regain access on 2026-12-01 at 00:00 UTC.';
 const postMessage = mock.fn(async () => ({ ok: true }));
 
+const { slackSurface } = await import('../../chat/slack.js');
+
 const deps = (thread) => ({
+  surface: slackSurface({
+    client: /** @type {any} */ ({ chat: { postMessage } }),
+    channelId: 'C1',
+    threadTs: thread,
+    messageTs: thread,
+  }),
   client: { chat: { postMessage } },
   channelId: 'C1',
   threadTs: thread,

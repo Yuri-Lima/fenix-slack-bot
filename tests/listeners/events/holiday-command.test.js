@@ -13,6 +13,9 @@ const { addEntry, holidaysOf, removeEntry, saveSettings, shareHolidays } = await
 );
 const { dueReminders, startHolidayReminders } = await import('../../../utils/holiday-reminders.js');
 const { createHolidayTools, createSharedHolidayTools } = await import('../../../agent/tools/holidays.js');
+const { slackSurface } = await import('../../../chat/slack.js');
+/** Agent deps in a Slack conversation. @param {any} d */
+const inSlack = (d) => ({ ...d, surface: slackSurface({ ...d, messageTs: d.threadTs }) });
 const { isOwner } = await import('../../../utils/input-guard.js');
 const { takeAction } = await import('../../../utils/pending-actions.js');
 const { fakeNager } = await import('../../fixtures/holidays.js');
@@ -277,7 +280,9 @@ describe('holiday commands', () => {
 describe('holiday tools of the agent', () => {
   const ME = OWNER;
   const postMessage = mock.fn(async (/** @type {any} */ _m) => ({ ok: true }));
-  const inDm = /** @type {any} */ ({ client: { chat: { postMessage } }, channelId: 'D1', threadTs: '1.0', userId: ME });
+  const inDm = /** @type {any} */ (
+    inSlack({ client: { chat: { postMessage } }, channelId: 'D1', threadTs: '1.0', userId: ME })
+  );
   const [read, book] = createHolidayTools(inDm, () => true);
   const call = async (/** @type {any} */ tool, /** @type {object} */ args) => {
     const r = await tool.handler(args, {});
@@ -292,7 +297,7 @@ describe('holiday tools of the agent', () => {
 
   it('exist only in the DM', () => {
     assert.deepStrictEqual(
-      createHolidayTools({ ...inDm, channelId: 'C0PUBLIC' }, () => true),
+      createHolidayTools(inSlack({ ...inDm, channelId: 'C0PUBLIC' }), () => true),
       [],
     );
   });
@@ -404,7 +409,7 @@ describe('shared holidays', () => {
   const READER = 'U0ALLOWED';
   const postMessage = mock.fn(async (/** @type {any} */ _m) => ({ ok: true }));
   const client = { chat: { postMessage }, users: { info: async () => ({ user: { real_name: 'Yuri' } }) } };
-  const readerDm = /** @type {any} */ ({ client, channelId: 'D9', threadTs: '1.0', userId: READER });
+  const readerDm = /** @type {any} */ (inSlack({ client, channelId: 'D9', threadTs: '1.0', userId: READER }));
   const run = async (/** @type {string} */ text) => {
     const command = /** @type {any} */ (parseHolidayCommand(text, TODAY));
     await handleHolidayCommand({
@@ -447,7 +452,7 @@ describe('shared holidays', () => {
     assert.match(text, /Yuri's holidays 2027 \(ES-AS\):[\s\S]*Thu 28 Jan – Tue, 2 Feb 2027 · 4 days/);
     assert.doesNotMatch(text, /Mon 1 Mar|sick leave \d|art\. 38/i);
     assert.match((await ask({ person: 'Dana' })).text, /has not shared their holidays\. Shared with them: Yuri/);
-    assert.deepStrictEqual(createSharedHolidayTools({ ...readerDm, channelId: 'C0PUBLIC' }, isOwner), []);
+    assert.deepStrictEqual(createSharedHolidayTools(inSlack({ ...readerDm, channelId: 'C0PUBLIC' }), isOwner), []);
     assert.deepStrictEqual(createSharedHolidayTools({ ...readerDm, userId: 'U0OTHER' }, isOwner), []);
   });
 

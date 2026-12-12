@@ -2,14 +2,17 @@ import assert from 'node:assert';
 import { describe, it, mock } from 'node:test';
 import { createConfirmedIgnoreHostsTool } from '../../../agent/tools/grafana.js';
 import { createConfirmedBudgetLimitsTool } from '../../../agent/tools/usage.js';
+import { slackSurface } from '../../../chat/slack.js';
 import { sectionChunks } from '../../../listeners/views/blocks.js';
 import { budgetOverrides } from '../../../utils/budget-overrides-store.js';
 import { addedIgnoreParts, removeIgnorePart } from '../../../utils/ignore-hosts-store.js';
 import { takeAction } from '../../../utils/pending-actions.js';
 
 const postMessage = mock.fn(async (/** @type {any} */ _m) => ({ ok: true }));
+const client = /** @type {any} */ ({ chat: { postMessage } });
 const deps = /** @type {any} */ ({
-  client: { chat: { postMessage } },
+  surface: slackSurface({ client, channelId: 'C1', threadTs: '1.0', messageTs: '1.0' }),
+  client,
   channelId: 'C1',
   threadTs: '1.0',
   userId: 'U0OWNER',

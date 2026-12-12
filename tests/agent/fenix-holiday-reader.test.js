@@ -26,10 +26,13 @@ const { saveSettings, shareHolidays } = await import('../../utils/holiday-store.
 const { gateRequest, isHolidayReader } = await import('../../utils/input-guard.js');
 after(() => rmSync(resolvePath(config.dataDir), { recursive: true, force: true }));
 
+const { slackSurface } = await import('../../chat/slack.js');
+
 const OWNER = 'U0OWNER';
 const READER = 'U0READER';
 const NOW = new Date('2026-12-08T10:00:00Z');
 const deps = (/** @type {string} */ userId, channelId = 'D7') => ({
+  surface: slackSurface({ client: /** @type {any} */ ({}), channelId, threadTs: '1.0', messageTs: '1.0' }),
   client: /** @type {any} */ ({}),
   channelId,
   threadTs: `${runs.length}.0`,

@@ -6,6 +6,7 @@ const { config, resolvePath } = await import('../../config.js');
 // A folder of its own: an owner shares their holidays, so shared_holidays is served
 config.dataDir = `${config.dataDir}/safety-gate-test`;
 const { agentToolsFor } = await import('../../agent/fenix.js');
+const { slackSurface } = await import('../../chat/slack.js');
 const { isConfirmed } = await import('../../agent/tools/confirmed.js');
 const { createSlackMcpTools, READ_ONLY_TOOLS } = await import('../../agent/tools/index.js');
 const { registerListeners } = await import('../../listeners/index.js');
@@ -48,7 +49,15 @@ async function registeredListeners() {
 /** The tools an agent run gets for this person. @param {string} userId */
 const toolsFor = (userId) =>
   agentToolsFor(
-    /** @type {any} */ ({ client: {}, channelId: 'D1', threadTs: '1.0', messageTs: '1.0', userId, userName: 'Dana' }),
+    /** @type {any} */ ({
+      surface: slackSurface(/** @type {any} */ ({ client: {}, channelId: 'D1', threadTs: '1.0', messageTs: '1.0' })),
+      client: {},
+      channelId: 'D1',
+      threadTs: '1.0',
+      messageTs: '1.0',
+      userId,
+      userName: 'Dana',
+    }),
   );
 
 /** What Fenix really serves, as the gate checks it. */

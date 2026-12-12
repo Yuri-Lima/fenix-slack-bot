@@ -1,4 +1,5 @@
 import { runFenixAgent } from '../agent/fenix.js';
+import { slackSurface } from '../chat/slack.js';
 import { sessionStore } from '../thread-context/index.js';
 import { maskSecrets } from '../utils/mask-secrets.js';
 import { MAX_FILES_PER_MESSAGE, readSlackFiles } from '../utils/slack.js';
@@ -93,7 +94,8 @@ export async function replyWithAgent({
     .filter(Boolean)
     .join('\n\n');
 
-  const deps = { client, channelId, threadTs, messageTs, userId, userName };
+  const surface = slackSurface({ client, channelId, threadTs, messageTs });
+  const deps = { surface, client, channelId, threadTs, messageTs, userId, userName };
   const {
     responseText,
     sessionId: newSessionId,

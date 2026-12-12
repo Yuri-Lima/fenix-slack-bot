@@ -4,6 +4,7 @@ import { describe, it, mock } from 'node:test';
 process.env.YOUTRACK_API_TOKEN = 'yt-test-token';
 
 // Capture the tools each run hands the SDK; the run itself answers at once
+const { slackSurface } = await import('../../chat/slack.js');
 const sdk = await import('@anthropic-ai/claude-agent-sdk');
 /** @type {any[]} */
 let captured = [];
@@ -81,6 +82,12 @@ describe('youtrack_attach_files', () => {
     };
     const thread = `${Date.now() / 1000}`;
     await runFenixAgent('attach them', undefined, {
+      surface: slackSurface({
+        client: /** @type {any} */ (client),
+        channelId: 'C1',
+        threadTs: thread,
+        messageTs: thread,
+      }),
       client: /** @type {any} */ (client),
       channelId: 'C1',
       threadTs: thread,

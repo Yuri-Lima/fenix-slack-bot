@@ -25,7 +25,10 @@ mock.module('@anthropic-ai/claude-agent-sdk', {
 const { AGENT_TIMEOUT_MESSAGE, THREAD_BUSY_MESSAGE, buildPrompt, runFenixAgent, sinceLastReply, usageFromResult } =
   await import('../../agent/fenix.js');
 
+const { slackSurface } = await import('../../chat/slack.js');
+
 const deps = (thread) => ({
+  surface: slackSurface({ client: /** @type {any} */ ({}), channelId: 'C1', threadTs: thread, messageTs: thread }),
   client: {},
   channelId: 'C1',
   threadTs: thread,

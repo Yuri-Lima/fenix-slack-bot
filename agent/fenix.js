@@ -20,7 +20,7 @@ import {
   notifyApiLimitReached,
   notifyBudgetReached,
 } from '../utils/usage-budget.js';
-import { noModelRun, recordUsage, whereOf } from '../utils/usage-store.js';
+import { noModelRun, recordUsage } from '../utils/usage-store.js';
 import { agentEnv } from './sessions.js';
 import { feedbackStatsTool, listFeedbackTool } from './tools/feedback.js';
 import { createConfirmedIgnoreHostsTool } from './tools/grafana.js';
@@ -292,7 +292,8 @@ const EMOJI_DESCRIPTION =
 
 /**
  * @typedef {Object} FenixDeps
- * @property {import('@slack/web-api').WebClient} client
+ * @property {import('../chat/surface.js').ChatSurface} surface - the conversation the run answers in (chat/surface.js)
+ * @property {import('@slack/web-api').WebClient} client - the Slack workspace: names, owner DMs, Slack-only tools
  * @property {string} channelId
  * @property {string} threadTs
  * @property {string} messageTs
@@ -448,11 +449,7 @@ function createThreadTools(deps) {
       }
 
       try {
-        await deps.client.reactions.add({
-          channel: deps.channelId,
-          timestamp: deps.messageTs,
-          name: emoji_name,
-        });
+        await deps.surface.react(emoji_name);
         return textResult(`Reacted with :${emoji_name}:`);
       } catch (e) {
         const err = /** @type {any} */ (e);
@@ -468,11 +465,7 @@ function createThreadTools(deps) {
     {},
     async () => {
       try {
-        await deps.client.reactions.add({
-          channel: deps.channelId,
-          timestamp: deps.threadTs,
-          name: 'white_check_mark',
-        });
+        await deps.surface.markResolved();
         return textResult('Thread marked as resolved.');
       } catch (e) {
         const err = /** @type {any} */ (e);
@@ -576,7 +569,7 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
         outcome,
         userId: deps.userId,
         userName: deps.userName,
-        where: whereOf(deps.channelId),
+        where: deps.surface.direct ? 'dm' : 'channel',
         startedAt,
       }),
       resumed: Boolean(sessionId),

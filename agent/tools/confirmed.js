@@ -1,4 +1,3 @@
-import { confirmMessage } from '../../listeners/views/confirm-builder.js';
 import { textResult, toolError } from '../../utils/helpers.js';
 import { ACTION_TTL_SEC, dropAction, holdAction } from '../../utils/pending-actions.js';
 
@@ -7,7 +6,8 @@ import { ACTION_TTL_SEC, dropAction, holdAction } from '../../utils/pending-acti
 
 /**
  * @typedef {Object} ConfirmDeps
- * @property {import('@slack/web-api').WebClient} client
+ * @property {import('../../chat/surface.js').ChatSurface} surface - the conversation the run answers in
+ * @property {import('@slack/web-api').WebClient} client - the Slack workspace: names, owner DMs, Slack-only tools
  * @property {string} channelId
  * @property {string} threadTs
  * @property {string} userId - who the agent works for
@@ -60,12 +60,7 @@ export function confirmed(tool, describe, deps, may) {
         });
         if (!held) return textResult('Too many changes are already waiting for this person to confirm.', true);
         try {
-          await deps.client.chat.postMessage({
-            channel: deps.channelId,
-            thread_ts: deps.threadTs,
-            unfurl_links: false,
-            ...confirmMessage(held),
-          });
+          await deps.surface.postConfirm(held);
         } catch (e) {
           dropAction(held.id);
           throw e;

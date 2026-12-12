@@ -24,7 +24,7 @@ const DAY = z.string().regex(/^\d{4}-\d\d-\d\d$/);
  * @returns {import('./confirmed.js').AgentTool[]}
  */
 export function createHolidayTools(deps, may) {
-  if (!deps.channelId.startsWith('D')) return [];
+  if (!deps.surface.direct) return [];
 
   const read = tool(
     'holidays',
@@ -141,7 +141,7 @@ export function createHolidayTools(deps, may) {
  */
 export function createSharedHolidayTools(deps, isOwner) {
   const sharers = () => sharingWith(deps.userId).filter(isOwner);
-  if (!deps.channelId.startsWith('D') || !sharers().length) return [];
+  if (!deps.surface.direct || !sharers().length) return [];
   return [
     tool(
       'shared_holidays',

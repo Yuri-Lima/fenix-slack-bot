@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 process.env.YOUTRACK_API_TOKEN = 'yt-test-token';
 const { createYouTrackWriteTools, myIssuesTool } = await import('../../../agent/tools/youtrack.js');
+const { slackSurface } = await import('../../../chat/slack.js');
 const { handleConfirmDecision } = await import('../../../listeners/actions/confirm-buttons.js');
 const { attachSlackFiles, normalizeIssueId } = await import('../../../integrations/youtrack.js');
 
@@ -39,7 +40,8 @@ const last = (/** @type {any} */ fn) => fn.mock.calls.at(-1)?.arguments[0];
 
 /** A YouTrack tool of a run for `userId`. */
 const toolFor = (/** @type {string} */ name, userId = 'U0ALLOWED', may = (/** @type {string} */ _id) => true) => {
-  const deps = { client, channelId: 'C1', threadTs: '1.0', userId, userName: 'Dana' };
+  const surface = slackSurface(/** @type {any} */ ({ client, channelId: 'C1', threadTs: '1.0', messageTs: '1.0' }));
+  const deps = { surface, client, channelId: 'C1', threadTs: '1.0', userId, userName: 'Dana' };
   return /** @type {any} */ (createYouTrackWriteTools(/** @type {any} */ (deps), may).find((t) => t.name === name));
 };
 /** Click a button of the confirmation posted last. */
