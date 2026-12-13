@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { clip, errorText, formatBytes, formatDuration, percent, toolError } from '../../utils/helpers.js';
+import { clip, errorText, formatBytes, formatDuration, percent, testLabels, toolError } from '../../utils/helpers.js';
 
 describe('errorText', () => {
   it('prefers a Slack API error code, then the message, then the value as text', () => {
@@ -40,5 +40,12 @@ describe('number helpers', () => {
       [formatDuration(45), formatDuration(600), formatDuration(9000)],
       ['45 s', '10 min', '2.5 h'],
     );
+  });
+});
+
+describe('testLabels', () => {
+  it('uses the short name unless two tests share it', () => {
+    const labels = testLabels(['a.cy.ts: Suite A: saves', 'b.cy.ts: Suite B: saves', 'c.cy.ts: Suite C: loads']);
+    assert.deepStrictEqual([...labels.values()], ['a.cy.ts: Suite A: saves', 'b.cy.ts: Suite B: saves', 'loads']);
   });
 });

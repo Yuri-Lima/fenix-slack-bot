@@ -68,6 +68,27 @@ export function shortTestName(name) {
 }
 
 /**
+ * How to show each of several test names in one list: the short name, or the full name where two tests share a
+ * short name, so they can be told apart.
+ * @param {string[]} names
+ * @returns {Map<string, string>} full name → label
+ */
+export function testLabels(names) {
+  const unique = [...new Set(names)];
+  const shared = new Map();
+  for (const name of unique) {
+    const short = shortTestName(name);
+    shared.set(short, (shared.get(short) || 0) + 1);
+  }
+  return new Map(
+    unique.map((name) => {
+      const short = shortTestName(name);
+      return [name, shared.get(short) > 1 ? name : short];
+    }),
+  );
+}
+
+/**
  * Return an overflow suffix line when `total` exceeds `shown`.
  * @param {number} total
  * @param {number} shown

@@ -9,7 +9,7 @@ import {
   MAX_HISTORY_RUNS,
 } from '../../integrations/test-history.js';
 import { getRecentFailures, searchTests } from '../../utils/flaky-store.js';
-import { andMore, shortTestName, textResult, toolError } from '../../utils/helpers.js';
+import { andMore, shortTestName, testLabels, textResult, toolError } from '../../utils/helpers.js';
 import { dayLabel, utcDay } from '../../utils/time.js';
 import { EXAMPLE_CONFIG, KEY_CONFIGS_HINT } from './teamcity.js';
 
@@ -68,7 +68,8 @@ export const flakyTestsTool = tool(
         .map(([name]) => name);
       const histories = await Promise.all(candidates.map((name) => getTestHistory(name, config_id, historyCount)));
 
-      /** @type {Array<{ shortName: string, pct: number, passes: number, failures: number, total: number }>} */
+      const labels = testLabels(candidates);
+      /** @type {Array<{ label: string, pct: number, passes: number, failures: number, total: number }>} */
       const results = [];
       let broken = 0;
       candidates.forEach((name, i) => {
@@ -76,7 +77,7 @@ export const flakyTestsTool = tool(
         const classification = classifyTest(hist.rate, hist.total);
         if (classification === 'broken') broken++;
         if (classification !== 'flaky') return;
-        results.push({ shortName: shortTestName(name), pct: Math.round(hist.rate * 100), ...hist });
+        results.push({ label: labels.get(name) ?? name, pct: Math.round(hist.rate * 100), ...hist });
       });
       results.sort((a, b) => b.pct - a.pct);
 
@@ -91,7 +92,7 @@ export const flakyTestsTool = tool(
         `**${results.length} flaky test(s) in \`${config_id}\`** (${candidates.length} recently failing tests checked, up to ${historyCount} runs each):\n`,
       ];
       for (const r of results.slice(0, 15)) {
-        lines.push(`${failRateBar(r.pct)} **${r.pct}%** fail rate \`${r.shortName}\``);
+        lines.push(`${failRateBar(r.pct)} **${r.pct}%** fail rate \`${r.label}\``);
         lines.push(`  _${r.failures}F / ${r.passes}P out of ${r.total} runs_`);
       }
       const more = andMore(results.length, 15);
@@ -122,8 +123,9 @@ export const flakyTrendsTool = tool(
       }
 
       const histories = await Promise.all(candidates.map((c) => getTestHistory(c.name, config_id, MAX_HISTORY_RUNS)));
+      const labels = testLabels(candidates.map((c) => c.name));
       const worsening = candidates
-        .map((c, i) => ({ shortName: c.shortName, ...compareWindows(histories[i].runs, days) }))
+        .map((c, i) => ({ label: labels.get(c.name) ?? c.name, ...compareWindows(histories[i].runs, days) }))
         .filter((t) => t.recentRuns >= 2 && t.olderRuns >= 2 && t.delta > WORSENING_DELTA)
         .sort((a, b) => b.delta - a.delta);
 
@@ -138,7 +140,7 @@ export const flakyTrendsTool = tool(
         const oldPct = Math.round(t.olderRate * 100);
         const newPct = Math.round(t.recentRate * 100);
         const deltaPct = Math.round(t.delta * 100);
-        lines.push(`:chart_with_upwards_trend: \`${t.shortName}\``);
+        lines.push(`:chart_with_upwards_trend: \`${t.label}\``);
         lines.push(`  ${oldPct}% :arrow_right: ${newPct}% (+${deltaPct}pp, ${t.recentRuns} recent runs)`);
       }
       const more = andMore(worsening.length, 10);
@@ -153,7 +155,8 @@ export const flakyTrendsTool = tool(
 export const testTimelineTool = tool(
   'teamcity_test_timeline',
   'Show the pass/fail timeline for a specific test. Use this to answer "when did test X start failing?" ' +
-    'or "what is the history of this test?". Partial names are matched against tests that have failed before.',
+    'or "what is the history of this test?". Partial names are matched against tests that have failed before; ' +
+    'when several match, pass the full name it lists.',
   {
     config_id: z.string().describe(`Build configuration ID, e.g. '${EXAMPLE_CONFIG}'.`),
     test_name: z.string().describe('Full or partial test name to look up.'),
@@ -174,13 +177,16 @@ export const testTimelineTool = tool(
  */
 async function testTimeline(config_id, test_name) {
   const matches = searchTests(config_id, test_name);
-  const exact = matches.find((m) => m.name === test_name);
+  const sameShort = matches.filter((m) => shortTestName(m.name) === test_name);
+  const exact = matches.find((m) => m.name === test_name) ?? (sameShort.length === 1 ? sameShort[0] : undefined);
   if (!exact && matches.length > 1) {
+    const shown = matches.slice(0, 10);
+    const labels = testLabels(shown.map((m) => m.name));
     const lines = [`Multiple matches for "${test_name}":\n`];
-    for (const m of matches.slice(0, 10)) {
-      lines.push(`- \`${m.shortName}\` (${m.failures} logged failures)`);
+    for (const m of shown) {
+      lines.push(`- \`${labels.get(m.name) ?? m.name}\` (${m.failures} logged failures)`);
     }
-    lines.push('\nUse a more specific name to see the full timeline.');
+    lines.push('\nPass one of these names to see its timeline.');
     return textResult(lines.join('\n'));
   }
   const name = exact?.name || matches[0]?.name || test_name;
