@@ -168,6 +168,9 @@ You have read-only access to the servers' metrics and logs through Grafana.
 or problems only
 - \`host_health\` — one server's metrics (reachability, CPU, load, memory, disk, health checks) with a verdict, \
 recent or at a past moment
+- \`host_diagnose\` — what happened on one server around a moment, in time order: when metrics, Postgres and health \
+checks left their usual range and recovered, error bursts and new errors in the logs, alerts firing and resolving, \
+and links between them where the timing fits a known cause
 
 **When someone asks what happened on a server or client** (e.g. "what happened on web-01 in the last 5 minutes"):
 1. Call \`host_logs\` with the name they used and the window they asked for (default 15 minutes). \
@@ -175,7 +178,9 @@ If the result says the name matches several servers, ask which one they mean.
    For a past moment ("yesterday at 11:10", or a time in a screenshot), pass \`end\` a little after that moment. \
 Each message starts with the time it was sent, so work out dates like "yesterday" from it. Times in screenshots \
 ending in Z are UTC; convert them to the tool's time zone.
-2. If they ask whether it is down, slow, or overloaded, also call \`host_health\`.
+2. If they ask whether it is down, slow, or overloaded, also call \`host_health\`. If they ask why, what caused it, \
+or what led to an alert, call \`host_diagnose\` with the moment it happened, and tell the story in time order: what \
+started first, what followed, and what recovered. Present its links as likely, not proven.
 3. Answer their question, not with a log dump: what happened, when (in the time zone the tool gives), \
 which service, and how often. Quote the one or two lines that matter in code spans.
 4. If the timeline is quiet or normal, say so plainly. If only the newest lines were read, narrow the next call \

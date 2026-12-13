@@ -47,7 +47,7 @@ export function alertKind(title) {
 /** The application the servers run (config.grafana.app). */
 const APP = config.grafana.app;
 /** Its health metrics, as a regex on the metric name. */
-const HEALTH_METRIC = `${escapeRegExp(APP.healthMetricPrefix ?? '')}.*${escapeRegExp(APP.healthMetricSuffix)}`;
+export const HEALTH_METRIC = `${escapeRegExp(APP.healthMetricPrefix ?? '')}.*${escapeRegExp(APP.healthMetricSuffix)}`;
 
 /** What alerts and the health exporter's `instance` add to a server's name. */
 const HEALTH_EXPORTER_SUFFIX = '-health-exporter';
@@ -365,7 +365,7 @@ export async function collectHostEvidence(host, { start, end }) {
  * @param {Record<string, string>} metric
  * @returns {string}
  */
-function checkName(metric) {
+export function checkName(metric) {
   const name = metric.__name__ || '';
   const prefix = APP.healthMetricPrefix ?? '';
   const suffix = APP.healthMetricSuffix;
@@ -413,7 +413,7 @@ export async function lastSeenWithin(host, days) {
 }
 
 /** Above these, a value is worth reporting in an on-demand check (alerts already decided that for themselves). */
-const NOTABLE = { loadPerCpu: 1, memUsedPct: 85, swapGrowthMb: 100, diskUsedPct: 80, diskDaysToFull: 14 };
+export const NOTABLE = { loadPerCpu: 1, memUsedPct: 85, swapGrowthMb: 100, diskUsedPct: 80, diskDaysToFull: 14 };
 
 /**
  * Which verdict kinds are worth reporting when nobody asked about a specific

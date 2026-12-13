@@ -19,10 +19,13 @@ mock.module('../../../integrations/grafana.js', {
     lokiInstant: async () => [],
     promQuery: async () => [],
     promRange: async () => [],
+    alertAnnotations: async () => [],
   },
 });
 const { config, resolvePath } = await import('../../../config.js');
-const { createIgnoreHostsTool, hostLogsTool, ignoreEnd } = await import('../../../agent/tools/grafana.js');
+const { createIgnoreHostsTool, hostDiagnoseTool, hostLogsTool, ignoreEnd } = await import(
+  '../../../agent/tools/grafana.js'
+);
 const { ignoredBy } = await import('../../../integrations/host-health.js');
 const { endLabel } = await import('../../../utils/time.js');
 const { addIgnorePart, addedIgnoreParts, removeIgnorePart } = await import('../../../utils/ignore-hosts-store.js');
@@ -203,5 +206,12 @@ describe('grafana_ignore_hosts with an exact name', () => {
   it('allows an exact name that no server sends logs under yet', async () => {
     const r = await run({ action: 'add', part: 'new-box', exact: true });
     assert.match(r.text, /No server sending logs right now has exactly this name; it applies if one appears\./);
+  });
+});
+
+describe('host_diagnose', () => {
+  it('does not analyse an excluded server, and spends no query on it', async () => {
+    const r = await hostDiagnoseTool.handler({ host: 'shop-test.acme' }, {});
+    assert.match(r.content[0].text, /is not analysed/);
   });
 });

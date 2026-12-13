@@ -130,6 +130,7 @@ export const TOOL_POLICY = Object.freeze({
   repo_read_file: READ,
   repo_recent_commits: READ,
   repo_search_code: READ,
+  host_diagnose: READ,
   host_health: READ,
   host_logs: READ,
   youtrack_get_issue: READ,

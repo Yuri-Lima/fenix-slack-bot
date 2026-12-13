@@ -9,7 +9,7 @@ import { firstValue, instance, q } from './promql.js';
 // no Postgres evidence; their health answer simply has no Postgres part.
 
 /** Above these, a Postgres value is worth a verdict. */
-const PG_NOTABLE = {
+export const PG_NOTABLE = {
   /** Share of the usable connections in use at the peak (watch, action). */
   connectionsPct: 80,
   connectionsActionPct: 90,

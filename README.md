@@ -251,6 +251,7 @@ stamped with its send time so "yesterday" resolves):
   limit (90% needs action), a transaction open for 5 minutes (30 needs action), new deadlocks, a table whose dead
   rows are 100,000 and a fifth of its rows, a replica 60 s behind, or a database the exporter cannot reach. A server
   whose exporter does not answer says so in one line; one without the exporter has no Postgres part.
+- **`host_diagnose`** answers *why*: one time-ordered timeline around a moment (by default 2 hours before to 30 minutes after), where each metric (CPU, iowait, load, memory, swap, disk, Postgres connections, long transactions, locks, deadlocks, health checks) is compared with the hour before, plus error bursts, error patterns new in the window, and the server's Grafana alerts firing and resolving. Where one event started shortly before another it is known to cause (memory before swapping, a long transaction before full connections), it says so, as timing rather than proof. Rule-based: no tokens.
 
 Files attached to a DM or a mention are read with the question, up to 4 per message, downloaded with the
 `files:read` scope and type checked from their bytes: screenshots (PNG, JPEG, GIF, WebP, up to 5 MB), PDFs (up to
@@ -592,7 +593,7 @@ cp fenix.config.example.json fenix.config.json
 | `grafana.url` / `grafana.botId` | Grafana base URL and the Slack bot ID of the Grafana app, whose alert posts trigger the analysis. |
 | `grafana.prometheusUid` / `grafana.lokiUid` | Data source UIDs for metrics and logs. |
 | `grafana.replyMode` | `dm` (default) sends analyses to `adminDmChannel` as a preview, `thread` replies under the alert, `off` disables it. |
-| `grafana.ignoreHosts` | Parts of server names Fenix never analyses, case-insensitive (e.g. `["test"]`): their alerts get no reply and `host_logs` / `host_health` decline them. Default none. Owners can add more by asking (see *Excluding servers*). |
+| `grafana.ignoreHosts` | Parts of server names Fenix never analyses, case-insensitive (e.g. `["test"]`): their alerts get no reply and `host_logs` / `host_health` / `host_diagnose` decline them. Default none. Owners can add more by asking (see *Excluding servers*). |
 | `grafana.postgresJob` | Prometheus job of postgres_exporter (default `postgres-exporter`), used to tell a server whose exporter is down from one without it. |
 | `grafana.app` | The application on the servers, as analyses name it: `name`, the `container` to restart when it hangs, and its health exporter's metrics (`healthMetricPrefix` / `healthMetricSuffix`, e.g. `acme_` / `_from_py`; no prefix, no health checks read). |
 | `grafana.hostProvider` | Where the servers are hosted, named in next steps ("Check the server in the ExampleCloud console"). |

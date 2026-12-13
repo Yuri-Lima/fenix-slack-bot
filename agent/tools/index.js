@@ -1,7 +1,7 @@
 import { checkedTool } from '../../utils/content-check.js';
 import { flakyTestsTool, flakyTrendsTool, testTimelineTool } from './flaky-tracker.js';
 import { listFilesTool, readFileTool, recentCommitsTool, searchCodeTool } from './gitlab.js';
-import { hostHealthTool, hostLogsTool } from './grafana.js';
+import { hostDiagnoseTool, hostHealthTool, hostLogsTool } from './grafana.js';
 import {
   createSlackChannelsTool,
   createSlackEditMessageTool,
@@ -33,6 +33,7 @@ export const READ_TOOLS = [
   getBuildFailuresTool,
   getIssueTool,
   getTestDetailTool,
+  hostDiagnoseTool,
   hostHealthTool,
   hostLogsTool,
   listBuildConfigsTool,

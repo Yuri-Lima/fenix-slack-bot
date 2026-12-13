@@ -19,6 +19,7 @@ import {
   VERDICT_STATUS,
 } from '../../integrations/host-health.js';
 import { formatHostLogs, MAX_LOG_MINUTES, readHostLogs, resolveLogHost } from '../../integrations/host-logs.js';
+import { collectHostTimeline, timelineText } from '../../integrations/host-timeline.js';
 import { collectPostgresEvidence, postgresLine, postgresVerdicts } from '../../integrations/postgres-health.js';
 import { END_FORMS, parseEnd } from '../../utils/expiry.js';
 import { clip, settle, textResult, toolError } from '../../utils/helpers.js';
@@ -53,6 +54,20 @@ function windowEnd(end) {
   return { sec: Math.min(sec, now) };
 }
 
+/**
+ * The answer for a server that sent no host metrics in the window: since when it is silent, or that the name is unknown.
+ * @param {string} host
+ */
+async function unreachable(host) {
+  const lastSeen = await lastSeenWithin(host, LOOKBACK_DAYS);
+  return lastSeen
+    ? textResult(
+        `${host} is unreachable: no host metrics since ${dayLabel(lastSeen)} ${clock(lastSeen)} (${config.timeZone}). ` +
+          `${MACHINE_NEXT_STEP}.`,
+      )
+    : textResult(`No metrics for "${host}" in the last ${LOOKBACK_DAYS} days. Check the server name.`, true);
+}
+
 /** Strip Slack emoji codes and markup so the text reads well outside Slack too. */
 const plain = (/** @type {string} */ s) => s.replace(/:[a-z_]+: /g, '').replace(/\*/g, '');
 
@@ -78,15 +93,7 @@ export const hostHealthTool = tool(
         collectHostEvidence(host, { start, end: until.sec }),
         settle(collectPostgresEvidence(host, { start, end: until.sec })),
       ]);
-      if (evidence.reachability.nodeLastSeen === null && evidence.cpus === null) {
-        const lastSeen = await lastSeenWithin(host, LOOKBACK_DAYS);
-        return lastSeen
-          ? textResult(
-              `${host} is unreachable: no host metrics since ${dayLabel(lastSeen)} ${clock(lastSeen)} (${config.timeZone}). ` +
-                `${MACHINE_NEXT_STEP}.`,
-            )
-          : textResult(`No metrics for "${host}" in the last ${LOOKBACK_DAYS} days. Check the server name.`, true);
-      }
+      if (evidence.reachability.nodeLastSeen === null && evidence.cpus === null) return await unreachable(host);
       // Only what crosses a threshold; normal values show up in the metric lines below
       const verdicts = [
         ...new Map(
@@ -112,6 +119,37 @@ export const hostHealthTool = tool(
       return textResult(lines.join('\n'));
     } catch (e) {
       return toolError('Host health failed', e);
+    }
+  },
+);
+
+export const hostDiagnoseTool = tool(
+  'host_diagnose',
+  'What happened on one server around a moment, in time order: when each metric (CPU, iowait, load, memory, swap, ' +
+    `disk, Postgres connections, long transactions, locks, deadlocks, ${config.grafana.app.name} health checks) left ` +
+    'its usual range compared with the hour before, peaked and recovered; error bursts and new error patterns in the ' +
+    'logs; Grafana alerts firing and resolving; and links between them where the timing fits a known cause. ' +
+    'Use for "why did <server> go down / get slow at 10:40?", "what led to this alert?", or a root cause.',
+  {
+    host: z.string().describe("Server name as it appears in alerts and Grafana, e.g. 'web-01'."),
+    time: z
+      .string()
+      .optional()
+      .describe(`The moment to explain, "YYYY-MM-DD HH:MM" in ${config.timeZone} (default: now).`),
+    before: z.number().min(15).max(360).optional().describe('Minutes before the moment to look at (default 120).'),
+    after: z.number().min(0).max(120).optional().describe('Minutes after the moment to look at (default 30).'),
+  },
+  async ({ host, time, before = 120, after = 30 }) => {
+    if (ignoredBy(host)) return textResult(ignoredHostMessage(host));
+    const moment = windowEnd(time);
+    if ('error' in moment) return textResult(moment.error, true);
+    try {
+      const end = Math.min(moment.sec + after * 60, nowSec());
+      const timeline = await collectHostTimeline(host, { start: moment.sec - before * 60, end });
+      if (!timeline.reachable) return await unreachable(host);
+      return textResult(timelineText(timeline));
+    } catch (e) {
+      return toolError('Host diagnosis failed', e);
     }
   },
 );

@@ -105,6 +105,25 @@ export async function lokiInstant(expr, atSec) {
 }
 
 /**
+ * A Grafana alert rule changing state, as its annotation records it. `text` starts with the rule name and its labels in
+ * braces ("High Memory Usage {alertname=…, instance=web-01, …} - A=90.1, C=1").
+ * @typedef {{ alertName: string, prevState: string, newState: string, time: number, text: string }} AlertAnnotation
+ */
+
+/**
+ * Alert state changes in a time range (every rule, every host), newest first, at most `limit`.
+ * @param {number} startSec
+ * @param {number} endSec
+ * @param {number} limit
+ * @returns {Promise<AlertAnnotation[]>}
+ */
+export async function alertAnnotations(startSec, endSec, limit) {
+  const params = { type: 'alert', from: String(startSec * 1000), to: String(endSec * 1000), limit: String(limit) };
+  const body = await grafanaGet(`/api/annotations?${new URLSearchParams(params)}`);
+  return Array.isArray(body) ? body : [];
+}
+
+/**
  * Values of a Loki label (e.g. every `host` that sent logs) within a time range.
  * @param {string} label
  * @param {number} startSec
