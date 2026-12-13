@@ -12,7 +12,8 @@ const { createSlackMcpTools, READ_ONLY_TOOLS } = await import('../../agent/tools
 const { registerListeners } = await import('../../listeners/index.js');
 const { isChecked } = await import('../../utils/content-check.js');
 const { saveSettings, shareHolidays } = await import('../../utils/holiday-store.js');
-const { LISTENER_POLICY, policyErrors, TOOL_POLICY } = await import('../../utils/safety-gate.js');
+const { MCP_ROUTES } = await import('../../mcp/server.js');
+const { LISTENER_POLICY, policyErrors, ROUTE_POLICY, TOOL_POLICY } = await import('../../utils/safety-gate.js');
 
 before(() => {
   saveSettings('U0OWNER', { daysPerYear: 28, region: 'ES-AS' });
@@ -65,6 +66,7 @@ async function served() {
   const slack = createSlackMcpTools(/** @type {any} */ ({}));
   return {
     listeners: await registeredListeners(),
+    routes: MCP_ROUTES,
     agent: { owner: toolsFor('U0OWNER'), allowed: toolsFor('U0ALLOWED'), reader: toolsFor('U0READER') },
     mcpReadOnly: [...READ_ONLY_TOOLS, ...slack.readOnly],
     mcpSend: slack.send(),
@@ -130,8 +132,26 @@ describe('the safety gate policy table', () => {
     assert.deepStrictEqual(errors, ['tool youtrack_get_issue: the policy says label, but its results are not checked']);
   });
 
+  it('names an MCP route without a policy, and one whose sign-in disagrees with its policy', async () => {
+    const real = await served();
+    const errors = policyErrors({
+      ...real,
+      routes: [
+        ...real.routes
+          .filter((r) => r.name !== 'health')
+          .map((r) => (r.name === 'uploads' ? { ...r, auth: false } : r)),
+        { name: 'debug', auth: false },
+      ],
+    });
+    assert.deepStrictEqual(errors.sort(), [
+      'route debug has no policy',
+      'route health has a policy but is not served',
+      'route uploads: the policy says mcp, but it does not need a sign-in',
+    ]);
+  });
+
   it('never lets anyone or a bot change something directly', () => {
-    for (const table of [LISTENER_POLICY, TOOL_POLICY]) {
+    for (const table of [LISTENER_POLICY, TOOL_POLICY, ROUTE_POLICY]) {
       for (const [name, p] of Object.entries(table)) {
         if (p.changes === 'direct') {
           assert.ok(!p.who.includes('anyone') && !p.who.includes('bot'), `${name} changes things directly for anyone`);

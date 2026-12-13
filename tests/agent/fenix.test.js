@@ -141,15 +141,15 @@ describe('buildPrompt', () => {
     );
   });
 
-  it('sends images first, then the stamped text, as one user message', async () => {
-    const prompt = buildPrompt('see this', [{ name: 'a.png', kind: 'image', mediaType: 'image/png', data: 'AAAA' }], {
-      nowSec: now,
-    });
+  it('sends images first, each after a line with its name and safety note, then the stamped text', async () => {
+    const shared = { name: 'a.png', kind: 'image', mediaType: 'image/png', data: 'AAAA', safety: 'Shared in Slack.' };
+    const prompt = buildPrompt('see this', [/** @type {any} */ (shared)], { nowSec: now });
     assert.notStrictEqual(typeof prompt, 'string');
     const messages = [];
     for await (const m of /** @type {AsyncIterable<any>} */ (prompt)) messages.push(m);
     assert.strictEqual(messages.length, 1);
-    const [image, text] = messages[0].message.content;
+    const [name, image, text] = messages[0].message.content;
+    assert.deepStrictEqual(name, { type: 'text', text: '[Image a.png. Shared in Slack.]' });
     assert.deepStrictEqual(image, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } });
     assert.deepStrictEqual(text, { type: 'text', text: '[Sent Tue, 17 Nov 2026, 17:05 UTC]\nsee this' });
   });

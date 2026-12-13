@@ -1,22 +1,16 @@
-import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
-import { ANTHROPIC_CLIENT_OPTIONS } from '../integrations/http.js';
 import { instructionSigns, labelLine, withoutHidden } from '../utils/content-check.js';
 import { LANGUAGES } from '../utils/translate-prefs.js';
+import { SMALL_MODEL, smallModel, smallModelTokens } from './small-model.js';
 
 // Translates Slack messages with one small model call (no agent, no tools). For the messages Fenix notices, the
 // model also decides which are German (the code only skips the ones that are clearly not, see mightBeGerman); for
 // the Translate message shortcut it translates from any language.
 
-/** Fast, low-cost model: translation needs no reasoning, so thinking is off. */
-export const TRANSLATE_MODEL = 'claude-haiku-5-5';
-/** USD per million tokens for TRANSLATE_MODEL (prompts of 100K tokens or fewer; a batch is far below that). */
-const PRICE_PER_MTOK = { input: 0.1, output: 0.5 };
+/** The model that translates, for the usage log: translation needs no reasoning. */
+export const TRANSLATE_MODEL = SMALL_MODEL;
 const MAX_OUTPUT_TOKENS = 8000;
-
-/** @type {Anthropic | null} */
-let client = null;
 
 /**
  * @typedef {Object} MessageToTranslate
@@ -109,8 +103,7 @@ const bareText = (text) =>
  */
 export async function translateMessages(messages, language, { anyLanguage = false } = {}) {
   const started = Date.now();
-  client ??= new Anthropic(ANTHROPIC_CLIENT_OPTIONS);
-  const response = await client.messages.parse({
+  const response = await smallModel().messages.parse({
     model: TRANSLATE_MODEL,
     max_tokens: MAX_OUTPUT_TOKENS,
     thinking: { type: 'disabled' },
@@ -132,20 +125,7 @@ export async function translateMessages(messages, language, { anyLanguage = fals
       translations[m.index] = translation;
     }
   }
-  // No prompt caching: the system prompt is below the smallest cacheable prompt
-  const input = response.usage.input_tokens;
-  const output = response.usage.output_tokens;
-  return {
-    translations,
-    tokens: {
-      input,
-      output,
-      cacheRead: 0,
-      cacheWrite: 0,
-      costUsd: (input * PRICE_PER_MTOK.input + output * PRICE_PER_MTOK.output) / 1e6,
-    },
-    durationMs: Date.now() - started,
-  };
+  return { translations, tokens: smallModelTokens(response.usage), durationMs: Date.now() - started };
 }
 
 /** Words that appear in nearly every German sentence and in almost no English or Portuguese one. */

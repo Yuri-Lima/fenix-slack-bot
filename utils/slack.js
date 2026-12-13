@@ -267,6 +267,7 @@ const MB = 1024 * 1024;
  * @property {string} mediaType
  * @property {string} data - base64 for images and PDFs, the text itself for text
  * @property {string} [note] - what was left out, e.g. the start of a long log
+ * @property {string} [safety] - for images and PDFs, what the file check found (agent/file-scan.js)
  */
 
 /**

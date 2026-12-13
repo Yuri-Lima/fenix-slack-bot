@@ -268,6 +268,43 @@ export function proxiedAddress(req) {
   return [...groups(head), ...Array(Math.max(zeros, 0)).fill('0'), ...groups(tail)].slice(0, 4).join(':');
 }
 
+/** @typedef {'health' | 'resourceMetadata' | 'authServerMetadata' | 'register' | 'authorize' | 'authorizeStatus' | 'token' | 'uploads' | 'mcp'} RouteName */
+
+/**
+ * One HTTP route of the endpoint. ROUTE_POLICY in utils/safety-gate.js says what each may do, and policyErrors()
+ * checks the two agree, so a new route needs a policy.
+ * @typedef {Object} McpRoute
+ * @property {RouteName} name
+ * @property {(mcpPath: string) => string[]} paths - the paths it answers, given config.mcp.path
+ * @property {string[]} [methods] - the methods it takes (any when left out); others get 405
+ * @property {boolean} auth - whether the caller must sign in (identifyCaller()) before it runs
+ * @property {boolean} oauth - whether it exists only when OAuth sign-in is on (mcp.publicUrl)
+ */
+
+/**
+ * What a route does, given the request; it may return detail for the request log (never tokens or the query string).
+ * `caller` is set for routes with `auth`.
+ * @typedef {(request: { req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, url: URL, caller: import('./clients.js').McpCaller }) => Promise<string | void> | string | void} RouteHandler
+ */
+
+/** Every HTTP route of the endpoint, in the order they are matched. @type {readonly McpRoute[]} */
+export const MCP_ROUTES = Object.freeze([
+  { name: 'health', paths: () => ['/healthz'], auth: false, oauth: false },
+  {
+    name: 'resourceMetadata',
+    paths: (mcpPath) => ['/.well-known/oauth-protected-resource', `/.well-known/oauth-protected-resource${mcpPath}`],
+    auth: false,
+    oauth: true,
+  },
+  { name: 'authServerMetadata', paths: () => ['/.well-known/oauth-authorization-server'], auth: false, oauth: true },
+  { name: 'register', paths: () => ['/register'], methods: ['POST'], auth: false, oauth: true },
+  { name: 'authorize', paths: () => ['/authorize'], methods: ['GET'], auth: false, oauth: true },
+  { name: 'authorizeStatus', paths: () => ['/authorize/status'], methods: ['GET'], auth: false, oauth: true },
+  { name: 'token', paths: () => ['/token'], methods: ['POST'], auth: false, oauth: true },
+  { name: 'uploads', paths: () => ['/uploads'], methods: ['POST', 'PUT'], auth: true, oauth: false },
+  { name: 'mcp', paths: (mcpPath) => [mcpPath], methods: ['POST'], auth: true, oauth: false },
+]);
+
 /**
  * Start the HTTP endpoint when enabled in config. Refuses to start without a token.
  * Serves the MCP endpoint plus, when mcp.publicUrl is set, the OAuth endpoints
@@ -290,116 +327,62 @@ export function startMcpServer(logger, slack) {
   const slackTools = slack ? createSlackMcpTools(slack) : null;
   const uploadBase = publicUrl || `http://${host}:${port}`;
 
-  const http = createServer(async (req, res) => {
-    // A request target that is no path ("//") is answered too, not left to fail outside the try below
-    const target = req.url || '/';
-    const url = new URL(URL.canParse(target, 'http://localhost') ? target : '/', 'http://localhost');
-    const { pathname } = url;
-    const started = Date.now();
-    /** Extra detail for the request log (client id, error code); never tokens or the query string. */
-    let detail = '';
-    res.on('finish', () => {
-      if (QUIET_PATHS.has(pathname)) return;
-      logger.info(
-        `MCP ${req.method} ${logSafe(pathname)} ${res.statusCode} ${Date.now() - started}ms ua="${logSafe(req.headers['user-agent'])}"${detail}`,
-      );
-    });
-    try {
-      if (pathname === '/healthz') {
-        res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok');
+  /** What each route does; MCP_ROUTES says where and for whom. @type {Record<RouteName, RouteHandler>} */
+  const handlers = {
+    health: ({ res }) => {
+      res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok');
+    },
+    resourceMetadata: ({ res }) => sendJson(res, 200, protectedResourceMetadata()),
+    authServerMetadata: ({ res }) => sendJson(res, 200, authorizationServerMetadata()),
+    register: async ({ req, res }) => {
+      const r = registerClient(JSON.parse((await readBody(req)) || '{}'), proxiedAddress(req));
+      sendJson(res, r.status, r.body);
+      return oauthErrorDetail(r.body);
+    },
+    authorize: async ({ req, res, url }) => {
+      const r = await startAuthorization(url.searchParams, { address: proxiedAddress(req) });
+      if (!r.ok) {
+        if (r.redirect) res.writeHead(302, { Location: r.redirect }).end();
+        else res.writeHead(r.status, { 'Content-Type': 'text/plain' }).end(r.error);
+      } else {
+        res
+          .writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+          .end(waitingPage(r.request));
+      }
+      return ` client="${logSafe(url.searchParams.get('client_id'))}"${r.ok ? '' : ` error="${logSafe(r.error)}"`}`;
+    },
+    authorizeStatus: ({ res, url }) => sendJson(res, 200, authorizationOutcome(url.searchParams.get('id') || '')),
+    token: async ({ req, res }) => {
+      const raw = await readBody(req);
+      const form = String(req.headers['content-type']).includes('application/json')
+        ? new URLSearchParams(JSON.parse(raw || '{}'))
+        : new URLSearchParams(raw);
+      const r = exchangeToken(form, req.headers.authorization);
+      sendJson(res, r.status, r.body);
+      return ` grant=${logSafe(form.get('grant_type'))}${oauthErrorDetail(r.body)}`;
+    },
+    // Files for slack_send_message (images, videos, PDFs, text): the client uploads the bytes here (POST, or PUT as
+    // `curl -T` sends), then passes the upload_id. The file streams to disk, never into memory.
+    uploads: async ({ req, res, url, caller }) => {
+      if (!caller.scopes.includes('send')) {
+        sendJson(res, 403, { error: 'This connection cannot send messages, so it cannot upload files.' });
         return;
       }
-
-      if (oauth) {
-        if (
-          pathname === '/.well-known/oauth-protected-resource' ||
-          pathname === `/.well-known/oauth-protected-resource${path}`
-        ) {
-          sendJson(res, 200, protectedResourceMetadata());
-          return;
-        }
-        if (pathname === '/.well-known/oauth-authorization-server') {
-          sendJson(res, 200, authorizationServerMetadata());
-          return;
-        }
-        if (pathname === '/register' && req.method === 'POST') {
-          const r = registerClient(JSON.parse((await readBody(req)) || '{}'), proxiedAddress(req));
-          detail = oauthErrorDetail(r.body);
-          sendJson(res, r.status, r.body);
-          return;
-        }
-        if (pathname === '/authorize' && req.method === 'GET') {
-          const r = await startAuthorization(url.searchParams, { address: proxiedAddress(req) });
-          detail = ` client="${logSafe(url.searchParams.get('client_id'))}"${r.ok ? '' : ` error="${logSafe(r.error)}"`}`;
-          if (!r.ok) {
-            if (r.redirect) res.writeHead(302, { Location: r.redirect }).end();
-            else res.writeHead(r.status, { 'Content-Type': 'text/plain' }).end(r.error);
-            return;
-          }
-          res
-            .writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
-            .end(waitingPage(r.request));
-          return;
-        }
-        if (pathname === '/authorize/status' && req.method === 'GET') {
-          sendJson(res, 200, authorizationOutcome(url.searchParams.get('id') || ''));
-          return;
-        }
-        if (pathname === '/token' && req.method === 'POST') {
-          const raw = await readBody(req);
-          const form = String(req.headers['content-type']).includes('application/json')
-            ? new URLSearchParams(JSON.parse(raw || '{}'))
-            : new URLSearchParams(raw);
-          const r = exchangeToken(form, req.headers.authorization);
-          detail = ` grant=${logSafe(form.get('grant_type'))}${oauthErrorDetail(r.body)}`;
-          sendJson(res, r.status, r.body);
-          return;
-        }
-      }
-
-      // Files for slack_send_message (images, videos, PDFs, text): the client uploads the bytes here (POST, or PUT as
-      // `curl -T` sends), then passes the upload_id. The file streams to disk, never into memory.
-      if (pathname === '/uploads' && (req.method === 'POST' || req.method === 'PUT')) {
-        const caller = identifyCaller(req.headers.authorization || '', token, oauth);
-        if (!caller) {
-          res.writeHead(401, { 'WWW-Authenticate': challenge }).end();
-          return;
-        }
-        detail = ` client=${caller.name}`;
-        if (!caller.scopes.includes('send')) {
-          sendJson(res, 403, { error: 'This connection cannot send messages, so it cannot upload files.' });
-          return;
-        }
-        const r = await storeUploadStream(caller.name, req, url.searchParams.get('filename'));
-        if (!r.ok) {
-          sendJson(res, r.status, { error: r.error });
-          return;
-        }
-        sendJson(res, 201, {
-          upload_id: r.upload.id,
-          filename: r.upload.filename,
-          kind: r.upload.kind,
-          bytes: r.upload.size,
-          expires_in: UPLOAD_TTL_SEC,
-        });
+      const r = await storeUploadStream(caller.name, req, url.searchParams.get('filename'));
+      if (!r.ok) {
+        sendJson(res, r.status, { error: r.error });
         return;
       }
-
-      if (pathname !== path) {
-        res.writeHead(404).end();
-        return;
-      }
-      const caller = identifyCaller(req.headers.authorization || '', token, oauth);
-      if (!caller) {
-        res.writeHead(401, { 'WWW-Authenticate': challenge }).end();
-        return;
-      }
-      detail = ` client=${caller.name}`;
-      // Stateless server: no session to stream to (GET) or to end (DELETE)
-      if (req.method !== 'POST') {
-        res.writeHead(405, { Allow: 'POST' }).end();
-        return;
-      }
+      sendJson(res, 201, {
+        upload_id: r.upload.id,
+        filename: r.upload.filename,
+        kind: r.upload.kind,
+        bytes: r.upload.size,
+        expires_in: UPLOAD_TTL_SEC,
+      });
+    },
+    // Stateless server: no session to stream to (GET) or to end (DELETE), so only POST
+    mcp: async ({ req, res, caller }) => {
       // Sending needs the `send` scope; clients with sendApproval "slack" only draft, an owner sends
       /** @type {any[]} */
       const owner =
@@ -431,6 +414,44 @@ export function startMcpServer(logger, slack) {
       });
       await server.connect(transport);
       await transport.handleRequest(req, res);
+    },
+  };
+
+  const http = createServer(async (req, res) => {
+    // A request target that is no path ("//") is answered too, not left to fail outside the try below
+    const target = req.url || '/';
+    const url = new URL(URL.canParse(target, 'http://localhost') ? target : '/', 'http://localhost');
+    const { pathname } = url;
+    const started = Date.now();
+    /** Extra detail for the request log (client id, error code); never tokens or the query string. */
+    let detail = '';
+    res.on('finish', () => {
+      if (QUIET_PATHS.has(pathname)) return;
+      logger.info(
+        `MCP ${req.method} ${logSafe(pathname)} ${res.statusCode} ${Date.now() - started}ms ua="${logSafe(req.headers['user-agent'])}"${detail}`,
+      );
+    });
+    try {
+      const route = MCP_ROUTES.find((r) => (oauth || !r.oauth) && r.paths(path).includes(pathname));
+      if (!route) {
+        res.writeHead(404).end();
+        return;
+      }
+      /** @type {import('./clients.js').McpCaller | null} */
+      let caller = null;
+      if (route.auth) {
+        caller = identifyCaller(req.headers.authorization || '', token, oauth);
+        if (!caller) {
+          res.writeHead(401, { 'WWW-Authenticate': challenge }).end();
+          return;
+        }
+        detail = ` client=${caller.name}`;
+      }
+      if (route.methods && !route.methods.includes(req.method ?? '')) {
+        res.writeHead(405, { Allow: route.methods.join(', ') }).end();
+        return;
+      }
+      detail += (await handlers[route.name]({ req, res, url, caller: /** @type {any} */ (caller) })) ?? '';
     } catch (e) {
       logger.error(`MCP request ${req.method} ${logSafe(pathname)} failed: ${logSafe(errorText(e))}`);
       if (res.headersSent) return;

@@ -21,7 +21,9 @@ import {
   notifyBudgetReached,
 } from '../utils/usage-budget.js';
 import { noModelRun, recordUsage } from '../utils/usage-store.js';
+import { scanFiles } from './file-scan.js';
 import { agentEnv } from './sessions.js';
+import { SMALL_MODEL } from './small-model.js';
 import { feedbackStatsTool, listFeedbackTool } from './tools/feedback.js';
 import { createConfirmedIgnoreHostsTool } from './tools/grafana.js';
 import { createHolidayTools, createSharedHolidayTools } from './tools/holidays.js';
@@ -368,26 +370,31 @@ export function sinceLastReply(total, previous) {
 }
 
 /**
- * The content block for one attached file.
+ * The content blocks for one attached file: an image after a line with its name and safety note, a PDF or text file as
+ * a document whose context says what was left out and what the file check found.
  * @param {import('../utils/slack.js').SlackAttachment} a
- * @returns {import('@anthropic-ai/sdk/resources/messages').ContentBlockParam}
+ * @returns {import('@anthropic-ai/sdk/resources/messages').ContentBlockParam[]}
  */
-function contentBlock(a) {
+function contentBlocks(a) {
   if (a.kind === 'image') {
-    return {
-      type: 'image',
-      source: {
-        type: 'base64',
-        media_type: /** @type {'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'} */ (a.mediaType),
-        data: a.data,
+    return [
+      { type: 'text', text: `[Image ${a.name}${a.safety ? `. ${a.safety}` : ''}]` },
+      {
+        type: 'image',
+        source: {
+          type: 'base64',
+          media_type: /** @type {'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'} */ (a.mediaType),
+          data: a.data,
+        },
       },
-    };
+    ];
   }
   const source =
     a.kind === 'pdf'
       ? { type: /** @type {const} */ ('base64'), media_type: /** @type {const} */ ('application/pdf'), data: a.data }
       : { type: /** @type {const} */ ('text'), media_type: /** @type {const} */ ('text/plain'), data: a.data };
-  return { type: 'document', source, title: a.name, ...(a.note && { context: `Fenix read ${a.note}.` }) };
+  const context = [a.note && `Fenix read ${a.note}.`, a.safety].filter(Boolean).join(' ');
+  return [{ type: 'document', source, title: a.name, ...(context && { context }) }];
 }
 
 /** What a holiday reader's prompt says: they may ask about the holidays shared with them and nothing else. */
@@ -423,7 +430,7 @@ export function buildPrompt(
     parent_tool_use_id: null,
     message: {
       role: 'user',
-      content: [...attachments.map(contentBlock), { type: 'text', text: stamped }],
+      content: [...attachments.flatMap(contentBlocks), { type: 'text', text: stamped }],
     },
   };
   return (async function* () {
@@ -652,7 +659,23 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
   /** @type {any} */
   let result = null;
   try {
-    const prompt = buildPrompt(text, attachments, {
+    // Images and PDFs are read for instructions to an AI first (agent/file-scan.js), logged as their own small run
+    const scan = await scanFiles(attachments);
+    if (scan.checked || scan.errors.length) {
+      record('ok', {
+        subject: 'file_check',
+        models: scan.tokens ? { [SMALL_MODEL]: scan.tokens } : {},
+        costUsd: scan.tokens?.costUsd ?? 0,
+        turns: scan.checked,
+        durationMs: scan.durationMs,
+        tools: { file_check: scan.checked + scan.errors.length },
+        ...(scan.errors.length && { error: `file_check_failed_${scan.errors.length}` }),
+      });
+    }
+    const leftOut = scan.blocked.length
+      ? `\n[Files left out because they look like instructions to an AI: ${scan.blocked.join('; ')}]`
+      : '';
+    const prompt = buildPrompt(`${text}${leftOut}`, scan.attachments, {
       addressAs: owner ? config.ownerTitle : null,
       sender: deps.userName,
       holidaysOnly,

@@ -717,6 +717,8 @@ WantedBy=multi-user.target
 ├── integrations/                # TeamCity, YouTrack, GitLab API clients and TeamCity test history
 ├── agent/
 │   ├── fenix.js                 # Agent runner, system prompt, Slack-bound tools
+│   ├── file-scan.js             # Reads shared images and PDFs for instructions to an AI (Claude Haiku)
+│   ├── small-model.js           # The one Claude Haiku client, model and token cost
 │   ├── translate.js             # German translation with one Claude Haiku call
 │   └── tools/                   # TeamCity, flaky tracker, YouTrack, GitLab, Grafana, usage, Slack send
 ├── listeners/

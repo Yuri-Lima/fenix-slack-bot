@@ -1,5 +1,6 @@
 // The one table of what each Fenix capability may do: who it serves, what happens to text other people wrote before
-// it reaches a model, and what it may change. Every Slack listener, agent tool and MCP tool has an entry here, and
+// it reaches a model, and what it may change. Every Slack listener, agent tool, MCP tool and HTTP route of the MCP
+// endpoint has an entry here, and
 // policyErrors() checks the table against what Fenix really registers and hands its agent (tests/utils/safety-gate.test.js),
 // so nothing new reaches people, a model or the outside without a policy. The gate's checks read this table
 // (utils/content-check.js for `content`).
@@ -31,8 +32,10 @@
  * - reply: it answers only the person it serves (their DM, the thread, a modal, an ephemeral message)
  * - thread: it acts in its own thread (a reaction, feedback about the reply)
  * - confirmed: it changes something outside the thread only when the person clicks Confirm (confirmed())
+ * - request: it records, or completes, a request that grants nothing until an owner approves it in Slack (an OAuth
+ *   sign-in)
  * - direct: it changes something itself, for the people `who` names (owner commands, buttons, MCP sends)
- * @typedef {'none' | 'reply' | 'thread' | 'confirmed' | 'direct'} Changes
+ * @typedef {'none' | 'reply' | 'thread' | 'confirmed' | 'request' | 'direct'} Changes
  */
 
 /**
@@ -141,6 +144,25 @@ export const TOOL_POLICY = Object.freeze({
 });
 
 /**
+ * The MCP endpoint's HTTP routes, by name (MCP_ROUTES in mcp/server.js). `mcp` routes run only for a caller that
+ * signed in; the OAuth routes are for anyone, since anyone can start a sign-in, and so may only ever make a request
+ * an owner approves.
+ * @type {Readonly<Record<string, Readonly<Policy>>>}
+ */
+export const ROUTE_POLICY = Object.freeze({
+  health: policy(['anyone'], 'none', 'none'),
+  resourceMetadata: policy(['anyone'], 'none', 'none'),
+  authServerMetadata: policy(['anyone'], 'none', 'none'),
+  register: policy(['anyone'], 'none', 'request'),
+  authorize: policy(['anyone'], 'none', 'request'),
+  authorizeStatus: policy(['anyone'], 'none', 'none'),
+  token: policy(['anyone'], 'none', 'request'),
+  uploads: policy(['mcp'], 'none', 'direct'),
+  // The tools' results are checked by their own policy (TOOL_POLICY)
+  mcp: policy(['mcp'], 'label', 'direct'),
+});
+
+/**
  * Text Fenix reads in code rather than through a tool, by what it is (the name a label calls it by), and what happens
  * when it looks like instructions to an AI: quoted Slack messages (contextText() in utils/slack-context.js), text files
  * (readSlackFiles() in utils/slack.js), and pages from links in a question (utils/web-context.js). Web pages are blocked:
@@ -153,6 +175,8 @@ export const SOURCE_POLICY = Object.freeze({ 'Slack message': 'label', file: 'la
  * What Fenix really serves, for policyErrors().
  * @typedef {Object} Served
  * @property {string[]} listeners - the handler names registered with Slack
+ * @property {readonly { name: string, auth: boolean }[]} routes - the MCP endpoint's HTTP routes, and whether each
+ *   needs a signed-in caller
  * @property {{ owner: import('../agent/tools/confirmed.js').AgentTool[], allowed: import('../agent/tools/confirmed.js').AgentTool[], reader: import('../agent/tools/confirmed.js').AgentTool[] }} agent
  *   - the tools an agent run gets for an owner, an allowed user and a holiday reader
  * @property {{ name: string }[]} mcpReadOnly - tools every MCP caller gets
@@ -167,17 +191,31 @@ export const SOURCE_POLICY = Object.freeze({ 'Slack message': 'label', file: 'la
  * gone, a tool given to people its `who` leaves out (or not given to people it names), a tool whose `changes` says
  * confirmed when confirmed() did not make it (or the other way round), a tool whose `content` says label or block
  * whose results are not checked, a read-only MCP tool that may change something, and a `direct` change for anyone or
- * a bot. Empty when they agree.
+ * a bot, and an HTTP route whose `who` disagrees with whether it needs a signed-in caller. Empty when they agree.
  * @param {Served} served
  * @returns {string[]}
  */
-export function policyErrors({ listeners, agent, mcpReadOnly, mcpSend, isConfirmed, isChecked }) {
+export function policyErrors({ listeners, routes, agent, mcpReadOnly, mcpSend, isConfirmed, isChecked }) {
   /** @type {string[]} */
   const errors = [];
   const listenerNames = new Set(listeners);
   for (const name of listenerNames) if (!LISTENER_POLICY[name]) errors.push(`listener ${name} has no policy`);
   for (const name of Object.keys(LISTENER_POLICY)) {
     if (!listenerNames.has(name)) errors.push(`listener ${name} has a policy but is not registered`);
+  }
+
+  const routeNames = new Set(routes.map((r) => r.name));
+  for (const route of routes) {
+    const p = ROUTE_POLICY[route.name];
+    if (!p) errors.push(`route ${route.name} has no policy`);
+    else if (route.auth !== p.who.includes('mcp')) {
+      errors.push(
+        `route ${route.name}: the policy says ${p.who.join(', ')}, but it ${route.auth ? 'needs' : 'does not need'} a sign-in`,
+      );
+    }
+  }
+  for (const name of Object.keys(ROUTE_POLICY)) {
+    if (!routeNames.has(name)) errors.push(`route ${name} has a policy but is not served`);
   }
 
   const names = (/** @type {{ name: string }[]} */ tools) => new Set(tools.map((t) => t.name));
@@ -237,6 +275,7 @@ export function policyErrors({ listeners, agent, mcpReadOnly, mcpSend, isConfirm
   for (const [kind, table] of /** @type {const} */ ([
     ['listener', LISTENER_POLICY],
     ['tool', TOOL_POLICY],
+    ['route', ROUTE_POLICY],
   ])) {
     for (const [name, p] of Object.entries(table)) {
       if (p.changes === 'direct' && p.who.some((w) => unknown.includes(w))) {
