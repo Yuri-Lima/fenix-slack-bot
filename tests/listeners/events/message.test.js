@@ -154,3 +154,45 @@ describe("an outsider's DM", () => {
     assert.ok(!secret?.includes('Geheim1') && /may have a password/.test(secret), secret);
   });
 });
+
+describe('a DM that mentions Fenix', () => {
+  const dm = async (/** @type {any} */ event, /** @type {any} */ client) => {
+    const say = mock.fn(async () => ({ ok: true }));
+    await handleMessage(
+      /** @type {any} */ ({ client, context: { botUserId: 'U0BOT' }, event, logger: { error() {}, warn() {} }, say }),
+    );
+    return say;
+  };
+
+  it('is answered, its mention dropped (Slack sends no app_mention for DMs)', async () => {
+    const client = {
+      users: { info: mock.fn(async () => ({ user: { real_name: 'Owner' } })) },
+      conversations: { replies: mock.fn(async () => ({ messages: [{ ts: '1.0', user: 'U0BOT' }] })) },
+      chat: { delete: mock.fn(async () => ({ ok: true })), postEphemeral: mock.fn(async () => ({ ok: true })) },
+    };
+    const event = {
+      channel: 'D1',
+      channel_type: 'im',
+      user: OWNER,
+      text: '<@U0BOT> delete.',
+      ts: '6.0',
+      thread_ts: '1.0',
+    };
+    await dm(event, client);
+    assert.strictEqual(client.chat.delete.mock.callCount(), 2);
+  });
+
+  it('that asks nothing gets the hint instead of an empty question', async () => {
+    const client = { users: { info: mock.fn(async () => ({ user: { real_name: 'Owner' } })) } };
+    const say = await dm({ channel: 'D1', channel_type: 'im', user: OWNER, text: '<@U0BOT>', ts: '8.0' }, client);
+    assert.match(say.mock.calls[0].arguments[0].text, /Ask me about a build/);
+  });
+
+  it('in a channel is still left to the app_mention handler', async () => {
+    const client = { chat: { postMessage: mock.fn(async () => ({ ok: true })) } };
+    const event = { channel: 'C1', channel_type: 'channel', user: OWNER, text: '<@U0BOT> report', ts: '9.0' };
+    const say = await dm(event, client);
+    assert.strictEqual(say.mock.callCount(), 0);
+    assert.strictEqual(client.chat.postMessage.mock.callCount(), 0);
+  });
+});

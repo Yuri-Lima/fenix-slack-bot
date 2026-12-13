@@ -7,6 +7,8 @@ import { mayHoldPassword, PASSWORD_TEXT } from '../../utils/password-request.js'
 import { escapeSlack, isUserMessage, resolveUserName, typedText } from '../../utils/slack.js';
 import { replyWithAgent } from '../reply-with-agent.js';
 import { quote } from '../views/blocks.js';
+import { BARE_MENTION_REPLY } from './app-mentioned.js';
+import { withoutOwnMention } from './command-text.js';
 import { runOwnerCommand } from './owner-commands.js';
 import { answerPasswordRequest } from './password-request.js';
 
@@ -46,18 +48,14 @@ export async function handleMessage({ client, context, event, logger, say, saySt
   // Skip bot messages, including Fenix's own
   if (event.bot_id) return;
 
-  // Skip @mentions in channels -- app_mention handler covers those
-  if (context.botUserId && event.text?.includes(`<@${context.botUserId}>`)) return;
-
-  // Only DMs are handled here. In
-  // channels and channel threads the bot replies only when @mentioned, even in
-  // threads it is already part of -- the app_mention handler covers those and
-  // resumes the thread's session.
+  // Only DMs are handled here. In channels and channel threads the bot replies only when @mentioned, even in threads
+  // it is already part of: the app_mention handler covers those and resumes the thread's session. Slack never sends
+  // app_mention for a DM, so a DM that mentions Fenix is answered here, its mention dropped.
   const isDm = event.channel_type === 'im';
   if (!isDm) return;
 
   const userId = event.user;
-  const text = event.text || '';
+  const text = withoutOwnMention(event.text || '', context.botUserId);
   const threadTs = event.thread_ts || event.ts;
 
   // Everything below runs inside one try, so a failing command gets the error reply too
@@ -98,6 +96,12 @@ export async function handleMessage({ client, context, event, logger, say, saySt
       return;
     }
 
+    const files = /** @type {any} */ (event).files;
+    if (!text && !files?.length) {
+      await say({ text: BARE_MENTION_REPLY, thread_ts: threadTs });
+      return;
+    }
+
     const channelId = event.channel;
     const existingSessionId = sessionStore.getSession(channelId, threadTs, userId);
 
@@ -124,7 +128,7 @@ export async function handleMessage({ client, context, event, logger, say, saySt
       botUserId: context.botUserId,
       setStatus,
       sayStream,
-      files: /** @type {any} */ (event).files,
+      files,
     });
   } catch (e) {
     logger.error(`Failed to handle message: ${errorText(e)}`);

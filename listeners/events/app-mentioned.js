@@ -7,6 +7,9 @@ import { withoutOwnMention } from './command-text.js';
 import { runOwnerCommand } from './owner-commands.js';
 import { answerPasswordRequest } from './password-request.js';
 
+/** The answer to a mention, or a DM, that asks nothing. */
+export const BARE_MENTION_REPLY = 'Hey! Ask me about a build, a flaky test, a YouTrack ticket, or the codebase.';
+
 /**
  * Handle app_mention events and run the Fenix agent.
  * @param {import('@slack/bolt').AllMiddlewareArgs & import('@slack/bolt').SlackEventMiddlewareArgs<'app_mention'>} args
@@ -63,10 +66,7 @@ export async function handleAppMentioned({ client, context, event, logger, say, 
     // Files shared with the mention (screenshots, PDFs and logs are read); a bare mention in a thread is about it
     const files = /** @type {any} */ (event).files;
     if (!cleanedText && !files?.length && !event.thread_ts) {
-      await say({
-        text: 'Hey! Ask me about a build, a flaky test, a YouTrack ticket, or the codebase.',
-        thread_ts: threadTs,
-      });
+      await say({ text: BARE_MENTION_REPLY, thread_ts: threadTs });
       return;
     }
 
