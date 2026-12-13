@@ -141,7 +141,7 @@ describe('alerts', () => {
     `High Memory Usage {Severity=Critical, alertname=High Memory Usage, instance=${host}, job=dynamic} - A=90.1, C=1`;
   const at = (/** @type {number} */ sec) => sec * 1000;
 
-  it('reads the labels from the text, and keeps the server’s fired and resolved changes only', () => {
+  it('reads the labels from the text, keeps the server’s fired and resolved changes, once per minute', () => {
     assert.strictEqual(alertLabels(text('web-01')).instance, 'web-01');
     const events = alertEvents(
       [
@@ -173,13 +173,20 @@ describe('alerts', () => {
           time: at(T0 + 9 * MIN),
           text: 'Health {server_name=web-01-health-exporter}',
         },
+        {
+          alertName: 'Health',
+          prevState: 'Alerting',
+          newState: 'Normal',
+          time: at(T0 + 9 * MIN),
+          text: 'Health {server_name=web-01-health-exporter, check=db}',
+        },
       ],
       'WEB-01',
       { start: T0, end: T0 + 60 * MIN },
     );
     assert.deepStrictEqual(
       events.map((e) => e.text),
-      ['alert fired: High Memory Usage', 'alert resolved: Health'],
+      ['alert fired: High Memory Usage', 'alert resolved: Health (2 times)'],
     );
   });
 });
@@ -190,13 +197,14 @@ describe('logs and links', () => {
     values: lines.map(([sec, line]) => [`${sec}000000000`, line]),
   });
 
-  it('shows only error patterns the baseline did not have', () => {
+  it('shows only error patterns the baseline did not have, and no stack frames', () => {
     const before = [stream('worker', [[T0 - MIN, 'ERROR job 17 failed: timeout']])];
     const during = [
       stream('worker', [
         [T0 + MIN, 'ERROR job 18 failed: timeout'],
         [T0 + 2 * MIN, 'ERROR pool exhausted after 30000 ms'],
         [T0 + 3 * MIN, 'ERROR pool exhausted after 30000 ms'],
+        [T0 + 3 * MIN, '    at Socket._onTimeout (node:net:605:8)'],
       ]),
     ];
     const events = newErrors(before, during);

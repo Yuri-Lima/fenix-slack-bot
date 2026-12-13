@@ -33,6 +33,8 @@ const ERROR_BURST_FACTOR = 3;
 const MAX_LINK_SEC = 15 * 60;
 const MAX_LINKS = 5;
 const SAMPLE_CHARS = 200;
+/** A stack frame ("at Socket._onTimeout (node:net:605:8)"): part of an error logged above it, not an error of its own. */
+const STACK_FRAME_RE = /^\s*at\s/;
 
 /**
  * A metric the timeline follows.
@@ -416,21 +418,26 @@ export function alertLabels(text) {
  */
 export function alertEvents(annotations, host, { start, end }) {
   const server = host.toLowerCase();
-  return annotations
-    .filter((a) => Object.values(alertLabels(a.text)).some((v) => serverOf(v.toLowerCase()) === server))
-    .map((a) => ({ ...a, at: a.time / 1000 }))
-    .filter((a) => a.at >= start && a.at <= end)
-    .flatMap((a) => {
-      if (a.newState === 'Alerting') {
-        return [{ at: a.at, kind: /** @type {const} */ ('alert'), key: 'alert', text: `alert fired: ${a.alertName}` }];
-      }
-      if (a.prevState === 'Alerting' && a.newState === 'Normal') {
-        return [
-          { at: a.at, kind: /** @type {const} */ ('alert'), key: 'alert', text: `alert resolved: ${a.alertName}` },
-        ];
-      }
-      return [];
-    });
+  /** One event per change, rule and minute: a rule with several label sets changes them all at once. */
+  const byMinute = new Map();
+  for (const a of annotations) {
+    const at = a.time / 1000;
+    if (at < start || at > end) continue;
+    if (!Object.values(alertLabels(a.text)).some((v) => serverOf(v.toLowerCase()) === server)) continue;
+    const change =
+      a.newState === 'Alerting' ? 'fired' : a.prevState === 'Alerting' && a.newState === 'Normal' ? 'resolved' : null;
+    if (!change) continue;
+    const key = `${change}\n${a.alertName}\n${Math.floor(at / 60)}`;
+    const seen = byMinute.get(key);
+    if (seen) seen.count++;
+    else byMinute.set(key, { at, change, rule: a.alertName, count: 1 });
+  }
+  return [...byMinute.values()].map((e) => ({
+    at: e.at,
+    kind: /** @type {const} */ ('alert'),
+    key: 'alert',
+    text: `alert ${e.change}: ${e.rule}${e.count > 1 ? ` (${e.count} times)` : ''}`,
+  }));
 }
 
 /**
@@ -442,7 +449,7 @@ export function alertEvents(annotations, host, { start, end }) {
 export function newErrors(baseline, window) {
   const seen = new Set(groupLogLines(baseline).groups.map((g) => `${g.service}\n${g.pattern}`));
   return groupLogLines(window)
-    .groups.filter((g) => g.problem && !seen.has(`${g.service}\n${g.pattern}`))
+    .groups.filter((g) => g.problem && !STACK_FRAME_RE.test(g.sample) && !seen.has(`${g.service}\n${g.pattern}`))
     .sort((a, b) => b.count - a.count)
     .slice(0, MAX_NEW_ERRORS)
     .map((g) => ({
