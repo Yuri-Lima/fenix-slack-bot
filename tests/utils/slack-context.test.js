@@ -3,6 +3,8 @@ import { describe, it, mock } from 'node:test';
 
 import {
   contextMessage,
+  filesOf,
+  forwardedMessages,
   MAX_LINKS_PER_MESSAGE,
   mayRead,
   messageLinksIn,
@@ -290,5 +292,80 @@ describe('promptContext', () => {
     });
     assert.match(ctx.text, /Only the first 3 message links were read/);
     assert.strictEqual(slack.conversations.history.mock.callCount(), MAX_LINKS_PER_MESSAGE);
+  });
+});
+
+describe('forwarded messages', () => {
+  const ARTIFACT = '<https://claude.ai/artifact/X1|Print-server no bzp>';
+  /** A DM that forwards one message (Forward / Share message), with or without typed text. */
+  const forward = (/** @type {string} */ text, extra = {}) => ({
+    ts: '1797600381.751829',
+    user: 'U0YURI',
+    text,
+    attachments: [
+      {
+        is_share: true,
+        author_id: 'U0YURI',
+        ts: '1797590880.000100',
+        text: ARTIFACT,
+        files: [png('flow.png')],
+        from_url: 'https://acme.slack.com/archives/D0OTHER/p1797590880000100',
+        ...extra,
+      },
+      { is_msg_unfurl: true, text: 'an unfurl of a link already in the text' },
+    ],
+  });
+
+  it('reads the forward from its attachment, not an unfurl, and keeps its files', () => {
+    const [f] = forwardedMessages(forward('Create a youtrack ticket'));
+    assert.deepStrictEqual(
+      { ...f, files: f.files.map((x) => x.name) },
+      { ts: '1797590880.000100', user: 'U0YURI', bot: false, text: ARTIFACT, files: ['flow.png'] },
+    );
+    assert.strictEqual(forwardedMessages(forward('x')).length, 1);
+    const m = /** @type {any} */ (contextMessage(forward('Create a youtrack ticket')));
+    assert.strictEqual(m.text, 'Create a youtrack ticket');
+    assert.deepStrictEqual(
+      filesOf(m).map((x) => x.name),
+      ['flow.png'],
+    );
+  });
+
+  it('keeps a forward that may hold a password out, and a forward alone is not its text twice', () => {
+    const [secret] = forwardedMessages(forward('', { text: 'the password is Geheim1' }));
+    assert.ok(!secret.text.includes('Geheim1'));
+    const alone = /** @type {any} */ (contextMessage(forward('')));
+    assert.strictEqual(alone.text, 'an unfurl of a link already in the text');
+    assert.strictEqual(alone.forwarded.length, 1);
+  });
+
+  it('quotes a forward in the question with its link, and in a thread under its message', async () => {
+    const slack = fakeSlack({ messages: { D0FENIX: [forward('Create a youtrack ticket')] } });
+    const question = { channelId: 'D0FENIX', userId: 'U0YURI', botUserId: 'U0FENIX' };
+    const asked = await promptContext(/** @type {any} */ (slack), {
+      ...question,
+      text: 'Create a youtrack ticket',
+      forwarded: forwardedMessages(forward('Create a youtrack ticket')),
+      threadTs: '1797600381.751829',
+      messageTs: '1797600381.751829',
+    });
+    assert.match(
+      asked.text,
+      /Forwarded in the question:\n> Name-U0YURI, .*: <https:\/\/claude\.ai\/artifact\/X1\|Print-server/,
+    );
+    assert.deepStrictEqual(
+      asked.files.map((f) => f.name),
+      ['flow.png'],
+    );
+    const later = await promptContext(/** @type {any} */ (slack), {
+      ...question,
+      text: 'read the link',
+      threadTs: '1797600381.751829',
+      messageTs: '1797600999.000001',
+    });
+    assert.match(
+      later.text,
+      /Create a youtrack ticket\n {2}forwarded: Name-U0YURI, .*: <https:\/\/claude\.ai\/artifact\/X1/,
+    );
   });
 });

@@ -2,6 +2,7 @@ import { sessionStore } from '../../thread-context/index.js';
 import { errorText } from '../../utils/helpers.js';
 import { GENERIC_ERROR_MESSAGE, screenRequest } from '../../utils/input-guard.js';
 import { resolveUserName } from '../../utils/slack.js';
+import { forwardedMessages } from '../../utils/slack-context.js';
 import { replyWithAgent } from '../reply-with-agent.js';
 import { withoutOwnMention } from './command-text.js';
 import { runOwnerCommand } from './owner-commands.js';
@@ -65,7 +66,9 @@ export async function handleAppMentioned({ client, context, event, logger, say, 
 
     // Files shared with the mention (screenshots, PDFs and logs are read); a bare mention in a thread is about it
     const files = /** @type {any} */ (event).files;
-    if (!cleanedText && !files?.length && !event.thread_ts) {
+    // A forwarded message (Forward / Share message) is the question too, even with nothing typed
+    const forwarded = forwardedMessages(event);
+    if (!cleanedText && !files?.length && !forwarded.length && !event.thread_ts) {
       await say({ text: BARE_MENTION_REPLY, thread_ts: threadTs });
       return;
     }
@@ -84,6 +87,7 @@ export async function handleAppMentioned({ client, context, event, logger, say, 
 
     await replyWithAgent({
       text: cleanedText,
+      forwarded,
       client,
       channelId,
       threadTs,

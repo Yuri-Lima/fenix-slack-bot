@@ -5,6 +5,7 @@ import { GENERIC_ERROR_MESSAGE, isAllowed, isHolidayReader, screenRequest } from
 import { maskSecrets } from '../../utils/mask-secrets.js';
 import { mayHoldPassword, PASSWORD_TEXT } from '../../utils/password-request.js';
 import { escapeSlack, isUserMessage, resolveUserName, typedText } from '../../utils/slack.js';
+import { forwardedMessages } from '../../utils/slack-context.js';
 import { replyWithAgent } from '../reply-with-agent.js';
 import { quote } from '../views/blocks.js';
 import { BARE_MENTION_REPLY } from './app-mentioned.js';
@@ -97,7 +98,9 @@ export async function handleMessage({ client, context, event, logger, say, saySt
     }
 
     const files = /** @type {any} */ (event).files;
-    if (!text && !files?.length) {
+    // A forwarded message (Forward / Share message) is the question too, even with nothing typed
+    const forwarded = forwardedMessages(event);
+    if (!text && !files?.length && !forwarded.length) {
       await say({ text: BARE_MENTION_REPLY, thread_ts: threadTs });
       return;
     }
@@ -118,6 +121,7 @@ export async function handleMessage({ client, context, event, logger, say, saySt
 
     await replyWithAgent({
       text,
+      forwarded,
       client,
       channelId,
       threadTs,

@@ -79,7 +79,38 @@ export function messageLinksIn(text) {
  * @property {string} [botName] - the name an app posted under
  * @property {string} text - its text, or its attachments' text for apps that post only those
  * @property {import('./slack.js').SlackFileInfo[]} files
+ * @property {ContextMessage[]} [forwarded] - messages forwarded in it (Slack's Forward / Share message)
  */
+
+/**
+ * The text of a message someone wrote, or PASSWORD_TEXT when it may hold a password. Apps' messages (builds, alerts,
+ * Fenix's own) name files and errors, and nobody types a password in them.
+ * @param {string} text
+ * @param {boolean} bot
+ */
+const saidText = (text, bot) => (!bot && mayHoldPassword(text) ? PASSWORD_TEXT : text);
+
+/**
+ * The messages forwarded in a message (Slack's Forward / Share message): they come as attachments marked `is_share`,
+ * not as a link in the text, so they are read from there. A link unfurl (`is_msg_unfurl`) is left to the link itself.
+ * @param {any} m - a message or message event
+ * @returns {ContextMessage[]}
+ */
+export function forwardedMessages(m) {
+  return (m.attachments || [])
+    .filter((/** @type {any} */ a) => a.is_share)
+    .map((/** @type {any} */ a) => {
+      const bot = Boolean(a.bot_id) || !a.author_id;
+      return {
+        ts: String(a.ts ?? m.ts),
+        ...(a.author_id && { user: a.author_id }),
+        bot,
+        ...(bot && { botName: a.author_subname || a.author_name || 'an app' }),
+        text: saidText(a.text || a.fallback || '', bot),
+        files: a.files || [],
+      };
+    });
+}
 
 /**
  * A Slack message in the one shape Fenix keeps, or null for messages that say nothing (joins, topic changes, ...).
@@ -88,9 +119,11 @@ export function messageLinksIn(text) {
  */
 export function contextMessage(m) {
   if (m.subtype && !SAID.has(m.subtype)) return null;
+  const forwarded = forwardedMessages(m);
   const text =
     m.text ||
     (m.attachments || [])
+      .filter((/** @type {any} */ a) => !a.is_share)
       .map((/** @type {any} */ a) => a.text || a.fallback || '')
       .filter(Boolean)
       .join('\n');
@@ -99,11 +132,18 @@ export function contextMessage(m) {
     ...(m.user && { user: m.user }),
     bot: Boolean(m.bot_id),
     ...(m.bot_id && { botName: m.username || m.bot_profile?.name || 'an app' }),
-    // Apps' messages (builds, alerts, Fenix's own) name files and errors, and nobody types a password in them
-    text: !m.bot_id && mayHoldPassword(text) ? PASSWORD_TEXT : text,
+    text: saidText(text, Boolean(m.bot_id)),
     files: m.files || [],
+    ...(forwarded.length && { forwarded }),
   };
 }
+
+/**
+ * A message's own files and those of the messages forwarded in it.
+ * @param {ContextMessage} m
+ * @returns {import('./slack.js').SlackFileInfo[]}
+ */
+export const filesOf = (m) => [...m.files, ...(m.forwarded ?? []).flatMap((f) => f.files)];
 
 /**
  * Every message of a thread that says something, oldest first (the parent first).
@@ -235,7 +275,7 @@ export async function mayRead(client, channel, { askerId, replyChannel }) {
  * @returns {Promise<string>} '' when there is nothing to quote
  */
 export async function contextText(client, blocks) {
-  /** @param {ContextMessage} m */
+  /** @param {ContextMessage} m @returns {Promise<string>} */
   const quote = async (m) => {
     const author = m.user ? await resolveUserName(client, m.user) : m.botName;
     const sec = Number(m.ts);
@@ -244,7 +284,8 @@ export async function contextText(client, blocks) {
     const files = m.files.length
       ? `\n  files: ${maskSecrets(m.files.map((f) => slackFileRef(f).name).join(', '))}`
       : '';
-    return `${author}, ${dayLabel(sec)} ${clock(sec)}: ${text.replace(/\n/g, '\n  ')}${files}`;
+    const forwarded = await Promise.all((m.forwarded ?? []).map(async (f) => `\n  forwarded: ${await quote(f)}`));
+    return `${author}, ${dayLabel(sec)} ${clock(sec)}: ${text.replace(/\n/g, '\n  ')}${files}${forwarded.join('')}`;
   };
   const quoted = await Promise.all(
     blocks
@@ -280,6 +321,7 @@ export async function contextText(client, blocks) {
  * @param {import('@slack/web-api').WebClient} client
  * @param {Object} question
  * @param {string} question.text
+ * @param {ContextMessage[]} [question.forwarded] - messages forwarded in the question (forwardedMessages())
  * @param {string} question.channelId
  * @param {string} question.threadTs
  * @param {string} question.messageTs
@@ -291,7 +333,7 @@ export async function contextText(client, blocks) {
  */
 export async function promptContext(
   client,
-  { text, channelId, threadTs, messageTs, userId, botUserId, seenTs = null, replies = new Set() },
+  { text, forwarded = [], channelId, threadTs, messageTs, userId, botUserId, seenTs = null, replies = new Set() },
 ) {
   const inThread = threadTs !== messageTs;
   const links = messageLinksIn(text);
@@ -307,6 +349,7 @@ export async function promptContext(
 
   /** @type {ContextBlock[]} */
   const blocks = [];
+  if (forwarded.length) blocks.push({ heading: 'Forwarded in the question', messages: forwarded });
   if (kept.length) {
     const more = unseen.length - kept.length;
     const heading = seenTs ? 'New in this thread since your last reply' : 'Earlier in this thread';
@@ -325,7 +368,7 @@ export async function promptContext(
     else if (quotedAbove(r.ref)) notes.push(`[Link${n} points at a message in this thread, quoted above.]`);
     else {
       blocks.push({ heading: `Linked message${n}, in ${r.where}`, messages: [r.message] });
-      linkedFiles.push(...r.message.files);
+      linkedFiles.push(...filesOf(r.message));
     }
   });
   if (links.length > MAX_LINKS_PER_MESSAGE) {
@@ -334,7 +377,7 @@ export async function promptContext(
   const quoted = await contextText(client, blocks);
   return {
     text: [quoted, web.text, ...notes, ...web.notes].filter(Boolean).join('\n'),
-    files: [...linkedFiles, ...kept.flatMap((m) => m.files).reverse()],
+    files: [...forwarded.flatMap(filesOf), ...linkedFiles, ...kept.flatMap(filesOf).reverse()],
   };
 }
 

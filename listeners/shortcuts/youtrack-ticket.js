@@ -2,7 +2,7 @@ import { clip, errorText } from '../../utils/helpers.js';
 import { ACCESS_DENIED_MESSAGE, isAllowedNow } from '../../utils/input-guard.js';
 import { mayHoldPassword, PASSWORD_TEXT } from '../../utils/password-request.js';
 import { fitMetadata, resolveUserName, slackFileRef } from '../../utils/slack.js';
-import { contextMessage, readThread } from '../../utils/slack-context.js';
+import { contextMessage, filesOf, readThread } from '../../utils/slack-context.js';
 
 /** @typedef {import('../../utils/slack-context.js').ContextMessage} ContextMessage */
 import { withUserTokenFallback } from '../../utils/user-token.js';
@@ -101,7 +101,17 @@ export async function ticketContext(client, source, askerId, logger) {
     messageUser ? resolveUserName(client, messageUser) : '',
     gatherContext(client, channelId, messageTs, threadTs, messageUser, askerId, logger),
   ]);
-  const files = messages.flatMap((m) => m.files.map(slackFileRef)).filter((f) => f.url);
+  const files = messages.flatMap((m) => filesOf(m).map(slackFileRef)).filter((f) => f.url);
+  /** A message's text with the messages forwarded in it quoted under it. @param {ContextMessage} m */
+  const said = async (m) => {
+    const forwards = await Promise.all(
+      (m.forwarded ?? []).map(async (f) => {
+        const by = f.user ? await resolveUserName(client, f.user) : (f.botName ?? 'an app');
+        return `\n  > forwarded from ${by}: ${f.text.replace(/\n/g, '\n  > ')}`;
+      }),
+    );
+    return `${m.text}${forwards.join('')}`;
+  };
   /** @param {import('../../utils/slack.js').SlackFileInfo[]} list */
   const fileNames = (list) => list.map((f) => slackFileRef(f).name).join(', ');
 
@@ -111,15 +121,17 @@ export async function ticketContext(client, source, askerId, logger) {
     const names = await Promise.all(
       messages.map((m) => (m.user ? resolveUserName(client, m.user) : (m.botName ?? 'an app'))),
     );
-    const lines = messages.map(
-      (m, i) => `**${names[i]}:** ${m.text}${m.files.length ? `\n  [attachments: ${fileNames(m.files)}]` : ''}`,
-    );
+    const texts = await Promise.all(messages.map(said));
+    const lines = messages.map((m, i) => {
+      const listed = filesOf(m);
+      return `**${names[i]}:** ${texts[i]}${listed.length ? `\n  [attachments: ${fileNames(listed)}]` : ''}`;
+    });
     fullText = lines.join('\n\n');
     previewText = lines.map((l) => clip(l, 120)).join('\n');
   } else {
-    const text = messages[0]?.text ?? source.messageText;
+    const text = messages[0] ? await said(messages[0]) : source.messageText;
     const cutNote = !messages.length && source.cut ? '\n\n_(message cut to fit Slack)_' : '';
-    const listed = messages[0]?.files ?? [];
+    const listed = messages[0] ? filesOf(messages[0]) : [];
     fullText = `${text}${listed.length ? `\n  [attachments: ${fileNames(listed)}]` : ''}${cutNote}`;
     previewText = fullText;
   }

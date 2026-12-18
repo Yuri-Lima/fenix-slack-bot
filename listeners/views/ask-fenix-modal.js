@@ -2,7 +2,7 @@ import { errorText } from '../../utils/helpers.js';
 import { GENERIC_ERROR_MESSAGE, isAllowed, screenRequest } from '../../utils/input-guard.js';
 import { mayHoldPassword } from '../../utils/password-request.js';
 import { escapeSlack, resolveUserName } from '../../utils/slack.js';
-import { contextText, readThread } from '../../utils/slack-context.js';
+import { contextText, filesOf, readThread } from '../../utils/slack-context.js';
 import { clock, dayLabel } from '../../utils/time.js';
 import { withUserTokenFallback } from '../../utils/user-token.js';
 import { replyWithAgent } from '../reply-with-agent.js';
@@ -53,7 +53,7 @@ async function askContext(client, { channelId, messageTs, threadTs }, userId, lo
   const others = messages.filter((m) => m !== clicked).reverse();
   return {
     text: await contextText(client, [{ heading, messages }]),
-    files: [...(clicked?.files ?? []), ...others.flatMap((m) => m.files)],
+    files: [...(clicked ? filesOf(clicked) : []), ...others.flatMap(filesOf)],
     ...(token && { token }),
     link,
   };

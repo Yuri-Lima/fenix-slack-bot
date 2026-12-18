@@ -23,7 +23,7 @@ import { quote } from '../../listeners/views/blocks.js';
 import { clip, errorText, textResult, toolError } from '../../utils/helpers.js';
 import { maskSecrets } from '../../utils/mask-secrets.js';
 import { escapeSlack, slackFileRef } from '../../utils/slack.js';
-import { readThread } from '../../utils/slack-context.js';
+import { filesOf, readThread } from '../../utils/slack-context.js';
 import { confirmed } from './confirmed.js';
 
 export const searchIssuesTool = tool(
@@ -124,7 +124,7 @@ async function threadFiles(deps, names) {
   const shared = new Map();
   for (const m of await readThread(deps.client, deps.channelId, deps.threadTs)) {
     if (m.bot) continue;
-    for (const f of m.files) {
+    for (const f of filesOf(m)) {
       const ref = slackFileRef(f);
       if (ref.url && !shared.has(f.id)) shared.set(f.id, ref);
     }

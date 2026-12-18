@@ -24,6 +24,8 @@ const LOADING_MESSAGES = [
  *
  * @param {Object} opts
  * @param {string} opts.text - The user's message text
+ * @param {import('../utils/slack-context.js').ContextMessage[]} [opts.forwarded] - Messages forwarded in it
+   (forwardedMessages()), quoted before the thread
  * @param {import('@slack/web-api').WebClient} opts.client
  * @param {string} opts.channelId
  * @param {string} opts.threadTs
@@ -45,6 +47,7 @@ const LOADING_MESSAGES = [
  */
 export async function replyWithAgent({
   text,
+  forwarded = [],
   client,
   channelId,
   threadTs,
@@ -63,7 +66,7 @@ export async function replyWithAgent({
   const known = sessionStore.getKnown(channelId, threadTs, userId);
   const [own, around] = await Promise.all([
     readSlackFiles(client, files),
-    promptContext(client, { text, channelId, threadTs, messageTs, userId, botUserId, ...known }),
+    promptContext(client, { text, forwarded, channelId, threadTs, messageTs, userId, botUserId, ...known }),
   ]);
   // Quoted messages' files, within MAX_FILES_PER_MESSAGE in all: the source's first, then the thread's and links'
   /** @type {Awaited<ReturnType<typeof readSlackFiles>>[]} */
