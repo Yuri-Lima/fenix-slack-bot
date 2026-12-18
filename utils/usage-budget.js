@@ -270,9 +270,11 @@ export async function notifyBudgetReached(client, { userId, userName, limit }, n
   return noticeOnce(client, key, text);
 }
 
-// The Anthropic API refuses every call once the account's spend limit (set in the Claude Console) is reached:
+// The Anthropic API refuses every call once a spend limit set in the Claude Console is reached, the organization's or
+// the workspace's (which counts every key in the workspace, not only Fenix's):
 // "API Error: 400 You have reached your specified API usage limits. You will regain access on 2026-12-01 at 00:00 UTC."
-const API_LIMIT_RE = /reached your specified API usage limits/i;
+// "API Error: 400 You have reached your specified workspace API usage limits. You will regain access on …"
+const API_LIMIT_RE = /reached your specified (?:workspace )?API usage limits/i;
 const API_LIMIT_UNTIL_RE = /regain access on (\d{4}-\d{2}-\d{2})/i;
 
 /**

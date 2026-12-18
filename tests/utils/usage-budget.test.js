@@ -157,6 +157,9 @@ describe('apiLimitReached', () => {
       'API Error: 400 You have reached your specified API usage limits. You will regain access on 2026-12-01 at 00:00 UTC.';
     assert.deepStrictEqual(apiLimitReached(text), { until: '1 December' });
     assert.deepStrictEqual(apiLimitReached('You have reached your specified API usage limits.'), { until: null });
+    const workspace =
+      'API Error: 400 You have reached your specified workspace API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.';
+    assert.deepStrictEqual(apiLimitReached(workspace), { until: '1 January' });
     assert.strictEqual(apiLimitReached('API Error: 529 Overloaded'), null);
     assert.strictEqual(apiLimitReached(undefined), null);
   });
