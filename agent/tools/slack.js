@@ -490,7 +490,7 @@ async function postText(client, target, text) {
 }
 
 /**
- * Post a file (image, video, PDF or text) with `text` as its caption, in one message; returns the file's link.
+ * Post a file (image, video, PDF or text) with `text` as its caption, in one message; returns the message link.
  * File uploads need a conversation ID, so a user ID is first turned into Fenix's DM with them.
  * @param {import('@slack/web-api').WebClient} client
  * @param {SendTarget} target
@@ -499,12 +499,9 @@ async function postText(client, target, text) {
  * @returns {Promise<string | null>}
  */
 async function postAttachment(client, target, text, attachment) {
-  return uploadFileToSlack(client, {
-    channel: await conversationFor(client, target.channel),
-    threadTs: target.threadTs,
-    comment: text,
-    file: attachment,
-  });
+  const channel = await conversationFor(client, target.channel);
+  const ts = await uploadFileToSlack(client, { channel, threadTs: target.threadTs, comment: text, file: attachment });
+  return permalink(client, channel, ts);
 }
 
 /**
@@ -623,7 +620,7 @@ export function createSlackSendMessageTool(
               .string()
               .max(1000)
               .optional()
-              .describe('Short description of an image or video for screen readers.'),
+              .describe('Short description of an image for screen readers (ignored for other files).'),
             image: z.string().optional().describe('Same as `attachment` (older name).'),
             image_alt: z.string().max(1000).optional().describe('Same as `attachment_alt` (older name).'),
           }

@@ -6,6 +6,7 @@ import {
   MAX_FILES_PER_MESSAGE,
   MAX_TEXT_CHARS,
   mentionedIds,
+  postedFileTs,
   readSlackFiles,
   replaceMentions,
   resolveUserName,
@@ -168,5 +169,47 @@ describe('Slack lists, mentions and names', () => {
     );
     assert.strictEqual(displayName({ id: 'U1', name: 'dana', profile: { real_name: 'Dana R' } }), 'Dana R');
     assert.strictEqual(displayName({ id: 'U1' }), 'U1');
+  });
+});
+
+describe('postedFileTs', () => {
+  const quick = { timeoutMs: 50, pollMs: 5 };
+  /** @param {(call: number) => any} answer - what files.info gives on each look */
+  const slackWith = (answer) => {
+    let calls = 0;
+    return /** @type {any} */ ({ files: { info: mock.fn(async () => answer(++calls)) } });
+  };
+  const waiting = { file: { mimetype: '', shares: {} } };
+
+  it('waits until the file is posted, in a channel or a DM, and gives the message', async () => {
+    const dm = slackWith((n) => (n < 3 ? waiting : { file: { shares: { private: { D1: [{ ts: '1.5' }] } } } }));
+    assert.strictEqual(await postedFileTs(dm, 'F1', 'D1', quick), '1.5');
+    assert.strictEqual(dm.files.info.mock.callCount(), 3);
+    const channel = slackWith(() => ({ file: { shares: { public: { C1: [{ ts: '2.5' }] } } } }));
+    assert.strictEqual(await postedFileTs(channel, 'F1', 'C1', quick), '2.5');
+  });
+
+  it('fails when Slack never posts the file, so nobody is told it was sent', async () => {
+    await assert.rejects(
+      postedFileTs(
+        slackWith(() => waiting),
+        'F1',
+        'D1',
+        quick,
+      ),
+      /no message with it appeared/,
+    );
+  });
+
+  it('keeps looking when a look fails, and says why if it never works', async () => {
+    const recovers = slackWith((n) => {
+      if (n === 1) throw new Error('ratelimited');
+      return { file: { shares: { private: { D1: [{ ts: '3.5' }] } } } };
+    });
+    assert.strictEqual(await postedFileTs(recovers, 'F1', 'D1', quick), '3.5');
+    const broken = slackWith(() => {
+      throw new Error('missing_scope');
+    });
+    await assert.rejects(postedFileTs(broken, 'F1', 'D1', quick), /missing_scope/);
   });
 });

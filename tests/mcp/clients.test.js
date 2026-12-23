@@ -74,7 +74,17 @@ describe('MCP endpoint with named clients', () => {
       })),
       completeUploadExternal: mock.fn(async (/** @type {any} */ a) => ({
         ok: true,
-        files: [{ id: a.files[0].id, permalink: `https://acme.slack.com/files/U0BOT/${a.files[0].id}` }],
+        files: [{ id: a.files[0].id }],
+      })),
+      // Posted at once, in whichever conversation the last upload was completed into
+      info: mock.fn(async () => ({
+        file: {
+          shares: {
+            private: {
+              [slack.files.completeUploadExternal.mock.calls.at(-1).arguments[0].channel_id]: [{ ts: '1.000001' }],
+            },
+          },
+        },
       })),
     },
   };
@@ -274,11 +284,13 @@ describe('MCP endpoint with named clients', () => {
       name: 'slack_send_message',
       arguments: { to: 'me', text: 'New demo', attachment: body.upload_id, attachment_alt: 'Product demo' },
     });
-    assert.match(/** @type {any} */ (r.content)[0].text, /^Sent to me\. https:\/\/acme\.slack\.com\/files\//);
+    assert.match(
+      /** @type {any} */ (r.content)[0].text,
+      /^Sent to me\. https:\/\/acme\.slack\.com\/archives\/D1\/p1000001/,
+    );
     assert.deepStrictEqual(slack.files.getUploadURLExternal.mock.calls.at(-1).arguments[0], {
       filename: 'demo.mp4',
-      length: MP4.length,
-      alt_txt: 'Product demo',
+      length: MP4.length, // no alt_txt: Slack never posts a video that has it
     });
     assert.deepStrictEqual(received['demo.mp4'], { bytes: MP4.length, type: 'video/mp4', length: String(MP4.length) });
     const done = slack.files.completeUploadExternal.mock.calls.at(-1).arguments[0];
@@ -296,8 +308,12 @@ describe('MCP endpoint with named clients', () => {
   it('still accepts the older `image` parameter', async () => {
     const client = await connect(tokens.sender);
     const { body } = await upload(tokens.sender, PNG, 'old.png');
-    const r = await client.callTool({ name: 'slack_send_message', arguments: { to: 'me', image: body.upload_id } });
+    const r = await client.callTool({
+      name: 'slack_send_message',
+      arguments: { to: 'me', image: body.upload_id, image_alt: 'Old chart' },
+    });
     assert.ok(!r.isError);
+    assert.strictEqual(slack.files.getUploadURLExternal.mock.calls.at(-1).arguments[0].alt_txt, 'Old chart');
     assert.strictEqual(received['old.png']?.bytes, PNG.length);
     await client.close();
   });

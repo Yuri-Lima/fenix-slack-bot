@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { pipeline } from 'node:stream/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { config } from '../config.js';
 import { httpRequest as apiRequest, FETCH_TIMEOUT_MS } from '../integrations/http.js';
 import { checkSource } from './content-check.js';
@@ -11,6 +12,9 @@ import { maskSecrets } from './mask-secrets.js';
 
 /** Longest a file upload to Slack may stall without progress before it is abandoned. */
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
+/** How long Slack gets to post an uploaded file, and how often Fenix looks. */
+const POST_TIMEOUT_MS = 30_000;
+const POST_POLL_MS = 1000;
 /** How long a resolved display name is reused before asking Slack again. */
 const USER_NAME_TTL_MS = 30 * 60_000;
 
@@ -410,23 +414,25 @@ function toAttachment(name, kind, data, served, claimed) {
 }
 
 /**
- * A file on disk to post in Slack.
+ * A file on disk to post in Slack; `alt` describes an image and is left out for any other file.
  * @typedef {{ path: string, size: number, filename: string, mimeType: string, alt?: string }} SlackFile
  */
 
 /**
  * Upload a file from disk to a conversation, streamed (never held in memory), with an optional
  * comment posted with it in one message. Uses Slack's external upload flow: get an upload URL,
- * send the bytes there, then complete the upload into the conversation.
+ * send the bytes there, then complete the upload into the conversation. Slack posts the message only after it has
+ * processed the file, and reports no error when it never does, so this waits until the message is there.
  * @param {import('@slack/web-api').WebClient} client
  * @param {{ channel: string, threadTs?: string, comment?: string, file: SlackFile }} options - channel must be a conversation ID
- * @returns {Promise<string | null>} the file's link
+ * @returns {Promise<string>} the message's ts
  */
 export async function uploadFileToSlack(client, { channel, threadTs, comment, file }) {
   const target = await client.files.getUploadURLExternal({
     filename: file.filename,
     length: file.size,
-    ...(file.alt ? { alt_txt: file.alt } : {}),
+    // Images only: Slack accepts a video with alt_txt but then never processes or posts it
+    ...(file.alt && file.mimeType.startsWith('image/') ? { alt_txt: file.alt } : {}),
   });
   await streamFile(/** @type {string} */ (target.upload_url), file);
   // Slack's types want thread_ts either set or absent, not undefined
@@ -437,9 +443,43 @@ export async function uploadFileToSlack(client, { channel, threadTs, comment, fi
     ...(threadTs ? { thread_ts: threadTs } : {}),
     ...(comment ? { initial_comment: comment } : {}),
   };
-  /** @type {any} */
-  const done = await client.files.completeUploadExternal(args);
-  return done.files?.[0]?.permalink || null;
+  await client.files.completeUploadExternal(args);
+  return postedFileTs(client, /** @type {string} */ (target.file_id), channel);
+}
+
+/**
+ * Wait until Slack has posted an uploaded file in a conversation.
+ * @param {import('@slack/web-api').WebClient} client
+ * @param {string} fileId
+ * @param {string} channel
+ * @param {{ timeoutMs?: number, pollMs?: number }} [options]
+ * @returns {Promise<string>} the ts of the message it is in; throws when there is none in time
+ */
+export async function postedFileTs(
+  client,
+  fileId,
+  channel,
+  { timeoutMs = POST_TIMEOUT_MS, pollMs = POST_POLL_MS } = {},
+) {
+  const deadline = Date.now() + timeoutMs;
+  let problem = '';
+  for (;;) {
+    try {
+      /** @type {any} */
+      const { file } = await client.files.info({ file: fileId });
+      const ts = (file?.shares?.public?.[channel] || file?.shares?.private?.[channel])?.[0]?.ts;
+      if (ts) return ts;
+      problem = '';
+    } catch (e) {
+      problem = ` (${errorText(e)})`; // the file is with Slack already, so a failed look is not a failed send
+    }
+    if (Date.now() + pollMs > deadline) break;
+    await sleep(pollMs);
+  }
+  throw new Error(
+    `Slack took the file, but no message with it appeared within ${Math.round(timeoutMs / 1000)} seconds${problem}. ` +
+      'Look in the conversation before sending it again.',
+  );
 }
 
 /**
