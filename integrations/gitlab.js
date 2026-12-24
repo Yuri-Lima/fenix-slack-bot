@@ -106,7 +106,7 @@ export async function glRawFile(filePath, ref) {
 
 /**
  * A pipeline as GitLab's API returns it; the fields Fenix reads. A list has no `yaml_errors` and no `user`.
- * @typedef {{ id: number, sha: string, ref: string, status: string, source: string, updated_at: string, web_url: string, yaml_errors?: string | null, user?: { username: string, name?: string } | null }} Pipeline
+ * @typedef {{ id: number, sha: string, ref: string, status: string, source: string, updated_at: string, web_url: string, yaml_errors?: string | null, user?: { username: string, name?: string } | null, duration?: number | null, detailed_status?: { label: string } }} Pipeline
  */
 
 /** @typedef {{ name: string, web_url: string, allow_failure: boolean, failure_reason: string | null, duration: number | null }} Job */

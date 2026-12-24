@@ -73,7 +73,7 @@ const MIGRATIONS = [
   );
   CREATE INDEX flaky_runs_ts ON flaky_runs (config_id, ts);
   CREATE TABLE flaky_imports (config_id TEXT PRIMARY KEY);`,
-  // GitLab pipelines people were told about (utils/gitlab-notify-store.js). state: 'sending' (not everyone told
+  // GitLab pipelines people were told about (utils/gitlab-notify-store.js). state: 'failing' or 'passing' (not everyone told
   // yet), 'failed' or 'passed'; jobs: the failed ones' names (JSON); messages: where
   // it was told, as JSON [{ to, channel, ts }]; updated_at: epoch ms. gitlab_notes: single values by name.
   `CREATE TABLE gitlab_pipelines (

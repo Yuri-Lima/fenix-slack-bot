@@ -106,6 +106,7 @@ const deliver = async (notifier, ...events) => {
   }
 };
 const posts = () => client.chat.postMessage.mock.calls.map((c) => c.arguments[0]);
+const updates = () => client.chat.update.mock.calls.map((c) => c.arguments[0]);
 const recipients = () => posts().map((p) => p.channel);
 const wholeText = (message) => JSON.stringify(message.blocks);
 
@@ -244,33 +245,111 @@ describe('who is told', () => {
   });
 });
 
-describe('telling once', () => {
-  it('ignores a repeated delivery, and edits the message when other jobs fail, it passes, or fails again', async () => {
+describe('a pipeline that passed', () => {
+  const passed = (fields = {}) => pipeline({ status: 'success', duration: 640, ...fields });
+
+  it("tells a merge request's author once, with links to the pipeline and the merge request", async () => {
+    gitlab.pipeline = passed();
     const notifier = createGitlabNotifier({ client, logger });
-    await deliver(notifier, delivery(), delivery());
-    assert.strictEqual(posts().length, 1);
-    assert.strictEqual(client.chat.update.mock.callCount(), 0);
-
-    gitlab.jobs = [job('lint')];
-    await deliver(notifier, delivery());
-    gitlab.pipeline = pipeline({ status: 'success' });
     await deliver(notifier, delivery(7, 'success'), delivery(7, 'success'));
-    gitlab.pipeline = pipeline();
-    await deliver(notifier, delivery());
+    assert.deepStrictEqual(recipients(), ['U0DANA']);
+    const text = wholeText(posts()[0]);
+    assert.ok(text.includes(`*<${URL_BASE}/pipelines/7|Your pipeline passed>*`), text);
+    assert.ok(text.includes(`<${URL_BASE}/merge_requests/3|!3 Fix`), text);
+    assert.match(text, /All of it finished, in 11 min/);
+    assert.ok(!text.includes('allowed to fail'));
+    assert.match(text, /"off:"/);
+  });
 
-    const updates = client.chat.update.mock.calls.map((c) => c.arguments[0]);
-    assert.strictEqual(updates.length, 3);
-    assert.deepStrictEqual([updates[0].channel, updates[0].ts], ['D0DANA', '1.0']);
-    assert.match(wholeText(updates[0]), /lint/);
-    assert.match(wholeText(updates[1]), /passed when run again/);
-    assert.match(wholeText(updates[2]), /Your pipeline failed/);
+  it('says when jobs that are allowed to fail did not pass', async () => {
+    gitlab.pipeline = passed({ detailed_status: { label: 'passed with warnings' } });
+    await deliver(createGitlabNotifier({ client, logger }), delivery(7, 'success'));
+    assert.match(wholeText(posts()[0]), /allowed to fail did not pass/);
+  });
+
+  it('tells nobody while it still runs or waits for a manual job', async () => {
+    const notifier = createGitlabNotifier({ client, logger });
+    for (const status of ['running', 'manual', 'canceled']) {
+      gitlab.pipeline = passed({ status });
+      await deliver(notifier, delivery(7, 'success'));
+    }
+    assert.strictEqual(posts().length, 0);
+  });
+
+  it('on main tells the author and not the channel, and a scheduled one tells nobody', async () => {
+    onMain();
+    gitlab.pipeline.status = 'success';
+    const notifier = createGitlabNotifier({ client, logger });
+    await deliver(notifier, delivery(1, 'success'));
+    assert.deepStrictEqual(recipients(), ['U0DANA']);
+    assert.match(wholeText(posts()[0]), /Pipeline on main passed after your merge request was merged/);
+    gitlab.pipeline = passed({ ref: 'main', source: 'schedule' });
+    await deliver(notifier, delivery(2, 'success'));
     assert.strictEqual(posts().length, 1);
   });
 
-  it('says nothing about a pipeline that just passed', async () => {
-    gitlab.pipeline = pipeline({ status: 'success' });
-    await deliver(createGitlabNotifier({ client, logger }), delivery(7, 'success'));
-    assert.strictEqual(posts().length + client.chat.update.mock.callCount(), 0);
+  it('also tells when the merge request was merged first, but not for a replaced commit', async () => {
+    gitlab.pipeline = passed();
+    gitlab.mr = mergeRequest({ state: 'merged' });
+    const notifier = createGitlabNotifier({ client, logger });
+    await deliver(notifier, delivery(1, 'success'));
+    gitlab.mr = mergeRequest({ sha: 'newer' });
+    await deliver(notifier, delivery(2, 'success'));
+    assert.strictEqual(posts().length, 1);
+  });
+
+  it('does not tell a manager, whose message about the failure turns green', async () => {
+    members = [member('U0BOSS', 'boss')];
+    config.gitlab.managers = { 'dana.k': 'U0BOSS' };
+    const notifier = createGitlabNotifier({ client, logger });
+    gitlab.pipeline = passed();
+    await deliver(notifier, delivery(1, 'success'));
+    assert.strictEqual(posts().length, 0);
+    gitlab.pipeline = pipeline();
+    await deliver(notifier, delivery(2));
+    gitlab.pipeline = passed();
+    await deliver(notifier, delivery(2, 'success'));
+    assert.strictEqual(posts().length, 1);
+    assert.match(wholeText(updates()[0]), /passed when run again/);
+  });
+
+  it('is also found without a delivery', async () => {
+    setNote('looked', new Date(Date.now() - 10 * MINUTE).toISOString());
+    gitlab.pipeline = passed();
+    gitlab.list = [passed()];
+    const notifier = createGitlabNotifier({ client, logger });
+    await notifier.look();
+    await notifier.look();
+    assert.deepStrictEqual(recipients(), ['U0DANA']);
+  });
+});
+
+describe('telling once', () => {
+  it('ignores a repeated delivery, and edits the message when other jobs fail', async () => {
+    const notifier = createGitlabNotifier({ client, logger });
+    await deliver(notifier, delivery(), delivery());
+    assert.strictEqual(posts().length, 1);
+    assert.strictEqual(updates().length, 0);
+    gitlab.jobs = [job('lint')];
+    await deliver(notifier, delivery());
+    assert.deepStrictEqual([updates()[0].channel, updates()[0].ts], ['D0DANA', '1.0']);
+    assert.match(wholeText(updates()[0]), /lint/);
+    assert.strictEqual(posts().length, 1);
+  });
+
+  it('tells the author anew when it passes or fails again, and turns the channel message green', async () => {
+    onMain();
+    const notifier = createGitlabNotifier({ client, logger });
+    await deliver(notifier, delivery());
+    gitlab.pipeline.status = 'success';
+    await deliver(notifier, delivery(7, 'success'), delivery(7, 'success'));
+    assert.deepStrictEqual(recipients(), ['C0CI', 'U0DANA', 'U0DANA']);
+    assert.match(wholeText(posts()[2]), /Pipeline on main passed when run again/);
+    assert.deepStrictEqual([updates().length, updates()[0].ts], [1, '1.0']);
+    assert.match(wholeText(updates()[0]), /passed when run again/);
+    gitlab.pipeline.status = 'failed';
+    await deliver(notifier, delivery());
+    assert.deepStrictEqual(recipients().slice(3), ['C0CI', 'U0DANA']);
   });
 
   it('finishes an interrupted one without telling anyone twice', async () => {
@@ -282,7 +361,7 @@ describe('telling once', () => {
     });
     const notifier = createGitlabNotifier({ client, logger });
     await deliver(notifier, delivery());
-    assert.strictEqual(toldPipeline(7)?.state, 'sending');
+    assert.strictEqual(toldPipeline(7)?.state, 'failing');
     client.chat.postMessage = post;
     await deliver(notifier, delivery());
     assert.deepStrictEqual(recipients(), ['C0CI', 'U0DANA']);
@@ -342,7 +421,8 @@ describe('modes', () => {
     assert.ok(!wholeText(posts()[1]).includes('gitlab_mute'));
     gitlab.pipeline = { ...gitlab.pipeline, status: 'success' };
     await deliver(notifier, delivery(7, 'success'));
-    assert.match(wholeText(client.chat.update.mock.calls[1].arguments[0]), /would go to dana\.k/);
+    assert.match(wholeText(updates()[0]), /would go to #ci-notifications/);
+    assert.match(wholeText(posts()[2]), /would go to dana\.k/);
   });
 });
 

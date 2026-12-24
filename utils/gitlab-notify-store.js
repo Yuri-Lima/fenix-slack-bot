@@ -15,8 +15,8 @@ const KEEP_MS = 30 * DAY_MS;
  */
 
 /**
- * `sending` while not everyone was told yet, so an interrupted one is finished rather than begun again.
- * @typedef {{ state: 'sending' | 'failed' | 'passed', jobs: string[], messages: ToldMessage[] }} ToldPipeline
+ * `failing` and `passing` while not everyone was told yet, so an interrupted one is finished rather than begun again.
+ * @typedef {{ state: 'failing' | 'failed' | 'passing' | 'passed', jobs: string[], messages: ToldMessage[] }} ToldPipeline
  */
 
 /**

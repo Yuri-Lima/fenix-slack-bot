@@ -63,7 +63,7 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
  */
 
 /**
- * Telling people about failed GitLab pipelines (utils/gitlab-notify.js).
+ * Telling people how GitLab pipelines ended (utils/gitlab-notify.js).
  * @typedef {Object} GitlabNotify
  * @property {'off' | 'listen' | 'owner' | 'on'} mode - 'listen' decides and logs but sends nothing, 'owner' sends
  *   every message to the owners instead, saying who would have got it, 'on' sends them

@@ -61,7 +61,7 @@ for this and assign it to me"* get answered in the thread where they were asked.
 | **Channels and threads** | `@Fenix <question>` | Fenix replies **only when mentioned**, including inside threads it already joined. A mention resumes that thread's conversation. |
 | **TeamCity notifications** | Nothing; automatic | Failed-build messages from the TeamCity app get an analysis reply, no mention needed. |
 | **Grafana alerts** | Nothing; automatic | Each firing alert from the Grafana app gets an analysis: in the alert's thread (`grafana.replyMode: "thread"`) or as a preview in the admin DM (`"dm"`). |
-| **GitLab pipelines** | Nothing; automatic | A failed pipeline is reported to the merge request's author by DM, and to a channel when it is on the default branch or scheduled (see *GitLab pipeline messages*). Off by default. |
+| **GitLab pipelines** | Nothing; automatic | The merge request's author gets a DM when its pipeline fails or has passed; failures on the default branch and of scheduled pipelines also go to a channel (see *GitLab pipeline messages*). Off by default. |
 | **App Home** | Open the Home tab | A summary of what Fenix can do and how to reach it. |
 | **Assistant panel** | *Add Agent → Fenix* | Suggested prompts for builds, flaky tests, and tickets. |
 | **Message shortcut** | ⋯ → *Create YouTrack Ticket* | Opens a ticket form pre-filled from the message. |
@@ -287,17 +287,20 @@ connection (`FENIX_MCP_TOKEN`), not to clients that need Slack approval.
 
 ## GitLab pipeline messages
 
-Fenix tells people when a GitLab pipeline fails, by rules and without a model, so it costs no tokens.
+Fenix tells people how a GitLab pipeline ended, by rules and without a model, so it costs no tokens.
 
-| What failed | Who hears it |
-|---|---|
-| A merge request's pipeline | Its author, by DM |
-| A pipeline on the default branch | The channel, and the author of what was merged, by DM |
-| A scheduled pipeline | The channel |
+| Pipeline | When it fails | When it passed |
+|---|---|---|
+| Of a merge request | Its author, by DM | Its author, by DM |
+| On the default branch | The channel, and the author of what was merged, by DM | The author, by DM |
+| Scheduled | The channel | Nobody |
+
+A pipeline has passed once all of it finished: there is one message for the whole pipeline, never one per job, and none
+while it waits for a manual job that must run. Each message links to the pipeline and the merge request.
 
 Jobs that are allowed to fail, branches without a merge request, drafts, a commit already replaced by a newer one,
-another CI's statuses and access tokens are left out. Each pipeline gets one message, which changes when other jobs
-fail or it passes when run again. Someone with a vacation or sick status is not messaged, and the **Stop these
+another CI's statuses and access tokens are left out. A failure's message changes when other
+jobs fail; when the pipeline then passes, the author gets a new one and the one in the channel turns green. Someone with a vacation or sick status is not messaged, and the **Stop these
 messages** button turns the DMs off for whoever clicks it. When many pipelines fail at once, the channel gets one
 message for the rest.
 

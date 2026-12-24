@@ -3,12 +3,15 @@ import { maskTokens } from '../../utils/mask-secrets.js';
 import { escapeSlack } from '../../utils/slack.js';
 import { context, section } from './blocks.js';
 
-// The messages about GitLab pipelines (utils/gitlab-notify.js): what failed, for whom, and where to look. Titles, names
+// The messages about GitLab pipelines (utils/gitlab-notify.js): what failed or passed, for whom, with links to the
+// pipeline and the merge request. Titles, names
 // and job names are other people's text: shown literally and without secrets. Never log text or variables.
 
 export const GITLAB_MUTE_ACTION = 'gitlab_mute';
 const MAX_JOBS = 5;
 const MAX_TITLE_CHARS = 120;
+/** GitLab's word for a pipeline that passed although jobs that are allowed to fail did not. */
+const WITH_WARNINGS = 'passed with warnings';
 
 /**
  * Which pipeline a message is about: a merge request's, a scheduled one, or one on the default branch.
@@ -21,7 +24,8 @@ const MAX_TITLE_CHARS = 120;
  * @property {import('../../integrations/gitlab.js').Pipeline} pipeline
  * @property {import('../../integrations/gitlab.js').Job[]} jobs - those that failed
  * @property {import('../../integrations/gitlab.js').MergeRequest | null} mr
- * @property {boolean} passed - it failed before, and passed when it was run again
+ * @property {boolean} passed - all of it finished and passed; otherwise it failed
+ * @property {boolean} again - it had failed before it passed
  */
 
 /** @param {string} text */
@@ -43,14 +47,12 @@ const jobLine = (job) =>
  * @param {PipelineNews} news
  * @param {boolean} forAuthor
  */
-function headline({ kind, pipeline, mr, passed }, forAuthor) {
-  const branch = literal(pipeline.ref);
-  if (kind === 'scheduled') return passed ? 'Scheduled pipeline passed when run again' : 'Scheduled pipeline failed';
-  if (kind === 'merge-request')
-    return `${forAuthor ? 'Your' : 'Merge request'} pipeline ${passed ? 'passed when run again' : 'failed'}`;
-  if (passed) return `Pipeline on ${branch} passed when run again`;
-  if (!forAuthor) return `Pipeline on ${branch} failed`;
-  return `Pipeline on ${branch} failed after ${mr ? 'your merge request was merged' : 'your push'}`;
+function headline({ kind, pipeline, mr, passed, again }, forAuthor) {
+  const result = passed ? `passed${again ? ' when run again' : ''}` : 'failed';
+  if (kind === 'scheduled') return `Scheduled pipeline ${result}`;
+  if (kind === 'merge-request') return `${forAuthor ? 'Your' : 'Merge request'} pipeline ${result}`;
+  const why = forAuthor && !again ? ` after ${mr ? 'your merge request was merged' : 'your push'}` : '';
+  return `Pipeline on ${pipeline.ref} ${result}${why}`;
 }
 
 /**
@@ -63,11 +65,15 @@ function headline({ kind, pipeline, mr, passed }, forAuthor) {
 export function pipelineMessage(news, { forAuthor, about, previewFor }) {
   const { pipeline, jobs, mr, passed } = news;
   const title = headline(news, forAuthor);
-  const lines = [`${passed ? ':large_green_circle:' : ':red_circle:'} *${title}*`];
+  const lines = [`${passed ? ':large_green_circle:' : ':red_circle:'} *${link(pipeline.web_url, title)}*`];
   if (mr) lines.push(`${link(mr.web_url, `!${mr.iid} ${mr.title}`)}${forAuthor ? '' : ` by ${authorName(mr)}`}`);
   else if (!forAuthor && news.kind === 'main' && pipeline.user)
     lines.push(`Pushed by ${literal(pipeline.user.username)}`);
-  if (!passed) {
+  if (passed) {
+    if (pipeline.duration) lines.push(`All of it finished, in ${formatDuration(pipeline.duration)}.`);
+    if (pipeline.detailed_status?.label === WITH_WARNINGS)
+      lines.push('Some jobs that are allowed to fail did not pass.');
+  } else {
     lines.push(...jobs.slice(0, MAX_JOBS).map(jobLine));
     const more = andMore(jobs.length, MAX_JOBS, '');
     if (more) lines.push(more);
@@ -80,11 +86,13 @@ export function pipelineMessage(news, { forAuthor, about, previewFor }) {
         'If I should not send you these, use the button and I will stop linking you to them.',
     );
   }
+  const links = [link(pipeline.web_url, `Open pipeline #${pipeline.id}`)];
+  if (mr) links.push(link(mr.web_url, `Open merge request !${mr.iid}`));
   /** @type {import('@slack/types').KnownBlock[]} */
-  const blocks = [section(lines.join('\n')), context(link(pipeline.web_url, `Open pipeline #${pipeline.id}`))];
+  const blocks = [section(lines.join('\n')), context(links.join('  ·  '))];
   if (previewFor) blocks.unshift(context(`:eyes: Preview. This would go to ${literal(previewFor)}.`));
-  else if ((forAuthor || about) && !passed) blocks.push(muteButton(true, about));
-  return { text: `${title}: ${mr ? `!${mr.iid} ${literal(mr.title)}` : `#${pipeline.id}`}`, blocks };
+  else if (forAuthor || (about && !passed)) blocks.push(muteButton(true, about));
+  return { text: `${literal(title)}: ${mr ? `!${mr.iid} ${literal(mr.title)}` : `#${pipeline.id}`}`, blocks };
 }
 
 /** @param {import('../../integrations/gitlab.js').MergeRequest} mr */
@@ -123,7 +131,7 @@ export function readMute(value) {
  * @param {string} about - the GitLab user they are about, for a manager; '' for one's own
  */
 export function muteAnswer(muted, about) {
-  const what = `failed GitLab pipelines${about && ` of ${literal(about)}`}`;
+  const what = `GitLab pipelines${about && ` of ${literal(about)}`}`;
   const text = muted
     ? `:no_bell: I will not message you about ${what} any more.`
     : `:bell: I will message you about ${what} again.`;

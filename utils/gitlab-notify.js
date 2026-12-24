@@ -17,8 +17,9 @@ import { displayName, dmOwners, escapeSlack } from './slack.js';
 import { DAY_MS } from './time.js';
 import { recordUsage, ruleBasedRun } from './usage-store.js';
 
-// The one way Fenix tells people about failed GitLab pipelines, by rules and without a model: a merge request's to its
-// author, one on the default branch to the channel and the author of what was merged, a scheduled one to the channel. A
+// The one way Fenix tells people how GitLab pipelines ended, by rules and without a model. A failure: a merge request's
+// to its author, one on the default branch to the channel and the author of what was merged, a scheduled one to the
+// channel. One that passed, once all of it finished: to the author alone. A
 // webhook delivery only says which pipeline changed; what happened is read from GitLab, so it does not matter in which
 // order deliveries come, or how often. Every LOOK_MS Fenix also reads what changed since it last looked, which finds
 // what no delivery brought (GitLab does not send one again), and tells the owners when deliveries stop coming.
@@ -194,7 +195,9 @@ export function createGitlabNotifier({ client, logger }) {
     const kind = pipelineKind(pipeline);
     const told = toldPipeline(id);
     const passed = pipeline.status === 'success';
-    if (!kind || !(passed || pipeline.status === 'failed') || (passed && told?.state !== 'failed')) return;
+    if (!kind || !(passed || pipeline.status === 'failed') || (passed && told?.state === 'passed')) return;
+    // One that ran on schedule and passed is no news
+    if (passed && !told && kind === 'scheduled') return;
 
     const jobs = passed ? [] : await failedJobs(id);
     // Red without a failed job of its own: another CI reported a failed status on the commit
@@ -208,37 +211,49 @@ export function createGitlabNotifier({ client, logger }) {
         : kind === 'main'
           ? await mergeRequestOf(pipeline.sha, pipeline.ref)
           : null;
-    const news = { kind, pipeline, jobs, mr, passed };
-    const messages = told?.messages ?? [];
-    const state = passed ? 'passed' : 'failed';
-    if (passed || (told && told.state !== 'sending')) {
-      // Already told: the messages change, and nobody new hears of it
-      for (const m of messages) await tell(news, m, m);
-      saveTold(id, { state, jobs: names, messages });
+    const news = { kind, pipeline, jobs, mr, passed, again: passed && told?.state === 'failed' };
+    if (!passed && told?.state === 'failed') {
+      // Other jobs failed: the messages change, and nobody new hears of it
+      for (const m of told.messages) await tell(news, m, m);
+      saveTold(id, { ...told, jobs: names });
       return;
     }
 
-    if (kind === 'merge-request' && mr) {
-      // Closed, still being written, or already replaced by a newer commit
-      if (mr.state !== 'opened' || mr.draft || (pipeline.ref.endsWith('/head') && mr.sha !== pipeline.sha)) return;
+    const telling = passed ? 'passing' : 'failing';
+    let messages = told?.state === telling ? told.messages : [];
+    if (passed && told?.state !== telling) {
+      // The failure in the channel or with a manager turns green; the author gets a new message, since an edit is silent
+      messages = (told?.messages ?? []).filter((m) => m.to === 'channel' || m.about);
+      for (const m of messages) await tell(news, m, m);
     }
+
+    // Still being written, closed, or already replaced by a newer commit. One may be merged before its pipeline passed
+    const concerns =
+      kind !== 'merge-request' ||
+      !mr ||
+      ((mr.state === 'opened' || (passed && mr.state === 'merged')) &&
+        !mr.draft &&
+        !(pipeline.ref.endsWith('/head') && mr.sha !== pipeline.sha));
+    if (!concerns && !told) return;
     const author = kind === 'scheduled' ? null : (mr?.author ?? pipeline.user ?? null);
-    const audience = {
-      channel: kind !== 'merge-request',
-      author: author && !(/** @type {any} */ (author).bot) && !isTokenUser(author.username) ? author.username : null,
-    };
-    const targets = await targetsFor(audience);
+    const known = author && !(/** @type {any} */ (author).bot) && !isTokenUser(author.username);
+    const targets = concerns
+      ? (await targetsFor({ channel: !passed && kind !== 'merge-request', author: known ? author.username : null }))
+          // A manager passes on what failed, not what is fine
+          .filter((t) => !(passed && t.about))
+      : [];
     logger.info(
-      `GitLab pipeline ${id} (${kind}) failed: ${names.join(', ') || 'CI configuration'}; ` +
-        `${mode === 'listen' ? 'would tell' : 'telling'} ${targets.map((t) => (t.about ? `${t.to} for ${t.about}` : t.to)).join(', ') || 'nobody'}`,
+      `GitLab pipeline ${id} (${kind}) ${pipeline.status}${passed ? '' : `: ${names.join(', ') || 'CI configuration'}`}; ` +
+        `${mode === 'listen' ? 'would tell' : 'telling'} ` +
+        `${targets.map((t) => (t.about ? `${t.to} for ${t.about}` : t.to)).join(', ') || 'nobody'}`,
     );
     if (mode !== 'listen') {
       for (const target of targets.filter((t) => !messages.some((m) => m.to === t.to))) {
         messages.push(await tell(news, target, undefined));
-        saveTold(id, { state: 'sending', jobs: names, messages });
+        saveTold(id, { state: telling, jobs: names, messages });
       }
     }
-    saveTold(id, { state, jobs: names, messages });
+    saveTold(id, { state: passed ? 'passed' : 'failed', jobs: names, messages });
     recordUsage(ruleBasedRun('gitlab', kind, startedAt));
   }
 
@@ -304,7 +319,7 @@ export function createGitlabNotifier({ client, logger }) {
     const changed = await pipelinesSince(new Date(since));
     let handled = true;
     for (const p of changed) {
-      const news = p.status === 'failed' || (p.status === 'success' && toldPipeline(p.id)?.state === 'failed');
+      const news = p.status === 'failed' || (p.status === 'success' && toldPipeline(p.id)?.state !== 'passed');
       if (!news || !pipelineKind(p)) continue;
       await run(p.id).catch((e) => {
         handled = false;
