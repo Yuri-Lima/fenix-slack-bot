@@ -11,7 +11,7 @@ import {
 import { finishedPipeline, webhookToken } from '../integrations/gitlab-webhook.js';
 import { pipelineMessage, tooManyMessage } from '../listeners/views/gitlab-notify-builder.js';
 import { isMuted, note, saveTold, setNote, toldPipeline } from './gitlab-notify-store.js';
-import { isOffWork, isTokenUser, slackMember } from './gitlab-people.js';
+import { isOffWork, isTokenUser, managerOf, slackMember } from './gitlab-people.js';
 import { errorText } from './helpers.js';
 import { displayName, dmOwners, escapeSlack } from './slack.js';
 import { DAY_MS } from './time.js';
@@ -56,6 +56,12 @@ export function pipelineKind({ source, ref }) {
 const mergeRequestIid = (ref) => Number(/^refs\/merge-requests\/(\d+)\//.exec(ref)?.[1]);
 
 /**
+ * Where a message goes: 'channel' or a person's Slack user ID, the conversation, and the GitLab user it is about when
+ * the person is their manager.
+ * @typedef {{ to: string, channel: string, about?: string }} Target
+ */
+
+/**
  * Who hears about a pipeline: the channel, and the author's GitLab user name.
  * @typedef {{ channel: boolean, author: string | null }} Audience
  */
@@ -80,23 +86,27 @@ export function createGitlabNotifier({ client, logger }) {
   }
 
   /**
-   * The Slack person to tell for a GitLab user; null when there is none, or they are off work or turned it off.
+   * Where to tell the Slack person for a GitLab user, or their manager when they are not in Slack; null when there is
+   * nobody, or that person is off work or turned it off.
    * @param {string} username
+   * @returns {Promise<Target | null>}
    */
   async function personToTell(username) {
-    const member = await slackMember(directory, username);
+    const own = await slackMember(directory, username);
+    const member = own ?? (await managerOf(directory, username));
     if (!member) {
       const told = `unknown:${username}`;
       if (!note(told)) {
         if (mode !== 'listen') setNote(told, new Date().toISOString());
         await tellOwners(
           `I do not know who the GitLab user \`${escapeSlack(username)}\` is in Slack, so nobody is told about their ` +
-            'pipelines. Add them to `gitlab.people` in the config.',
+            'pipelines. Add them to `gitlab.people` in the config, or their manager to `gitlab.managers`.',
         );
       }
       return null;
     }
-    return isMuted(member.id) || isOffWork(member) ? null : member;
+    if (isMuted(member.id) || isOffWork(member) || (!own && isMuted(member.id, username))) return null;
+    return { to: member.id, channel: member.id, ...(!own && { about: username }) };
   }
 
   /** Whether the channel may get one more message now; when not, it is told once that there are too many. */
@@ -128,42 +138,46 @@ export function createGitlabNotifier({ client, logger }) {
    * Post the message, or edit the one posted before. A refusal by Slack is final and logged; anything else throws, so
    * the next look tries again.
    * @param {import('../listeners/views/gitlab-notify-builder.js').PipelineNews} news
-   * @param {{ to: string, channel: string }} target
+   * @param {Target} target
    * @param {import('./gitlab-notify-store.js').ToldMessage | undefined} before
    * @returns {Promise<import('./gitlab-notify-store.js').ToldMessage>}
    */
   async function tell(news, target, before) {
-    const { to } = target;
-    const forAuthor = to !== 'channel';
-    const message = pipelineMessage(news, { forAuthor, ...(mode === 'owner' && { previewFor: await nameOf(to) }) });
+    const { to, about } = target;
+    const forAuthor = to !== 'channel' && !about;
+    const message = pipelineMessage(news, {
+      forAuthor,
+      about,
+      ...(mode === 'owner' && { previewFor: await nameOf(to) }),
+    });
     try {
       if (before) {
         if (before.ts) await client.chat.update({ channel: before.channel, ts: before.ts, ...message });
         return before;
       }
-      if (!forAuthor && !(await channelHasRoom(target.channel, news.pipeline.web_url)))
-        return { to, channel: target.channel, ts: null };
+      if (to === 'channel' && !(await channelHasRoom(target.channel, news.pipeline.web_url)))
+        return { ...target, ts: null };
       const sent = await client.chat.postMessage({ channel: target.channel, ...message, unfurl_links: false });
-      return { to, channel: sent.channel ?? target.channel, ts: sent.ts ?? null };
+      return { ...target, channel: sent.channel ?? target.channel, ts: sent.ts ?? null };
     } catch (e) {
       if (!(/** @type {any} */ (e).data?.error)) throw e;
       logger.error(`GitLab pipeline ${news.pipeline.id}: Slack refused the message to ${to}: ${errorText(e)}`);
-      return before ?? { to, channel: target.channel, ts: null };
+      return before ?? { ...target, ts: null };
     }
   }
 
   /**
    * Where the messages go: the channel and the person, or an owner's DM in their place.
    * @param {Audience} audience
-   * @returns {Promise<Array<{ to: string, channel: string }>>}
+   * @returns {Promise<Target[]>}
    */
   async function targetsFor(audience) {
-    /** @type {Array<{ to: string, channel: string }>} */
+    /** @type {Target[]} */
     const targets = [];
     // Listening and previews show what the channel would get before one is chosen
     if (audience.channel && (channel || mode !== 'on')) targets.push({ to: 'channel', channel: channel ?? '' });
     const person = audience.author ? await personToTell(audience.author) : null;
-    if (person) targets.push({ to: person.id, channel: person.id });
+    if (person) targets.push(person);
     if (mode !== 'owner') return targets;
     const { adminDmChannel } = config;
     return adminDmChannel ? targets.map((t) => ({ ...t, channel: adminDmChannel })) : [];
@@ -216,7 +230,7 @@ export function createGitlabNotifier({ client, logger }) {
     const targets = await targetsFor(audience);
     logger.info(
       `GitLab pipeline ${id} (${kind}) failed: ${names.join(', ') || 'CI configuration'}; ` +
-        `${mode === 'listen' ? 'would tell' : 'telling'} ${targets.map((t) => t.to).join(', ') || 'nobody'}`,
+        `${mode === 'listen' ? 'would tell' : 'telling'} ${targets.map((t) => (t.about ? `${t.to} for ${t.about}` : t.to)).join(', ') || 'nobody'}`,
     );
     if (mode !== 'listen') {
       for (const target of targets.filter((t) => !messages.some((m) => m.to === t.to))) {

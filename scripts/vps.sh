@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Manage the Fenix systemd service on a VPS over SSH.
-# Usage: scripts/vps.sh <status|restart|stop|logs|logs:follow|deploy|harden|backup <file>|mcp-client ...>
+# Usage: scripts/vps.sh <status|restart|stop|logs|logs:follow|deploy|harden|backup <file>|mcp-client ...|gitlab-webhook>
 # Connection details come from .env.deploy (see .env.deploy.sample).
 set -euo pipefail
 
@@ -39,6 +39,36 @@ case "${1:-}" in
     shift
     remote "cd $VPS_PATH && sudo -u $SERVICE_USER node scripts/mcp-client.js $(printf '%q ' "$@")"
     ;;
+  gitlab-webhook)
+    # Give GitLab's webhook and Fenix a new signing token, creating the webhook if there is none; run again to replace
+    # the token. It goes from here to both through pipes: never shown, saved here, or put in a command line.
+    # Needs glab, signed in to that GitLab as a maintainer of the project.
+    read -r GITLAB_HOST PROJECT HOOK_URL < <(node --input-type=module -e '
+      const { config } = await import("./config.js");
+      const { url, project } = config.gitlab;
+      if (!url || !project || !config.mcp.publicUrl) throw new Error("gitlab.url, gitlab.project and mcp.publicUrl must be set");
+      console.log(new URL(url).host, encodeURIComponent(project), new URL("/webhooks/gitlab", config.mcp.publicUrl).href);')
+    : "${HOOK_URL:?Could not read the config}"
+    export GITLAB_HOST
+    HOOKS="projects/$PROJECT/hooks"
+    api() { glab api "$@" -H "Content-Type: application/json" --input -; }
+    hook_id() { HOOK_URL="$HOOK_URL" node -e '
+      const all = [JSON.parse(require("fs").readFileSync(0, "utf8"))].flat();
+      console.log(all.find((h) => h.url === process.env.HOOK_URL)?.id ?? "")'; }
+    ID="$(glab api "$HOOKS?per_page=100" | hook_id)"
+    # No events until Fenix has the token: GitLab pauses a webhook whose deliveries keep being refused
+    [[ -n $ID ]] || ID="$(printf '{"url":"%s","name":"Fenix","push_events":false}' "$HOOK_URL" | api -X POST "$HOOKS" | hook_id)"
+    : "${ID:?GitLab did not create the webhook}"
+    TOKEN="whsec_$(openssl rand -base64 32)"
+    echo "1/3 Saving the token on the server and restarting $SERVICE"
+    printf '%s\n' "$TOKEN" | remote "umask 077 && cd $VPS_PATH && read -r token && case \"\$token\" in whsec_?*) ;; *) exit 1 ;; esac && cp -p .env .env.new && sed -i -e '\$a\\' -e '/^GITLAB_WEBHOOK_TOKEN=/d' .env.new && printf 'GITLAB_WEBHOOK_TOKEN=%s\n' \"\$token\" >> .env.new && mv .env.new .env && systemctl restart $SERVICE && sleep 5 && systemctl is-active $SERVICE"
+    echo "2/3 Giving webhook $ID the token and turning pipeline events on"
+    printf '{"url":"%s","signing_token":"%s","pipeline_events":true,"push_events":false,"enable_ssl_verification":true}' "$HOOK_URL" "$TOKEN" |
+      api -X PUT "$HOOKS/$ID" > /dev/null
+    echo "3/3 Asking GitLab for a test delivery (200: it works, 401: the tokens differ, 404: Fenix has no token)"
+    glab api -X POST "$HOOKS/$ID/test/pipeline_events"
+    echo
+    ;;
   deploy)
     # What is committed is what runs: the files of HEAD, plus the two git-ignored ones of this deployment
     if [[ -n "$(git status --porcelain)" ]]; then
@@ -69,7 +99,7 @@ case "${1:-}" in
     tar -tzf "$FILE" > /dev/null && echo "Saved $FILE"
     ;;
   *)
-    echo "Usage: $0 <status|restart|stop|logs|logs:follow|deploy|harden|backup <file>|mcp-client ...>" >&2
+    echo "Usage: $0 <status|restart|stop|logs|logs:follow|deploy|harden|backup <file>|mcp-client ...|gitlab-webhook>" >&2
     exit 1
     ;;
 esac

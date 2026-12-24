@@ -64,6 +64,7 @@ beforeEach(() => {
   db().exec('DELETE FROM gitlab_pipelines; DELETE FROM gitlab_notes;');
   config.gitlab.notify = { mode: 'on', channel: 'C0CI' };
   config.gitlab.people = {};
+  config.gitlab.managers = {};
   members = [member('U0DANA', 'dana.k'), member('U0MERGER', 'merger')];
   gitlab = { pipeline: pipeline(), jobs: [job('unit-tests')], mr: mergeRequest(), merged: [], list: [] };
   let ts = 0;
@@ -202,6 +203,38 @@ describe('who is told', () => {
     config.gitlab.people = { 'dana.k': 'U0OTHER' };
     await deliver(notifier, delivery(3));
     assert.deepStrictEqual(recipients(), ['U0OWNER', 'U0OTHER']);
+  });
+
+  it('tells the manager of someone who is not in Slack, says why, and stops when asked', async () => {
+    members = [member('U0BOSS', 'boss')];
+    config.gitlab.managers = { 'dana.k': 'U0BOSS' };
+    const notifier = createGitlabNotifier({ client, logger });
+    await deliver(notifier, delivery());
+    assert.deepStrictEqual(recipients(), ['U0BOSS']);
+    const text = wholeText(posts()[0]);
+    assert.match(text, /Merge request pipeline failed.*by Dana K/);
+    assert.match(text, /Dana K is not in our Slack team.*as their manager. Please let them know/);
+    assert.match(text, /"off:dana\.k"/);
+
+    // An edit still reads as one for the manager
+    gitlab.jobs = [job('lint')];
+    await deliver(notifier, delivery());
+    assert.match(wholeText(client.chat.update.mock.calls[0].arguments[0]), /not in our Slack team/);
+
+    // Turned off for Dana only: the manager still hears of their own
+    setMuted('U0BOSS', true, 'dana.k');
+    await deliver(notifier, delivery(8));
+    assert.strictEqual(posts().length, 1);
+    gitlab.mr = mergeRequest({ author: { username: 'boss' } });
+    await deliver(notifier, delivery(9));
+    assert.deepStrictEqual(recipients(), ['U0BOSS', 'U0BOSS']);
+    assert.match(wholeText(posts()[1]), /Your pipeline failed/);
+  });
+
+  it('tells someone in Slack themselves, also when they have a manager', async () => {
+    config.gitlab.managers = { 'dana.k': 'U0MERGER' };
+    await deliver(createGitlabNotifier({ client, logger }), delivery());
+    assert.deepStrictEqual(recipients(), ['U0DANA']);
   });
 
   it('tells nobody about an access token', async () => {

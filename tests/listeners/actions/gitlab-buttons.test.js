@@ -16,13 +16,20 @@ describe('handleGitlabMute', () => {
           logger: { error: mock.fn() },
         }),
       );
-    await click('off');
+    await click('off:');
     assert.strictEqual(isMuted('U0DANA'), true);
     assert.strictEqual(isMuted('U0OTHER'), false);
     const answer = /** @type {any} */ (client.chat.postMessage.mock.calls[0]).arguments[0];
     assert.strictEqual(answer.thread_ts, '1.0');
-    assert.strictEqual(answer.blocks[1].elements[0].value, 'on');
-    await click('on');
+    assert.strictEqual(answer.blocks[1].elements[0].value, 'on:');
+    await click('on:');
     assert.strictEqual(isMuted('U0DANA'), false);
+
+    await click('off:john.d');
+    assert.strictEqual(isMuted('U0DANA'), false);
+    assert.strictEqual(isMuted('U0DANA', 'john.d'), true);
+    const about = /** @type {any} */ (client.chat.postMessage.mock.calls[2]).arguments[0];
+    assert.match(about.text, /of john\.d any more/);
+    assert.strictEqual(about.blocks[1].elements[0].value, 'on:john.d');
   });
 });

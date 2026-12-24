@@ -30,6 +30,17 @@ export async function slackMember(directory, username) {
 }
 
 /**
+ * Who is told in place of a GitLab user who is not in Slack: their manager, by gitlab.managers in the config.
+ * @param {import('../agent/tools/slack.js').SlackDirectory} directory
+ * @param {string} username - GitLab user name
+ * @returns {Promise<any | null>} the Slack member; null when none is set
+ */
+export async function managerOf(directory, username) {
+  const id = config.gitlab.managers[username];
+  return (id && (await directory.members()).find((m) => m.id === id)) || null;
+}
+
+/**
  * Whether someone's Slack status says they are on holiday or sick. Being away does not count: most people show as
  * away for much of a working day.
  * @param {any} member

@@ -46,7 +46,8 @@ const jobLine = (job) =>
 function headline({ kind, pipeline, mr, passed }, forAuthor) {
   const branch = literal(pipeline.ref);
   if (kind === 'scheduled') return passed ? 'Scheduled pipeline passed when run again' : 'Scheduled pipeline failed';
-  if (kind === 'merge-request') return passed ? 'Your pipeline passed when run again' : 'Your pipeline failed';
+  if (kind === 'merge-request')
+    return `${forAuthor ? 'Your' : 'Merge request'} pipeline ${passed ? 'passed when run again' : 'failed'}`;
   if (passed) return `Pipeline on ${branch} passed when run again`;
   if (!forAuthor) return `Pipeline on ${branch} failed`;
   return `Pipeline on ${branch} failed after ${mr ? 'your merge request was merged' : 'your push'}`;
@@ -55,11 +56,11 @@ function headline({ kind, pipeline, mr, passed }, forAuthor) {
 /**
  * The message about a pipeline.
  * @param {PipelineNews} news
- * @param {{ forAuthor: boolean, previewFor?: string }} audience - previewFor: who would have got it, in an owner's
- *   preview
+ * @param {{ forAuthor: boolean, about?: string, previewFor?: string }} audience - about: the GitLab user whose manager
+ *   gets it in their place; previewFor: who would have got it, in an owner's preview
  * @returns {{ text: string, blocks: import('@slack/types').KnownBlock[] }}
  */
-export function pipelineMessage(news, { forAuthor, previewFor }) {
+export function pipelineMessage(news, { forAuthor, about, previewFor }) {
   const { pipeline, jobs, mr, passed } = news;
   const title = headline(news, forAuthor);
   const lines = [`${passed ? ':large_green_circle:' : ':red_circle:'} *${title}*`];
@@ -72,10 +73,17 @@ export function pipelineMessage(news, { forAuthor, previewFor }) {
     if (more) lines.push(more);
     if (!jobs.length) lines.push('GitLab could not start it: there is an error in the CI configuration.');
   }
+  if (about && !passed) {
+    const name = mr ? authorName(mr) : literal(pipeline.user?.name ?? about);
+    lines.push(
+      `\n*${name} is not in our Slack team*, so I am telling you as their manager. Please let them know. ` +
+        'If I should not send you these, use the button and I will stop linking you to them.',
+    );
+  }
   /** @type {import('@slack/types').KnownBlock[]} */
   const blocks = [section(lines.join('\n')), context(link(pipeline.web_url, `Open pipeline #${pipeline.id}`))];
   if (previewFor) blocks.unshift(context(`:eyes: Preview. This would go to ${literal(previewFor)}.`));
-  else if (forAuthor && !passed) blocks.push(muteButton('Stop these messages', true));
+  else if ((forAuthor || about) && !passed) blocks.push(muteButton(true, about));
   return { text: `${title}: ${mr ? `!${mr.iid} ${literal(mr.title)}` : `#${pipeline.id}`}`, blocks };
 }
 
@@ -83,31 +91,43 @@ export function pipelineMessage(news, { forAuthor, previewFor }) {
 const authorName = (mr) => literal(mr.author.name ?? mr.author.username);
 
 /**
- * @param {string} label
  * @param {boolean} mute - what a click does
+ * @param {string} [about] - only for messages about this GitLab user, whose manager gets them
  * @returns {import('@slack/types').KnownBlock}
  */
-const muteButton = (label, mute) => ({
+const muteButton = (mute, about = '') => ({
   type: 'actions',
   elements: [
     {
       type: 'button',
       action_id: GITLAB_MUTE_ACTION,
-      value: mute ? 'off' : 'on',
-      text: { type: 'plain_text', text: label },
+      value: `${mute ? 'off' : 'on'}:${about}`,
+      text: { type: 'plain_text', text: mute ? 'Stop these messages' : 'Turn on again' },
     },
   ],
 });
 
 /**
+ * What a click on the button asks for.
+ * @param {string} value
+ * @returns {{ muted: boolean, about: string }}
+ */
+export function readMute(value) {
+  const [state, about = ''] = value.split(':');
+  return { muted: state === 'off', about };
+}
+
+/**
  * The answer to the button that turns the messages off or on.
  * @param {boolean} muted
+ * @param {string} about - the GitLab user they are about, for a manager; '' for one's own
  */
-export function muteAnswer(muted) {
+export function muteAnswer(muted, about) {
+  const what = `failed GitLab pipelines${about && ` of ${literal(about)}`}`;
   const text = muted
-    ? ':no_bell: I will not message you about failed GitLab pipelines any more.'
-    : ':bell: I will message you about failed GitLab pipelines again.';
-  return { text, blocks: [section(text), muteButton(muted ? 'Turn on again' : 'Stop these messages', !muted)] };
+    ? `:no_bell: I will not message you about ${what} any more.`
+    : `:bell: I will message you about ${what} again.`;
+  return { text, blocks: [section(text), muteButton(!muted, about)] };
 }
 
 /**

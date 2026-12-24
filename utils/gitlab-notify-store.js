@@ -10,7 +10,8 @@ const KEEP_MS = 30 * DAY_MS;
 
 /**
  * A message about a pipeline: who or where it is for, and where it is. `ts` null when Slack refused it for good.
- * @typedef {{ to: string, channel: string, ts: string | null }} ToldMessage
+ * `about`: the GitLab user it is about, when it went to their manager.
+ * @typedef {{ to: string, channel: string, ts: string | null, about?: string }} ToldMessage
  */
 
 /**
@@ -63,19 +64,21 @@ export function setNote(name, value) {
   db().prepare('INSERT OR REPLACE INTO gitlab_notes (name, value) VALUES (?, ?)').run(name, value);
 }
 
-/** @param {string} userId */
-const mutedNote = (userId) => `muted:${userId}`;
+/** @param {string} userId @param {string} about */
+const mutedNote = (userId, about) => `muted:${userId}${about && `:${about}`}`;
 
 /**
  * Whether someone turned their messages about GitLab off.
  * @param {string} userId
+ * @param {string} [about] - only those about this GitLab user, whose manager they are
  * @returns {boolean}
  */
-export const isMuted = (userId) => note(mutedNote(userId)) === 'yes';
+export const isMuted = (userId, about = '') => note(mutedNote(userId, about)) === 'yes';
 
 /**
  * Turn someone's messages about GitLab off or on.
  * @param {string} userId
  * @param {boolean} muted
+ * @param {string} [about] - only those about this GitLab user, whose manager they are
  */
-export const setMuted = (userId, muted) => setNote(mutedNote(userId), muted ? 'yes' : 'no');
+export const setMuted = (userId, muted, about = '') => setNote(mutedNote(userId, about), muted ? 'yes' : 'no');

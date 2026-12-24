@@ -305,8 +305,12 @@ message for the rest.
 
 1. In `fenix.config.json`, set `gitlab.notify.mode` to `listen`: Fenix decides and logs, and sends nothing. Add people
    whose Slack handle is not their GitLab user name to `gitlab.people`.
-2. In GitLab, create a project webhook for **pipeline events** to `https://<your-fenix-domain>/webhooks/gitlab` with a
-   signing token, and put that token in `GITLAB_WEBHOOK_TOKEN`. Deliveries without a valid signature are refused.
+   For people who are not in Slack, name their manager in `gitlab.managers`: they are asked to pass it on, and can stop
+   that with the button.
+2. Deploy, then run `npm run -s vps:gitlab-webhook`. It creates the GitLab webhook for **pipeline events**, gives it and
+   the server's `.env` a new signing token without showing it, and asks GitLab for a test delivery. It needs
+   [`glab`](https://gitlab.com/gitlab-org/cli) signed in as a maintainer. Run it again to replace the token. Deliveries
+   without a valid signature are refused.
 3. Set the mode to `owner` for previews in `adminDmChannel` that say who would get each message, then to `on`.
 
 Every 10 minutes Fenix also asks GitLab what changed, so a lost delivery only means a later message, and the owners
@@ -620,6 +624,7 @@ cp fenix.config.example.json fenix.config.json
 | `gitlab.defaultBranch` | Branch the codebase tools use when none is given (default `main`). |
 | `gitlab.notify.mode` / `gitlab.notify.channel` | Messages about failed pipelines: `off` (default), `listen`, `owner` or `on`, and the channel ID for the default branch and scheduled pipelines. |
 | `gitlab.people` | GitLab user name → Slack user ID, for people whose Slack handle differs, e.g. `{ "jane.d": "U0123456789" }`. |
+| `gitlab.managers` | GitLab user name → Slack user ID of the manager who is told instead, for people who are not in Slack. |
 | `youtrack.url` / `youtrack.project` | YouTrack base URL and default project key. |
 | `grafana.url` / `grafana.botId` | Grafana base URL and the Slack bot ID of the Grafana app, whose alert posts trigger the analysis. |
 | `grafana.prometheusUid` / `grafana.lokiUid` | Data source UIDs for metrics and logs. |

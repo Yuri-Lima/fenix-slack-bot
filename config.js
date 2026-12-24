@@ -24,8 +24,9 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
  * @property {string | null} adminDmChannel - DM channel where messages from non-owners are forwarded
  * @property {{ url: string | null, botId: string | null, keyConfigs: BuildConfigHint[], buildkitBuilder: string | null }} teamcity
  *   buildkitBuilder: the buildx builder container on the agents, named in the check Fenix suggests after a memory kill.
- * @property {{ url: string | null, project: string | null, defaultBranch: string, notify: GitlabNotify, people: Record<string, string> }} gitlab
+ * @property {{ url: string | null, project: string | null, defaultBranch: string, notify: GitlabNotify, people: Record<string, string>, managers: Record<string, string> }} gitlab
  *   people: GitLab user name -> Slack user ID, for people whose Slack handle is not their GitLab user name.
+ *   managers: GitLab user name -> Slack user ID of who is told instead, for people who are not in Slack.
  * @property {{ url: string | null, project: string }} youtrack
  * @property {{ url: string | null, botId: string | null, prometheusUid: string | null, lokiUid: string | null, replyMode: 'dm' | 'thread' | 'off', ignoreHosts: string[], postgresJob: string, app: MonitoredApp, hostProvider: string }} grafana
  *   Grafana alert analysis. replyMode 'dm' sends analyses to adminDmChannel (preview), 'thread' replies under the alert.
@@ -119,7 +120,14 @@ const DEFAULTS = {
   ownerTitle: null,
   adminDmChannel: null,
   teamcity: { url: null, botId: null, keyConfigs: [], buildkitBuilder: null },
-  gitlab: { url: null, project: null, defaultBranch: 'main', notify: { mode: 'off', channel: null }, people: {} },
+  gitlab: {
+    url: null,
+    project: null,
+    defaultBranch: 'main',
+    notify: { mode: 'off', channel: null },
+    people: {},
+    managers: {},
+  },
   youtrack: { url: null, project: 'DEV' },
   grafana: {
     url: null,

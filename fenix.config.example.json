@@ -25,7 +25,8 @@
     "project": "acme/platform",
     "defaultBranch": "main",
     "notify": { "mode": "off", "channel": "C0123456789" },
-    "people": { "jane.d": "U0123456789" }
+    "people": { "jane.d": "U0123456789" },
+    "managers": { "john.d": "U0123456789" }
   },
   "youtrack": {
     "url": "https://acme.youtrack.cloud",
