@@ -44,6 +44,10 @@ describe('runFenixAgent timeout', () => {
       const runs = ['1.0', '2.0', '3.0'].map((t) => runFenixAgent('hello', undefined, deps(t)));
       await new Promise((r) => setImmediate(r));
       assert.ok(seenOptions.every((o) => o.abortController instanceof AbortController));
+      assert.ok(
+        seenOptions.every((o) => o.model && o.tools.length === 0),
+        'the model is never left to the SDK',
+      );
 
       mock.timers.tick(120_000);
       const results = await Promise.all(runs);

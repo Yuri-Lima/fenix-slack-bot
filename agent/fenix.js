@@ -31,6 +31,9 @@ import { READ_TOOLS } from './tools/index.js';
 import { createConfirmedBudgetLimitsTool, usageReportTool } from './tools/usage.js';
 import { createYouTrackWriteTools } from './tools/youtrack.js';
 
+/** The agent's model. Set here, since each SDK release may bring another default: change it on purpose, not by an update. */
+const AGENT_MODEL = 'claude-opus-5-5';
+
 const MAX_CONCURRENT_AGENTS = 3;
 export const AGENT_TIMEOUT_MS = 120_000;
 const AGENT_BUSY_MESSAGE = "I'm handling several requests right now. Try again in a moment.";
@@ -620,6 +623,7 @@ export async function runFenixAgent(text, sessionId, deps, { attachments = [], t
 
   /** @type {import('@anthropic-ai/claude-agent-sdk').Options} */
   const options = {
+    model: AGENT_MODEL,
     systemPrompt: FENIX_SYSTEM_PROMPT,
     mcpServers,
     allowedTools,

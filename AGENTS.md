@@ -101,7 +101,7 @@ The agent is defined in `agent/fenix.js` using the Claude Agent SDK:
 - Tools return MCP `CallToolResult` format: `{ content: [{ type: 'text', text }] }`
 - `permissionMode: 'bypassPermissions'` since all tools are safe
 - `tools: []` turns every built-in tool off. Never drop it: `allowedTools` only skips permission prompts and removes nothing
-- Model: the Agent SDK default (no `model` option is set)
+- Model: `AGENT_MODEL` in `agent/fenix.js`. Always set it: without it the SDK picks its own default, which a package update can change
 
 ### Conversation Management
 

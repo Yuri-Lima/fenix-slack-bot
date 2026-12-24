@@ -27,17 +27,17 @@
     "vps:gitlab-webhook": "scripts/vps.sh gitlab-webhook"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.296",
-    "@anthropic-ai/sdk": "1.6.0",
-    "@modelcontextprotocol/sdk": "^1.32.2",
-    "@slack/bolt": "^5.1.0",
-    "dotenv": "~18.0.7",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.358",
+    "@anthropic-ai/sdk": "1.25.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@slack/bolt": "^5.2.1",
+    "dotenv": "~18.0.10",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.5.15",
+    "@biomejs/biome": "^2.6.12",
     "@slack/cli-hooks": "^2.0.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   },
   "description": "Fenix: an AI DevOps assistant for Slack, built on Bolt for JavaScript and the Claude Agent SDK."
 }
