@@ -73,15 +73,6 @@ export async function handleAppMentioned({ client, context, event, logger, say, 
       return;
     }
 
-    // Add eyes reaction only to the first message (not threaded replies)
-    if (!event.thread_ts) {
-      await client.reactions.add({
-        channel: channelId,
-        timestamp: event.ts,
-        name: 'eyes',
-      });
-    }
-
     const existingSessionId = sessionStore.getSession(channelId, threadTs, userId);
     const userName = await resolveUserName(client, userId);
 
@@ -96,6 +87,7 @@ export async function handleAppMentioned({ client, context, event, logger, say, 
       userName,
       existingSessionId,
       botUserId: context.botUserId,
+      acknowledge: !event.thread_ts,
       setStatus,
       sayStream,
       files,

@@ -691,13 +691,13 @@ Fenix is a single long-running Node.js process, which makes a small VPS with sys
 
 ```sh
 cp .env.deploy.sample .env.deploy   # VPS host, port, SSH key, install path
-npm run vps:deploy                  # committed files only, npm ci without scripts, restart, status
+npm run vps:deploy                  # checks first, committed files only, npm ci without scripts, restart, status
 ```
 
 | Script | Effect |
 |---|---|
-| `npm run vps:deploy` | Copies the committed files (it refuses uncommitted changes), installs production dependencies without running their scripts, gives the code to root and `data/` to the service, and restarts it. |
-| `npm run vps:harden` | Installs the service limits in `deploy/hardening.conf` (it may write to `data/` only) and restarts it; takes them out again if the service does not stay up. |
+| `npm run vps:deploy` | Runs the checks (`npm run verify`) and reads the config, then copies the committed files (it refuses uncommitted changes), installs production dependencies without running their scripts, gives the code to root and `data/` to the service, and restarts it. |
+| `npm run vps:harden` | Installs the service limits in `deploy/hardening.conf` (it may write to `data/` only; a stop waits up to 150 s for running answers) and restarts it; takes them out again if the service does not stay up. |
 | `npm run vps:backup -- <file.tgz>` | Saves `data/` to a file only you can read; the database is in it as `data/database-backup.sqlite` (restore: stop Fenix, put it back as `data/fenix.db`). Keep `FENIX_PASSWORD_KEY` somewhere else. |
 | `npm run vps:status` / `vps:restart` / `vps:stop` | Manage the systemd service. |
 | `npm run vps:logs` / `vps:logs:follow` | Last 50 log lines, or follow the journal. |
@@ -782,6 +782,7 @@ npm test           # node:test, against tests/fixtures/fenix.config.json
 npm run lint       # Biome lint and format check
 npm run lint:fix   # Apply Biome fixes
 npm run check      # Type-check JavaScript with tsc (checkJs)
+npm run verify     # All three; a deploy and GitHub Actions (.github/workflows/checks.yml) run it
 ```
 
 - Tests use only `node:test` and `node:assert`. Slack clients are plain `mock.fn()` objects.

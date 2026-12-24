@@ -33,7 +33,7 @@ npm start
 
 ## Configuration
 
-Deployment-specific values never live in source. `config.js` loads `fenix.config.json` (git-ignored; template in `fenix.config.example.json`) and exports a `config` object with owner IDs, the admin DM channel, TeamCity/GitLab/YouTrack URLs, the TeamCity Slack bot ID, and key build configs. Team knowledge for the system prompt (codebase layout, conventions) goes in `prompts/context.local.md` (git-ignored; template in `prompts/context.example.md`). Do not hardcode company URLs, Slack IDs, or names in source or tests. Tests run against `tests/fixtures/fenix.config.json`.
+Deployment-specific values never live in source. `config.js` loads `fenix.config.json` (git-ignored; template in `fenix.config.example.json`) and exports a `config` object with owner IDs, the admin DM channel, TeamCity/GitLab/YouTrack URLs, the TeamCity Slack bot ID, and key build configs. A setting that takes one of a few values (a mode) is listed in `CHOICES` there: an unknown value stops the start, so a typo never turns something on. Team knowledge for the system prompt (codebase layout, conventions) goes in `prompts/context.local.md` (git-ignored; template in `prompts/context.example.md`). Do not hardcode company URLs, Slack IDs, or names in source or tests. Tests run against `tests/fixtures/fenix.config.json`.
 
 ## Commands
 
@@ -43,6 +43,7 @@ npm start            # Start the app
 npm run lint         # Biome lint and format check
 npm run lint:fix     # Auto-fix lint and format issues
 npm run check        # Type check JavaScript with tsc (checkJs)
+npm run verify       # Lint, type check and tests; run by every deploy and by GitHub Actions on every push
 ```
 
 ## Testing
@@ -127,6 +128,7 @@ Each of these is the one place its job is done; import it instead of writing it 
 - `utils/expiry.js`: `dropExpired(entries, isExpired, onDrop)` for every TTL sweep, and the `until` end that budget limits and excluded servers carry: `parseEnd()` reads what people write (a day through its end, a time, "end of month", a duration; `END_FORMS` describes them), `isActive()`/`untilEnd()` read a stored `until` (an ISO instant, or a day as written in fenix.config.json).
 - `utils/content-check.js`: `checkContent()` for any text other people wrote before a model reads it, `checkedTool()` for a tool's results (see *Safety Gate*).
 - `utils/mask-secrets.js`: `maskTokens()` (what is a secret by its shape, and literals assigned to a secret's name; safe on source code; `textResult()` applies it to every tool result and `runFenixAgent()` to every answer) and `maskSecrets()` (also whatever follows `password=` and the like; for logs, Slack text and files, the question itself, tickets and configuration files). Patterns must stay linear; the test measures them.
+- `utils/in-flight.js`: what Fenix is doing right now. `track()` counts work until it ends and `drain()` waits for it: `app.js` tracks every Slack listener, and `shutdown()` finishes what runs before it exits (an agent run and its answer at most; `KillMode=mixed` and `TimeoutStopSec` in `deploy/hardening.conf` give it the time). Work that starts outside a listener and answers someone is tracked where it starts (`utils/gitlab-notify.js`).
 - `utils/pending-actions.js` + `agent/tools/confirmed.js`: the one way an agent tool changes anything outside its thread (see *Confirmation*).
 - `utils/random-token.js`: `randomToken()` for IDs and secrets (never build an ID from the clock, since two records made in the same millisecond would share it), `hashSecret()` for storing a secret, `safeEqual()` for comparing one, `randomCode()` for a short code people retype.
 - `utils/slack.js`: besides names and files, `slackList()` / `threadMessages()` / `channelHistory()` (every cursor-paginated read; never write a `next_cursor` loop), `dmOwners()`, `displayName()`, `USER_ID_RE`, `mentionedIds()`, `userIdIn()`, `escapeSlack()` (text shown literally; use it for anything people or other services wrote),  `replaceMentions()`, `plainMentions()`, `isUserMessage()`, `slackFileRef()` (a Slack file's name and download link) and `fitMetadata()` (text kept in a modal's `private_metadata`).

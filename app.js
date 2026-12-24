@@ -2,6 +2,7 @@
 import 'dotenv/config';
 
 import { App, LogLevel } from '@slack/bolt';
+import { AGENT_TIMEOUT_MS } from './agent/fenix.js';
 import { startConversationSweep } from './agent/sessions.js';
 import { registerListeners } from './listeners/index.js';
 import { startMcpServer } from './mcp/server.js';
@@ -11,6 +12,7 @@ import { importFlakyLogs } from './utils/flaky-store.js';
 import { startGitlabNotify } from './utils/gitlab-notify.js';
 import { errorText } from './utils/helpers.js';
 import { startHolidayReminders } from './utils/holiday-reminders.js';
+import { drain, track } from './utils/in-flight.js';
 import { startPasswordSweep } from './utils/password-store.js';
 import { importUsageLogs } from './utils/usage-store.js';
 
@@ -22,6 +24,8 @@ const app = new App({
   ignoreSelf: false,
 });
 
+// Everything a listener does is waited for before a restart (utils/in-flight.js)
+app.use(({ next }) => track(next()));
 registerListeners(app);
 
 process.on('unhandledRejection', (reason) => {
@@ -36,8 +40,11 @@ process.on('uncaughtException', (err) => {
 /** @type {import('node:http').Server | null} */
 let mcpServer = null;
 
+/** Longest wait for running work at a stop: an agent run and its answer. TimeoutStopSec in deploy/hardening.conf is longer. */
+const DRAIN_MS = AGENT_TIMEOUT_MS + 10_000;
+
 /**
- * Stop taking events, close the MCP endpoint and the database, then exit, even when stopping fails.
+ * Stop taking events and MCP requests, finish what is running, close the database, then exit, even when stopping fails.
  * @param {string} signal
  */
 async function shutdown(signal) {
@@ -47,7 +54,10 @@ async function shutdown(signal) {
   } catch (e) {
     app.logger.error(`Could not stop the Slack app cleanly: ${errorText(e)}`);
   } finally {
-    mcpServer?.close();
+    const server = mcpServer;
+    if (server) void track(new Promise((resolve) => server.close(resolve)));
+    const left = await drain(DRAIN_MS);
+    if (left) app.logger.warn(`Stopped with ${left} tasks unfinished`);
     closeDb();
     process.exit(0);
   }

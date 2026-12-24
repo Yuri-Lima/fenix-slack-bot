@@ -174,6 +174,28 @@ const DEFAULTS = {
   timeZone: 'UTC',
 };
 
+/** Settings that take one of a few values. @type {Record<string, { of: (c: FenixConfig) => string, values: string[] }>} */
+const CHOICES = {
+  'gitlab.notify.mode': { of: (c) => c.gitlab.notify.mode, values: ['off', 'listen', 'owner', 'on'] },
+  'grafana.replyMode': { of: (c) => c.grafana.replyMode, values: ['dm', 'thread', 'off'] },
+  'translate.defaultLanguage': { of: (c) => c.translate.defaultLanguage, values: ['en', 'pt-BR'] },
+};
+
+/**
+ * Refuse a value Fenix does not know: a mistyped mode must stop the start, not send messages nobody turned on.
+ * @param {FenixConfig} c
+ * @returns {FenixConfig} the same settings
+ */
+export function checkChoices(c) {
+  for (const [name, { of, values }] of Object.entries(CHOICES)) {
+    const value = of(c);
+    if (!values.includes(value)) {
+      throw new Error(`fenix.config.json: ${name} is ${JSON.stringify(value)}; it must be one of ${values.join(', ')}`);
+    }
+  }
+  return c;
+}
+
 /**
  * Load `fenix.config.json` (or the file named by FENIX_CONFIG) over the defaults.
  * Deployment-specific values live there so the source stays generic; see
@@ -229,4 +251,4 @@ export function baseUrl(url) {
 }
 
 /** Fenix's settings, read once at start. */
-export const config = loadConfig();
+export const config = checkChoices(loadConfig());

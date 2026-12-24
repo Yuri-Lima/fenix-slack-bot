@@ -1,6 +1,7 @@
 import { runFenixAgent } from '../agent/fenix.js';
 import { slackSurface } from '../chat/slack.js';
 import { sessionStore } from '../thread-context/index.js';
+import { settle } from '../utils/helpers.js';
 import { maskSecrets } from '../utils/mask-secrets.js';
 import { MAX_FILES_PER_MESSAGE, readSlackFiles } from '../utils/slack.js';
 import { promptContext } from '../utils/slack-context.js';
@@ -34,6 +35,7 @@ const LOADING_MESSAGES = [
  * @param {string} opts.userName
  * @param {string | null | undefined} opts.existingSessionId
  * @param {string} [opts.botUserId] - Fenix's own user ID, to tell its messages in the thread apart
+ * @param {boolean} [opts.acknowledge] - React with :eyes: at once, for the question that starts a conversation
  * @param {Function} opts.setStatus
  * @param {Function} opts.sayStream
  * @param {Parameters<typeof readSlackFiles>[1]} [opts.files] - Files attached to the message; images, PDFs and text are read
@@ -56,12 +58,16 @@ export async function replyWithAgent({
   userName,
   existingSessionId,
   botUserId,
+  acknowledge = false,
   setStatus,
   sayStream,
   files = [],
   source,
 }) {
-  await setStatus({ status: 'Thinking…', loading_messages: LOADING_MESSAGES });
+  const surface = slackSurface({ client, channelId, threadTs, messageTs });
+  // Signs that Fenix is on it: when Slack refuses one, the question is still answered
+  if (acknowledge) void settle(surface.react('eyes'));
+  await settle(Promise.resolve(setStatus({ status: 'Thinking…', loading_messages: LOADING_MESSAGES })));
 
   const known = sessionStore.getKnown(channelId, threadTs, userId);
   const [own, around] = await Promise.all([
@@ -97,7 +103,6 @@ export async function replyWithAgent({
     .filter(Boolean)
     .join('\n\n');
 
-  const surface = slackSurface({ client, channelId, threadTs, messageTs });
   const deps = { surface, client, channelId, threadTs, messageTs, userId, userName };
   const {
     responseText,

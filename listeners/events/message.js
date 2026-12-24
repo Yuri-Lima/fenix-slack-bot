@@ -108,15 +108,6 @@ export async function handleMessage({ client, context, event, logger, say, saySt
     const channelId = event.channel;
     const existingSessionId = sessionStore.getSession(channelId, threadTs, userId);
 
-    // Add eyes reaction only to the first message of the conversation
-    if (!existingSessionId) {
-      await client.reactions.add({
-        channel: channelId,
-        timestamp: event.ts,
-        name: 'eyes',
-      });
-    }
-
     const userName = await resolveUserName(client, userId);
 
     await replyWithAgent({
@@ -130,6 +121,7 @@ export async function handleMessage({ client, context, event, logger, say, saySt
       userName,
       existingSessionId,
       botUserId: context.botUserId,
+      acknowledge: !existingSessionId,
       setStatus,
       sayStream,
       files,

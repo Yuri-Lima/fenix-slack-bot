@@ -13,6 +13,7 @@ import { pipelineMessage, tooManyMessage } from '../listeners/views/gitlab-notif
 import { isMuted, note, saveTold, setNote, toldPipeline } from './gitlab-notify-store.js';
 import { isOffWork, isTokenUser, managerOf, slackMember } from './gitlab-people.js';
 import { errorText } from './helpers.js';
+import { track } from './in-flight.js';
 import { displayName, dmOwners, escapeSlack } from './slack.js';
 import { DAY_MS } from './time.js';
 import { recordUsage, ruleBasedRun } from './usage-store.js';
@@ -270,7 +271,7 @@ export function createGitlabNotifier({ client, logger }) {
       return handle(id);
     });
     last = done.catch(() => {});
-    return done;
+    return track(done);
   }
 
   /**

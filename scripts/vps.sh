@@ -78,6 +78,9 @@ case "${1:-}" in
       git status --short >&2
       exit 1
     fi
+    # Nothing goes out that fails the checks, or with settings Fenix would refuse to start with
+    npm run verify
+    node --input-type=module -e 'await import("./config.js")'
     {
       git ls-files -- ':!tests' ':!.claude' ':!.slack'
       for f in fenix.config.json prompts/context.local.md; do [[ -f $f ]] && echo "$f"; done

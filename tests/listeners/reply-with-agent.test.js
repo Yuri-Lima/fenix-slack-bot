@@ -60,6 +60,26 @@ describe('replyWithAgent', () => {
     assert.strictEqual(sessionStore.getSession('C1', '1.0', 'U0ALLOWED'), 's1');
   });
 
+  it('answers even when Slack refuses the reaction and the status', async () => {
+    next = {};
+    const add = mock.fn(async () => {
+      throw new Error('ratelimited');
+    });
+    const refused = {
+      client: { token: 'xoxb-bot', reactions: { add } },
+      acknowledge: true,
+      setStatus: async () => {
+        throw new Error('missing_scope');
+      },
+    };
+    const before = asked.length;
+    await ask('why is it red?', 'U0OWNER', refused);
+    assert.deepStrictEqual(add.mock.calls[0].arguments, [{ channel: 'C1', timestamp: '1.0', name: 'eyes' }]);
+    assert.strictEqual(asked.length, before + 1);
+    await ask('and now?', 'U0OWNER', { ...refused, acknowledge: false });
+    assert.strictEqual(add.mock.callCount(), 1, 'only the question that starts a conversation');
+  });
+
   it('quotes the messages of the source before the question, their files downloaded with its token', async (t) => {
     next = {};
     const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');

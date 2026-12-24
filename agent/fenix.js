@@ -32,7 +32,7 @@ import { createConfirmedBudgetLimitsTool, usageReportTool } from './tools/usage.
 import { createYouTrackWriteTools } from './tools/youtrack.js';
 
 const MAX_CONCURRENT_AGENTS = 3;
-const AGENT_TIMEOUT_MS = 120_000;
+export const AGENT_TIMEOUT_MS = 120_000;
 const AGENT_BUSY_MESSAGE = "I'm handling several requests right now. Try again in a moment.";
 export const THREAD_BUSY_MESSAGE = "I'm still working on your previous message in this thread. I'll answer it first.";
 export const AGENT_TIMEOUT_MESSAGE = `That took longer than ${AGENT_TIMEOUT_MS / 60_000} minutes, so I stopped. Try a narrower question, or ask again in a moment.`;
