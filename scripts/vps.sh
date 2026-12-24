@@ -61,13 +61,15 @@ case "${1:-}" in
     : "${ID:?GitLab did not create the webhook}"
     TOKEN="whsec_$(openssl rand -base64 32)"
     echo "1/3 Saving the token on the server and restarting $SERVICE"
-    printf '%s\n' "$TOKEN" | remote "umask 077 && cd $VPS_PATH && read -r token && case \"\$token\" in whsec_?*) ;; *) exit 1 ;; esac && cp -p .env .env.new && sed -i -e '\$a\\' -e '/^GITLAB_WEBHOOK_TOKEN=/d' .env.new && printf 'GITLAB_WEBHOOK_TOKEN=%s\n' \"\$token\" >> .env.new && mv .env.new .env && systemctl restart $SERVICE && sleep 5 && systemctl is-active $SERVICE"
+    printf '%s\n' "$TOKEN" | remote "umask 077 && cd $VPS_PATH && read -r token && case \"\$token\" in whsec_?*) ;; *) exit 1 ;; esac && awk '!/^GITLAB_WEBHOOK_TOKEN=/' .env > .env.new && printf 'GITLAB_WEBHOOK_TOKEN=%s\n' \"\$token\" >> .env.new && mv .env.new .env && systemctl restart $SERVICE && sleep 5 && systemctl is-active $SERVICE"
     echo "2/3 Giving webhook $ID the token and turning pipeline events on"
     printf '{"url":"%s","signing_token":"%s","pipeline_events":true,"push_events":false,"enable_ssl_verification":true}' "$HOOK_URL" "$TOKEN" |
       api -X PUT "$HOOKS/$ID" > /dev/null
-    echo "3/3 Asking GitLab for a test delivery (200: it works, 401: the tokens differ, 404: Fenix has no token)"
-    glab api -X POST "$HOOKS/$ID/test/pipeline_events"
-    echo
+    echo "3/3 Asking GitLab for a test delivery"
+    glab api -X POST "$HOOKS/$ID/test/pipeline_events" > /dev/null
+    STATUS="$(glab api "$HOOKS/$ID/events?per_page=1" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8"))[0]?.response_status')"
+    echo "Fenix answered $STATUS (200: it works, 401: the tokens differ, 404: Fenix has no token)"
+    [[ $STATUS == 200 ]]
     ;;
   deploy)
     # What is committed is what runs: the files of HEAD, plus the two git-ignored ones of this deployment
