@@ -13,8 +13,9 @@
  * - member: any full member of the workspace (saved passwords)
  * - bot: only the TeamCity or Grafana bot configured in fenix.config.json
  * - mcp: a caller of the MCP endpoint that signed in (mcp/server.js)
+ * - gitlab: GitLab's webhook, by the signature on each delivery (integrations/gitlab-webhook.js)
  * - anyone: whoever can see it in Slack (App Home, feedback buttons)
- * @typedef {'owner' | 'allowed' | 'holiday-reader' | 'member' | 'bot' | 'mcp' | 'anyone'} Who
+ * @typedef {'owner' | 'allowed' | 'holiday-reader' | 'member' | 'bot' | 'mcp' | 'gitlab' | 'anyone'} Who
  */
 
 /**
@@ -80,6 +81,7 @@ export const LISTENER_POLICY = Object.freeze({
   // Buttons
   handleConfirmDecision: policy(['allowed'], 'none', 'direct'),
   handleFeedbackButton: policy(['anyone'], 'none', 'thread'),
+  handleGitlabMute: policy(['member'], 'none', 'direct'),
   handleHolidayDelete: policy(['owner'], 'none', 'direct'),
   handleMcpOAuthDecision: policy(['owner'], 'none', 'direct'),
   handleMcpSignOut: policy(['owner'], 'none', 'direct'),
@@ -159,6 +161,8 @@ export const ROUTE_POLICY = Object.freeze({
   authorizeStatus: policy(['anyone'], 'none', 'none'),
   token: policy(['anyone'], 'none', 'request'),
   uploads: policy(['mcp'], 'none', 'direct'),
+  // Tells people about a failed pipeline, by rules; no model reads it
+  gitlabWebhook: policy(['gitlab'], 'none', 'direct'),
   // The tools' results are checked by their own policy (TOOL_POLICY)
   mcp: policy(['mcp'], 'label', 'direct'),
 });
@@ -176,8 +180,8 @@ export const SOURCE_POLICY = Object.freeze({ 'Slack message': 'label', file: 'la
  * What Fenix really serves, for policyErrors().
  * @typedef {Object} Served
  * @property {string[]} listeners - the handler names registered with Slack
- * @property {readonly { name: string, auth: boolean }[]} routes - the MCP endpoint's HTTP routes, and whether each
- *   needs a signed-in caller
+ * @property {readonly { name: string, auth: 'none' | 'mcp' | 'gitlab' }[]} routes - the MCP endpoint's HTTP routes,
+ *   and who each checks the caller is
  * @property {{ owner: import('../agent/tools/confirmed.js').AgentTool[], allowed: import('../agent/tools/confirmed.js').AgentTool[], reader: import('../agent/tools/confirmed.js').AgentTool[] }} agent
  *   - the tools an agent run gets for an owner, an allowed user and a holiday reader
  * @property {{ name: string }[]} mcpReadOnly - tools every MCP caller gets
@@ -192,7 +196,7 @@ export const SOURCE_POLICY = Object.freeze({ 'Slack message': 'label', file: 'la
  * gone, a tool given to people its `who` leaves out (or not given to people it names), a tool whose `changes` says
  * confirmed when confirmed() did not make it (or the other way round), a tool whose `content` says label or block
  * whose results are not checked, a read-only MCP tool that may change something, and a `direct` change for anyone or
- * a bot, and an HTTP route whose `who` disagrees with whether it needs a signed-in caller. Empty when they agree.
+ * a bot, and an HTTP route whose `who` disagrees with who it checks the caller is. Empty when they agree.
  * @param {Served} served
  * @returns {string[]}
  */
@@ -209,10 +213,8 @@ export function policyErrors({ listeners, routes, agent, mcpReadOnly, mcpSend, i
   for (const route of routes) {
     const p = ROUTE_POLICY[route.name];
     if (!p) errors.push(`route ${route.name} has no policy`);
-    else if (route.auth !== p.who.includes('mcp')) {
-      errors.push(
-        `route ${route.name}: the policy says ${p.who.join(', ')}, but it ${route.auth ? 'needs' : 'does not need'} a sign-in`,
-      );
+    else if (p.who.join() !== (route.auth === 'none' ? 'anyone' : route.auth)) {
+      errors.push(`route ${route.name}: the policy says ${p.who.join(', ')}, but it checks for ${route.auth}`);
     }
   }
   for (const name of Object.keys(ROUTE_POLICY)) {

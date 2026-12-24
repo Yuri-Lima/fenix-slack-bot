@@ -23,7 +23,9 @@
   "gitlab": {
     "url": "https://gitlab.example.com",
     "project": "acme/platform",
-    "defaultBranch": "main"
+    "defaultBranch": "main",
+    "notify": { "mode": "off", "channel": "C0123456789" },
+    "people": { "jane.d": "U0123456789" }
   },
   "youtrack": {
     "url": "https://acme.youtrack.cloud",

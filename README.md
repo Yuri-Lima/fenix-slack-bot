@@ -61,6 +61,7 @@ for this and assign it to me"* get answered in the thread where they were asked.
 | **Channels and threads** | `@Fenix <question>` | Fenix replies **only when mentioned**, including inside threads it already joined. A mention resumes that thread's conversation. |
 | **TeamCity notifications** | Nothing; automatic | Failed-build messages from the TeamCity app get an analysis reply, no mention needed. |
 | **Grafana alerts** | Nothing; automatic | Each firing alert from the Grafana app gets an analysis: in the alert's thread (`grafana.replyMode: "thread"`) or as a preview in the admin DM (`"dm"`). |
+| **GitLab pipelines** | Nothing; automatic | A failed pipeline is reported to the merge request's author by DM, and to a channel when it is on the default branch or scheduled (see *GitLab pipeline messages*). Off by default. |
 | **App Home** | Open the Home tab | A summary of what Fenix can do and how to reach it. |
 | **Assistant panel** | *Add Agent → Fenix* | Suggested prompts for builds, flaky tests, and tickets. |
 | **Message shortcut** | ⋯ → *Create YouTrack Ticket* | Opens a ticket form pre-filled from the message. |
@@ -283,6 +284,33 @@ that is already excluded changes its end (*"keep alpha ignored until Friday"*). 
 `data/grafana-ignore-hosts.json`, so deploys keep them; parts in
 `fenix.config.json` can only be removed there. It is offered to owners in Slack and to the owner's Claude Code
 connection (`FENIX_MCP_TOKEN`), not to clients that need Slack approval.
+
+## GitLab pipeline messages
+
+Fenix tells people when a GitLab pipeline fails, by rules and without a model, so it costs no tokens.
+
+| What failed | Who hears it |
+|---|---|
+| A merge request's pipeline | Its author, by DM |
+| A pipeline on the default branch | The channel, and the author of what was merged, by DM |
+| A scheduled pipeline | The channel |
+
+Jobs that are allowed to fail, branches without a merge request, drafts, a commit already replaced by a newer one,
+another CI's statuses and access tokens are left out. Each pipeline gets one message, which changes when other jobs
+fail or it passes when run again. Someone with a vacation or sick status is not messaged, and the **Stop these
+messages** button turns the DMs off for whoever clicks it. When many pipelines fail at once, the channel gets one
+message for the rest.
+
+**Setting it up**
+
+1. In `fenix.config.json`, set `gitlab.notify.mode` to `listen`: Fenix decides and logs, and sends nothing. Add people
+   whose Slack handle is not their GitLab user name to `gitlab.people`.
+2. In GitLab, create a project webhook for **pipeline events** to `https://<your-fenix-domain>/webhooks/gitlab` with a
+   signing token, and put that token in `GITLAB_WEBHOOK_TOKEN`. Deliveries without a valid signature are refused.
+3. Set the mode to `owner` for previews in `adminDmChannel` that say who would get each message, then to `on`.
+
+Every 10 minutes Fenix also asks GitLab what changed, so a lost delivery only means a later message, and the owners
+get a DM when deliveries stop arriving. Without the webhook everything works from that alone.
 
 ## Translations
 
@@ -562,6 +590,7 @@ so the source stays generic.
 | `TEAMCITY_TOKEN` | For CI features | TeamCity access token. |
 | `YOUTRACK_API_TOKEN` | For YouTrack features | YouTrack permanent token. |
 | `GITLAB_TOKEN` | For codebase features | GitLab token with `read_api`. |
+| `GITLAB_WEBHOOK_TOKEN` | For GitLab's webhook | The webhook's signing token (`whsec_…`); see *GitLab pipeline messages*. |
 | `FENIX_PASSWORD_KEY` | For saved passwords | Key that encrypts them (`openssl rand -hex 32`, at least 32 characters; or `~/.fenix_password_key`). Changing it makes the passwords saved so far unreadable. |
 | `FENIX_MCP_TOKEN` | For the MCP endpoint | Long random bearer token Claude Code must send (`openssl rand -hex 32`). |
 | `GRAFANA_TOKEN` | For Grafana alert analysis | Grafana service-account token with the **Viewer** role. |
@@ -569,7 +598,7 @@ so the source stays generic.
 | `FENIX_CONFIG` | Optional | Path to the config file (default `fenix.config.json`). |
 
 Every integration token can also be read from a dotfile in `$HOME` (`~/.teamcity_token`, `~/.youtrack_token`,
-`~/.gitlab_token`, `~/.grafana_token`, `~/.slack_user_token`) when the variable is not set.
+`~/.gitlab_token`, `~/.gitlab_webhook_token`, `~/.grafana_token`, `~/.slack_user_token`) when the variable is not set.
 
 ### 2. Deployment settings (`fenix.config.json`)
 
@@ -589,6 +618,8 @@ cp fenix.config.example.json fenix.config.json
 | `teamcity.keyConfigs` | Build configurations the agent should know by name: `[{ "id", "description" }]`. |
 | `gitlab.url` / `gitlab.project` | GitLab base URL and project path (`group/repo`) for the codebase tools. |
 | `gitlab.defaultBranch` | Branch the codebase tools use when none is given (default `main`). |
+| `gitlab.notify.mode` / `gitlab.notify.channel` | Messages about failed pipelines: `off` (default), `listen`, `owner` or `on`, and the channel ID for the default branch and scheduled pipelines. |
+| `gitlab.people` | GitLab user name → Slack user ID, for people whose Slack handle differs, e.g. `{ "jane.d": "U0123456789" }`. |
 | `youtrack.url` / `youtrack.project` | YouTrack base URL and default project key. |
 | `grafana.url` / `grafana.botId` | Grafana base URL and the Slack bot ID of the Grafana app, whose alert posts trigger the analysis. |
 | `grafana.prometheusUid` / `grafana.lokiUid` | Data source UIDs for metrics and logs. |

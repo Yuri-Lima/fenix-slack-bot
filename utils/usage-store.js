@@ -24,7 +24,7 @@ const USAGE_DIR = join(resolvePath(config.dataDir), 'usage');
 /**
  * @typedef {Object} UsageRecord
  * @property {string} ts - ISO time the run finished
- * @property {'agent' | 'grafana' | 'teamcity' | 'mcp'} kind - mcp: a tool call from Claude Code (its tokens are Claude Code's, not Fenix's)
+ * @property {'agent' | 'grafana' | 'teamcity' | 'gitlab' | 'mcp'} kind - mcp: a tool call from Claude Code (its tokens are Claude Code's, not Fenix's)
  * @property {'ok' | 'error' | 'timeout' | 'busy' | 'budget'} outcome - budget: refused by a spending limit (no model call)
  * @property {string} [userId]
  * @property {string} [userName]
@@ -78,7 +78,7 @@ export function noModelRun({ startedAt, ...fields }) {
 
 /**
  * Usage record for a rule-based analysis (no LLM, so no tokens or cost).
- * @param {'grafana' | 'teamcity' | 'mcp'} kind
+ * @param {'grafana' | 'teamcity' | 'gitlab' | 'mcp'} kind
  * @param {string} subject - Non-content label, e.g. the alert rule, build configuration, or tool name
  * @param {number} startedAt - Date.now() when the analysis began
  * @returns {Omit<UsageRecord, 'ts'>}

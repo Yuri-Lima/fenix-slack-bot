@@ -197,6 +197,15 @@ export async function resolveUserName(client, userId) {
 }
 
 /**
+ * Whether a Slack user is a person of the workspace itself: not a guest, a bot, deactivated, or from another company
+ * (Slack Connect).
+ * @param {any} user - from users.info or users.list
+ * @returns {boolean}
+ */
+export const isFullMember = (user) =>
+  !(user.deleted || user.is_bot || user.is_stranger || user.is_restricted || user.is_ultra_restricted);
+
+/**
  * Whether someone is a full member of the workspace: not a guest, a bot, deactivated, or from another company
  * (Slack Connect). Asked fresh each time, so someone removed loses access at once. Rejects when Slack cannot say.
  * @param {import('@slack/web-api').WebClient} client
@@ -206,8 +215,7 @@ export async function resolveUserName(client, userId) {
  */
 export async function isWorkspaceMember(client, userId, teamId) {
   const user = /** @type {any} */ ((await client.users.info({ user: userId })).user);
-  if (!user || !teamId) return false;
-  if (user.deleted || user.is_bot || user.is_stranger || user.is_restricted || user.is_ultra_restricted) return false;
+  if (!user || !teamId || !isFullMember(user)) return false;
   return user.team_id === teamId || Boolean(user.enterprise_user?.teams?.includes(teamId));
 }
 

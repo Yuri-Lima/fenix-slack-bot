@@ -24,7 +24,8 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
  * @property {string | null} adminDmChannel - DM channel where messages from non-owners are forwarded
  * @property {{ url: string | null, botId: string | null, keyConfigs: BuildConfigHint[], buildkitBuilder: string | null }} teamcity
  *   buildkitBuilder: the buildx builder container on the agents, named in the check Fenix suggests after a memory kill.
- * @property {{ url: string | null, project: string | null, defaultBranch: string }} gitlab
+ * @property {{ url: string | null, project: string | null, defaultBranch: string, notify: GitlabNotify, people: Record<string, string> }} gitlab
+ *   people: GitLab user name -> Slack user ID, for people whose Slack handle is not their GitLab user name.
  * @property {{ url: string | null, project: string }} youtrack
  * @property {{ url: string | null, botId: string | null, prometheusUid: string | null, lokiUid: string | null, replyMode: 'dm' | 'thread' | 'off', ignoreHosts: string[], postgresJob: string, app: MonitoredApp, hostProvider: string }} grafana
  *   Grafana alert analysis. replyMode 'dm' sends analyses to adminDmChannel (preview), 'thread' replies under the alert.
@@ -58,6 +59,15 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
  * @property {string | null} healthMetricPrefix - its health exporter's metrics start with this, e.g. "acme_"; null
  *   when it has none (no health checks are read)
  * @property {string} healthMetricSuffix - and end with this, e.g. "_from_py"
+ */
+
+/**
+ * Telling people about failed GitLab pipelines (utils/gitlab-notify.js).
+ * @typedef {Object} GitlabNotify
+ * @property {'off' | 'listen' | 'owner' | 'on'} mode - 'listen' decides and logs but sends nothing, 'owner' sends
+ *   every message to the owners instead, saying who would have got it, 'on' sends them
+ * @property {string | null} channel - Slack channel ID for failures on the default branch and of scheduled
+ *   pipelines; null sends those to nobody but the author
  */
 
 /**
@@ -109,7 +119,7 @@ const DEFAULTS = {
   ownerTitle: null,
   adminDmChannel: null,
   teamcity: { url: null, botId: null, keyConfigs: [], buildkitBuilder: null },
-  gitlab: { url: null, project: null, defaultBranch: 'main' },
+  gitlab: { url: null, project: null, defaultBranch: 'main', notify: { mode: 'off', channel: null }, people: {} },
   youtrack: { url: null, project: 'DEV' },
   grafana: {
     url: null,
@@ -169,7 +179,11 @@ function loadConfig() {
     ...DEFAULTS,
     ...file,
     teamcity: { ...DEFAULTS.teamcity, ...file.teamcity },
-    gitlab: { ...DEFAULTS.gitlab, ...file.gitlab },
+    gitlab: {
+      ...DEFAULTS.gitlab,
+      ...file.gitlab,
+      notify: { ...DEFAULTS.gitlab.notify, ...file.gitlab?.notify },
+    },
     youtrack: { ...DEFAULTS.youtrack, ...file.youtrack },
     grafana: {
       ...DEFAULTS.grafana,

@@ -5,6 +5,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { createIgnoreHostsTool } from '../agent/tools/grafana.js';
 import { createSlackMcpTools, READ_ONLY_TOOLS } from '../agent/tools/index.js';
 import { config } from '../config.js';
+import { isSigned, webhookToken } from '../integrations/gitlab-webhook.js';
 import packageJson from '../package.json' with { type: 'json' };
 import { errorText } from '../utils/helpers.js';
 import { safeEqual } from '../utils/random-token.js';
@@ -166,22 +167,25 @@ function buildMcpServer({ readOnly = [], owner: ownerTools = [], caller } = {}) 
 
 /** Largest request body accepted on the OAuth endpoints. */
 const MAX_BODY_BYTES = 64 * 1024;
+/** Largest webhook delivery accepted: a pipeline event lists every job. */
+const MAX_WEBHOOK_BYTES = 1024 * 1024;
 
-/** Thrown when a request body is over MAX_BODY_BYTES; answered with 413. */
+/** Thrown when a request body is over its limit; answered with 413. */
 class BodyTooLarge extends Error {}
 
 /**
  * @param {import('node:http').IncomingMessage} req
+ * @param {number} [maxBytes]
  * @returns {Promise<string>}
  */
-function readBody(req) {
+function readBody(req, maxBytes = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
     let size = 0;
     /** @type {Buffer[]} */
     const chunks = [];
     req.on('data', (chunk) => {
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
+      if (size > maxBytes) {
         reject(new BodyTooLarge('body too large'));
         req.destroy();
       } else chunks.push(chunk);
@@ -268,7 +272,7 @@ export function proxiedAddress(req) {
   return [...groups(head), ...Array(Math.max(zeros, 0)).fill('0'), ...groups(tail)].slice(0, 4).join(':');
 }
 
-/** @typedef {'health' | 'resourceMetadata' | 'authServerMetadata' | 'register' | 'authorize' | 'authorizeStatus' | 'token' | 'uploads' | 'mcp'} RouteName */
+/** @typedef {'health' | 'resourceMetadata' | 'authServerMetadata' | 'register' | 'authorize' | 'authorizeStatus' | 'token' | 'uploads' | 'mcp' | 'gitlabWebhook'} RouteName */
 
 /**
  * One HTTP route of the endpoint. ROUTE_POLICY in utils/safety-gate.js says what each may do, and policyErrors()
@@ -277,32 +281,34 @@ export function proxiedAddress(req) {
  * @property {RouteName} name
  * @property {(mcpPath: string) => string[]} paths - the paths it answers, given config.mcp.path
  * @property {string[]} [methods] - the methods it takes (any when left out); others get 405
- * @property {boolean} auth - whether the caller must sign in (identifyCaller()) before it runs
+ * @property {'none' | 'mcp' | 'gitlab'} auth - who the caller must prove to be before it runs: anyone, a signed-in MCP
+ *   caller (identifyCaller()), or GitLab's webhook (isSigned()); the last exists only when Fenix tells about pipelines
  * @property {boolean} oauth - whether it exists only when OAuth sign-in is on (mcp.publicUrl)
  */
 
 /**
  * What a route does, given the request; it may return detail for the request log (never tokens or the query string).
- * `caller` is set for routes with `auth`.
- * @typedef {(request: { req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, url: URL, caller: import('./clients.js').McpCaller }) => Promise<string | void> | string | void} RouteHandler
+ * `caller` is set for routes with `auth` 'mcp', `body` for those with 'gitlab'.
+ * @typedef {(request: { req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, url: URL, caller: import('./clients.js').McpCaller, body: string }) => Promise<string | void> | string | void} RouteHandler
  */
 
 /** Every HTTP route of the endpoint, in the order they are matched. @type {readonly McpRoute[]} */
 export const MCP_ROUTES = Object.freeze([
-  { name: 'health', paths: () => ['/healthz'], auth: false, oauth: false },
+  { name: 'health', paths: () => ['/healthz'], auth: 'none', oauth: false },
   {
     name: 'resourceMetadata',
     paths: (mcpPath) => ['/.well-known/oauth-protected-resource', `/.well-known/oauth-protected-resource${mcpPath}`],
-    auth: false,
+    auth: 'none',
     oauth: true,
   },
-  { name: 'authServerMetadata', paths: () => ['/.well-known/oauth-authorization-server'], auth: false, oauth: true },
-  { name: 'register', paths: () => ['/register'], methods: ['POST'], auth: false, oauth: true },
-  { name: 'authorize', paths: () => ['/authorize'], methods: ['GET'], auth: false, oauth: true },
-  { name: 'authorizeStatus', paths: () => ['/authorize/status'], methods: ['GET'], auth: false, oauth: true },
-  { name: 'token', paths: () => ['/token'], methods: ['POST'], auth: false, oauth: true },
-  { name: 'uploads', paths: () => ['/uploads'], methods: ['POST', 'PUT'], auth: true, oauth: false },
-  { name: 'mcp', paths: (mcpPath) => [mcpPath], methods: ['POST'], auth: true, oauth: false },
+  { name: 'authServerMetadata', paths: () => ['/.well-known/oauth-authorization-server'], auth: 'none', oauth: true },
+  { name: 'register', paths: () => ['/register'], methods: ['POST'], auth: 'none', oauth: true },
+  { name: 'authorize', paths: () => ['/authorize'], methods: ['GET'], auth: 'none', oauth: true },
+  { name: 'authorizeStatus', paths: () => ['/authorize/status'], methods: ['GET'], auth: 'none', oauth: true },
+  { name: 'token', paths: () => ['/token'], methods: ['POST'], auth: 'none', oauth: true },
+  { name: 'uploads', paths: () => ['/uploads'], methods: ['POST', 'PUT'], auth: 'mcp', oauth: false },
+  { name: 'mcp', paths: (mcpPath) => [mcpPath], methods: ['POST'], auth: 'mcp', oauth: false },
+  { name: 'gitlabWebhook', paths: () => ['/webhooks/gitlab'], methods: ['POST'], auth: 'gitlab', oauth: false },
 ]);
 
 /**
@@ -311,9 +317,11 @@ export const MCP_ROUTES = Object.freeze([
  * Claude app connectors use to sign in (an owner sends Fenix the page's code in Slack and approves).
  * @param {{ info: (msg: string) => void, error: (msg: string) => void }} logger
  * @param {any} [slack] - Slack WebClient, for the Slack tools and an owner's approval of drafts and sign-ins
+ * @param {{ receive: (payload: any) => void } | null} [gitlab] - takes GitLab's webhook deliveries
+ *   (utils/gitlab-notify.js); without it, or without the signing token, the webhook route is not served
  * @returns {import('node:http').Server | null}
  */
-export function startMcpServer(logger, slack) {
+export function startMcpServer(logger, slack, gitlab = null) {
   const { enabled, host, port, path, publicUrl } = config.mcp;
   if (!enabled) return null;
   const token = getToken();
@@ -381,6 +389,11 @@ export function startMcpServer(logger, slack) {
         expires_in: UPLOAD_TTL_SEC,
       });
     },
+    // Answered at once, since GitLab stops calling a webhook that keeps failing; the work goes on after
+    gitlabWebhook: ({ res, body }) => {
+      gitlab?.receive(JSON.parse(body));
+      res.writeHead(200).end();
+    },
     // Stateless server: no session to stream to (GET) or to end (DELETE), so only POST
     mcp: async ({ req, res, caller }) => {
       // Sending needs the `send` scope; clients with sendApproval "slack" only draft, an owner sends
@@ -432,14 +445,20 @@ export function startMcpServer(logger, slack) {
       );
     });
     try {
-      const route = MCP_ROUTES.find((r) => (oauth || !r.oauth) && r.paths(path).includes(pathname));
+      const route = MCP_ROUTES.find(
+        (r) =>
+          (oauth || !r.oauth) &&
+          (r.auth !== 'gitlab' || (gitlab && webhookToken())) &&
+          r.paths(path).includes(pathname),
+      );
       if (!route) {
         res.writeHead(404).end();
         return;
       }
       /** @type {import('./clients.js').McpCaller | null} */
       let caller = null;
-      if (route.auth) {
+      let body = '';
+      if (route.auth === 'mcp') {
         caller = identifyCaller(req.headers.authorization || '', token, oauth);
         if (!caller) {
           res.writeHead(401, { 'WWW-Authenticate': challenge }).end();
@@ -447,11 +466,18 @@ export function startMcpServer(logger, slack) {
         }
         detail = ` client=${caller.name}`;
       }
+      if (route.auth === 'gitlab') {
+        body = await readBody(req, MAX_WEBHOOK_BYTES);
+        if (!isSigned(req.headers, body, webhookToken())) {
+          res.writeHead(401).end();
+          return;
+        }
+      }
       if (route.methods && !route.methods.includes(req.method ?? '')) {
         res.writeHead(405, { Allow: route.methods.join(', ') }).end();
         return;
       }
-      detail += (await handlers[route.name]({ req, res, url, caller: /** @type {any} */ (caller) })) ?? '';
+      detail += (await handlers[route.name]({ req, res, url, caller: /** @type {any} */ (caller), body })) ?? '';
     } catch (e) {
       logger.error(`MCP request ${req.method} ${logSafe(pathname)} failed: ${logSafe(errorText(e))}`);
       if (res.headersSent) return;

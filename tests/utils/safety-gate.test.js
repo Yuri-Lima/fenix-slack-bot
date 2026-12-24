@@ -139,14 +139,14 @@ describe('the safety gate policy table', () => {
       routes: [
         ...real.routes
           .filter((r) => r.name !== 'health')
-          .map((r) => (r.name === 'uploads' ? { ...r, auth: false } : r)),
-        { name: 'debug', auth: false },
+          .map((r) => (r.name === 'uploads' ? { ...r, auth: 'none' } : r)),
+        { name: 'debug', auth: 'none' },
       ],
     });
     assert.deepStrictEqual(errors.sort(), [
       'route debug has no policy',
       'route health has a policy but is not served',
-      'route uploads: the policy says mcp, but it does not need a sign-in',
+      'route uploads: the policy says mcp, but it checks for none',
     ]);
   });
 
