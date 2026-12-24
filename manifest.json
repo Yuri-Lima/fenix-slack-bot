@@ -63,6 +63,7 @@
         "files:write",
         "groups:read",
         "channels:join",
+        "channels:write.topic",
         "chat:write.public",
         "chat:write.customize",
         "commands"
