@@ -79,8 +79,9 @@ describe('TeamCity read helpers', () => {
     );
     assert.strictEqual(buildDurationMs(stats([['BuildDuration', '60000']])), 60000);
     assert.strictEqual(buildDurationMs({ id: 1 }), null);
-    assert.strictEqual(buildStatusEmoji('SUCCESS'), ':large_green_circle:');
-    assert.strictEqual(buildStatusEmoji('FAILURE'), ':red_circle:');
+    assert.strictEqual(buildStatusEmoji({ id: 1, status: 'SUCCESS' }), ':large_green_circle:');
+    assert.strictEqual(buildStatusEmoji({ id: 1, status: 'FAILURE' }), ':red_circle:');
+    assert.strictEqual(buildStatusEmoji({ id: 1, status: 'SUCCESS', state: 'running' }), ':hourglass_flowing_sand:');
   });
 });
 
@@ -140,6 +141,23 @@ describe('builds since a time', () => {
     assert.ok(text.includes(`**[#2](${buildUrl('Main_E2e', 2)})** (id:2) Sat 12 Dec 12:00 — E2E`), text);
     assert.match(text, /Only the newest 2; there may be more/);
     assert.ok(fetchMock.mock.calls[0].arguments[0].includes('sinceDate:20261211T130000%2B0000'));
+  });
+
+  it('lists a build that is still running as such, but none when asked for a result or for rates', async () => {
+    const running = {
+      ...build(3, '20261212T130000+0000'),
+      state: 'running',
+      status: 'SUCCESS',
+      statusText: 'Tests passed: 9',
+    };
+    fetchMock.mock.mockImplementation(async () => ({ ok: true, json: async () => ({ build: [running] }) }));
+    const result = await listRecentBuildsTool.handler({}, {});
+    const text = result.content[0].text;
+    assert.match(text, /^:hourglass_flowing_sand: .* still running, so far: Tests passed: 9/);
+    await listRecentBuildsTool.handler({ status: 'SUCCESS' }, {});
+    await listBuilds({ count: 5 });
+    const asked = fetchMock.mock.calls.map((c) => c.arguments[0].includes('running:any'));
+    assert.deepStrictEqual(asked, [true, false, false]);
   });
 
   it('refuses a since that is not a time, without asking TeamCity', async () => {

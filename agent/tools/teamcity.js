@@ -10,6 +10,7 @@ import {
   commitAuthor,
   commitTitle,
   getBuild,
+  isRunning,
   listBuildConfigs,
   listBuilds,
   parseTcDate,
@@ -33,8 +34,8 @@ export const listRecentBuildsTool = tool(
   'teamcity_list_builds',
   'List recent builds for a TeamCity build configuration. ' +
     KEY_CONFIGS_HINT +
-    'Each line links the build and says when it started. Use this to check recent CI status, find a specific build, ' +
-    'or count builds in a period with `since` (raise `count` to 100 so none are left out).',
+    'Each line links the build and says when it started; one still running says so, with its result so far. Use ' +
+    'this to check recent CI status, find a specific build, or count builds in a period with `since` (raise `count` to 100 so none are left out).',
   {
     config_id: z
       .string()
@@ -62,13 +63,16 @@ export const listRecentBuildsTool = tool(
         count,
         status: status === 'any' ? undefined : status,
         sinceSec,
+        // A running build has no result to filter by yet
+        running: status === 'any',
       });
       if (builds.length === 0) return textResult('No builds found matching the criteria.');
       const lines = builds.map((b) => {
         const config = b.buildType?.name || b.buildType?.id || '';
         const started = parseTcDate(b.startDate) / 1000;
         const when = started ? `${dayLabel(started)} ${clock(started)} — ` : '';
-        return `${buildStatusEmoji(b.status)} **[#${b.number}](${buildUrl(b.buildType?.id, b.id)})** (id:${b.id}) ${when}${config} — ${b.statusText || b.status} — triggered by ${triggeredBy(b)}`;
+        const result = `${isRunning(b) ? 'still running, so far: ' : ''}${b.statusText || b.status}`;
+        return `${buildStatusEmoji(b)} **[#${b.number}](${buildUrl(b.buildType?.id, b.id)})** (id:${b.id}) ${when}${config} — ${result} — triggered by ${triggeredBy(b)}`;
       });
       // A full page may have left builds out, so a count from it is only a lower bound
       if (builds.length === count) lines.push(`(Only the newest ${count}; there may be more.)`);
@@ -90,7 +94,7 @@ export const getBuildDetailsTool = tool(
       const b = await getBuild(build_id);
       const ms = buildDurationMs(b);
       const text =
-        `${buildStatusEmoji(b.status)} **Build #${b.number}** (id:${b.id})\n` +
+        `${buildStatusEmoji(b)} **Build #${b.number}** (id:${b.id})\n` +
         `**Config:** ${b.buildType?.name || b.buildType?.id}\n` +
         `**Status:** ${b.statusText || b.status}\n` +
         `**State:** ${b.state}\n` +

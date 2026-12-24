@@ -161,16 +161,17 @@ export function buildTypeLocator(configId) {
 }
 
 /**
- * Recent builds, newest first.
- * @param {{ configId?: string, count?: number, status?: 'SUCCESS' | 'FAILURE', sinceSec?: number }} filter -
- *   sinceSec: only builds that started at or after it (Unix seconds)
+ * Recent builds, newest first; only finished ones unless asked for more, so rates never count half a build.
+ * @param {{ configId?: string, count?: number, status?: 'SUCCESS' | 'FAILURE', sinceSec?: number, running?: boolean }} filter -
+ *   sinceSec: only builds that started at or after it (Unix seconds); running: also those not finished yet
  * @returns {Promise<TcBuild[]>}
  */
-export async function listBuilds({ configId, count = 5, status, sinceSec }) {
+export async function listBuilds({ configId, count = 5, status, sinceSec, running = false }) {
   const locator = [
     `count:${count}`,
     configId && buildTypeLocator(configId),
     status && `status:${status}`,
+    running && 'running:any',
     sinceSec !== undefined && `sinceDate:${encodeURIComponent(tcDate(sinceSec))}`,
   ]
     .filter(Boolean)
@@ -214,10 +215,19 @@ export function buildDurationMs(build) {
 }
 
 /**
- * @param {string | undefined} status
- * @returns {string} the emoji Fenix shows for a build status
+ * Whether a build is still running: its status is only what is known so far.
+ * @param {TcBuild} build
  */
-export const buildStatusEmoji = (status) => (status === 'SUCCESS' ? ':large_green_circle:' : ':red_circle:');
+export const isRunning = (build) => build.state === 'running';
+
+/**
+ * @param {TcBuild} build
+ * @returns {string} the emoji Fenix shows for a build's status
+ */
+export const buildStatusEmoji = (build) => {
+  if (isRunning(build)) return ':hourglass_flowing_sand:';
+  return build.status === 'SUCCESS' ? ':large_green_circle:' : ':red_circle:';
+};
 
 /**
  * Who started a build, or "auto" for a trigger (VCS, schedule).
