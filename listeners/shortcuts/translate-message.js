@@ -2,8 +2,8 @@ import { errorText } from '../../utils/helpers.js';
 import { mayHoldPassword } from '../../utils/password-request.js';
 import { fitMetadata, resolveUserName } from '../../utils/slack.js';
 import { settingsOf, translateUserIds } from '../../utils/translate-prefs.js';
+import { MODAL_TEXT_CHARS, noticeModal, translationModal } from '../../views/translation-builder.js';
 import { translateFor } from '../events/translate-watch.js';
-import { MODAL_TEXT_CHARS, noticeModal, translationModal } from '../views/translation-builder.js';
 
 // The "Translate message" message shortcut: translates one message from any language into the clicker's language
 // (English unless they chose Brazilian Portuguese), in a modal only they see, with a button for the other
@@ -19,7 +19,7 @@ const PASSWORD_NOTICE =
  * What the modal keeps of the message: its author and text, cut so the JSON fits Slack's private_metadata.
  * @param {string} user
  * @param {string} text
- * @returns {import('../views/translation-builder.js').ModalSource}
+ * @returns {import('../../views/translation-builder.js').ModalSource}
  */
 export function modalSource(user, text) {
   return fitMetadata({ u: user, t: text }, 't', { maxChars: MODAL_TEXT_CHARS });
@@ -29,7 +29,7 @@ export function modalSource(user, text) {
  * Translate a modal's message and show the result in it.
  * @param {import('@slack/web-api').WebClient} client
  * @param {string} viewId
- * @param {import('../views/translation-builder.js').ModalSource} source
+ * @param {import('../../views/translation-builder.js').ModalSource} source
  * @param {import('../../utils/translate-prefs.js').TranslateLanguage} language
  * @param {string} personId - who asked (the usage is theirs)
  */

@@ -1,13 +1,13 @@
 import { join } from 'node:path';
 import { conversationFor } from '../agent/tools/slack.js';
 import { config, resolvePath } from '../config.js';
-import { buildSendApprovalBlocks } from '../listeners/views/mcp-send-approval-builder.js';
 import { dropExpired } from '../utils/expiry.js';
 import { errorText, textResult } from '../utils/helpers.js';
 import { readJsonFile, writeJsonFile } from '../utils/json-file.js';
 import { randomToken } from '../utils/random-token.js';
 import { dmOwners, uploadFileToSlack } from '../utils/slack.js';
 import { nowSec } from '../utils/time.js';
+import { buildSendApprovalBlocks } from '../views/mcp-send-approval-builder.js';
 import { deleteUploadFile } from './uploads.js';
 
 // Messages from MCP clients whose sends need approval (clients that may run tools

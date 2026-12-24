@@ -1,11 +1,7 @@
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
-import { DEFAULT_PRIORITY, DEFAULT_TYPE } from '../../../integrations/youtrack.js';
-import {
-  readTicketForm,
-  ticketForm,
-  YOUTRACK_MODAL_CALLBACK,
-} from '../../../listeners/views/youtrack-ticket-builder.js';
+import { DEFAULT_PRIORITY, DEFAULT_TYPE } from '../../integrations/youtrack.js';
+import { readTicketForm, ticketForm, YOUTRACK_MODAL_CALLBACK } from '../../views/youtrack-ticket-builder.js';
 
 describe('ticketForm / readTicketForm', () => {
   it('reads back what was filled in the form it builds', () => {

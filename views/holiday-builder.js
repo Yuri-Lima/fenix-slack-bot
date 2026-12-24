@@ -1,14 +1,14 @@
-import { comingHolidays, daysTaken, entriesIn, yearBalance } from '../../utils/holidays.js';
-import { escapeSlack } from '../../utils/slack.js';
-import { dayKeyLabel } from '../../utils/time.js';
+import { comingHolidays, daysTaken, entriesIn, yearBalance } from '../utils/holidays.js';
+import { escapeSlack } from '../utils/slack.js';
+import { dayKeyLabel } from '../utils/time.js';
 import { context, section, sectionChunks } from './blocks.js';
 
 // What Fenix shows about someone's holidays: a year's balance with its bookings, each with a Delete button, and the
 // public holidays of a year with the person's corrections.
 
 /** @typedef {import('@slack/types').KnownBlock} Block */
-/** @typedef {import('../../utils/holidays.js').HolidayEntry} HolidayEntry */
-/** @typedef {import('../../utils/holidays.js').Calendar} Calendar */
+/** @typedef {import('../utils/holidays.js').HolidayEntry} HolidayEntry */
+/** @typedef {import('../utils/holidays.js').Calendar} Calendar */
 
 export const HOLIDAY_DELETE_ACTION = 'holiday_delete';
 
@@ -40,7 +40,7 @@ export const bookingText = (entry) => `${rangeText(entry)}${entry.note ? ` · ${
 /**
  * A booking in a line: its days, its note and what it takes (in the year shown, when it runs into another one).
  * @param {HolidayEntry} e
- * @param {import('../../utils/holiday-store.js').HolidayPerson} person
+ * @param {import('../utils/holiday-store.js').HolidayPerson} person
  * @param {Calendar} calendar
  * @param {number} year
  */
@@ -53,7 +53,7 @@ export function entryText(e, { settings, entries }, calendar, year) {
 
 /**
  * A year's balance in a few lines.
- * @param {import('../../utils/holidays.js').YearBalance} b
+ * @param {import('../utils/holidays.js').YearBalance} b
  * @param {string} today
  * @param {{ sick?: boolean }} [show] - sick: false for someone they shared their holidays with, who never sees it
  */
@@ -107,7 +107,7 @@ export function cardYears(entries, today, { year, entry } = {}) {
 /**
  * Someone's holidays in one or more years: each year's balance and bookings with Delete buttons, then the next
  * public holidays. A booking that runs into another year shown is listed in both, with the days of each.
- * @param {import('../../utils/holiday-store.js').HolidayPerson} person
+ * @param {import('../utils/holiday-store.js').HolidayPerson} person
  * @param {Calendar} calendar - from yearCalendar() for the last of the years
  * @param {number[]} years - from cardYears()
  * @param {string} today - `YYYY-MM-DD`
@@ -137,10 +137,10 @@ export function holidayCard(person, calendar, years, today, note) {
 
 /**
  * One year of a holiday card: its balance and its bookings, each with a Delete button.
- * @param {import('../../utils/holiday-store.js').HolidayPerson} person
+ * @param {import('../utils/holiday-store.js').HolidayPerson} person
  * @param {Calendar} calendar
  * @param {number} year
- * @param {import('../../utils/holidays.js').YearBalance} balance
+ * @param {import('../utils/holidays.js').YearBalance} balance
  * @param {HolidayEntry[]} inYear
  * @param {string} today
  * @param {number} max - bookings listed at most
@@ -178,7 +178,7 @@ function yearBlocks(person, calendar, year, balance, inYear, today, max) {
 /**
  * A year's public holidays for someone, their corrections marked, to check against the official calendar.
  * @param {Calendar} calendar
- * @param {Pick<import('../../utils/holidays.js').HolidaySettings, 'region' | 'addedDays' | 'removedDays'>} settings
+ * @param {Pick<import('../utils/holidays.js').HolidaySettings, 'region' | 'addedDays' | 'removedDays'>} settings
  * @param {number} year
  * @returns {{ text: string, blocks: Block[] }}
  */

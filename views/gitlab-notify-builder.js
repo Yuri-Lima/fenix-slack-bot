@@ -1,9 +1,9 @@
-import { andMore, clip, formatDuration } from '../../utils/helpers.js';
-import { maskTokens } from '../../utils/mask-secrets.js';
-import { escapeSlack } from '../../utils/slack.js';
+import { andMore, clip, formatDuration } from '../utils/helpers.js';
+import { maskTokens } from '../utils/mask-secrets.js';
+import { escapeSlack } from '../utils/slack.js';
 import { context, section } from './blocks.js';
 
-// The messages about GitLab pipelines (utils/gitlab-notify.js): what failed or passed, for whom, with links to the
+// The messages about GitLab pipelines (jobs/gitlab-notify.js): what failed or passed, for whom, with links to the
 // pipeline and the merge request. Titles, names
 // and job names are other people's text: shown literally and without secrets. Never log text or variables.
 
@@ -21,9 +21,9 @@ const WITH_WARNINGS = 'passed with warnings';
 /**
  * @typedef {Object} PipelineNews
  * @property {PipelineKind} kind
- * @property {import('../../integrations/gitlab.js').Pipeline} pipeline
- * @property {import('../../integrations/gitlab.js').Job[]} jobs - those that failed
- * @property {import('../../integrations/gitlab.js').MergeRequest | null} mr
+ * @property {import('../integrations/gitlab.js').Pipeline} pipeline
+ * @property {import('../integrations/gitlab.js').Job[]} jobs - those that failed
+ * @property {import('../integrations/gitlab.js').MergeRequest | null} mr
  * @property {boolean} passed - all of it finished and passed; otherwise it failed
  * @property {boolean} again - it had failed before it passed
  */
@@ -38,7 +38,7 @@ const link = (url, label) => `<${url}|${literal(label)}>`;
 const reasonText = (reason) =>
   reason === 'job_execution_timeout' ? 'timed out' : (reason ?? 'unknown reason').replaceAll('_', ' ');
 
-/** @param {import('../../integrations/gitlab.js').Job} job */
+/** @param {import('../integrations/gitlab.js').Job} job */
 const jobLine = (job) =>
   `• ${link(job.web_url, job.name)}: ${literal(reasonText(job.failure_reason))}` +
   `${job.duration ? ` after ${formatDuration(job.duration)}` : ''}`;
@@ -95,7 +95,7 @@ export function pipelineMessage(news, { forAuthor, about, previewFor }) {
   return { text: `${literal(title)}: ${mr ? `!${mr.iid} ${literal(mr.title)}` : `#${pipeline.id}`}`, blocks };
 }
 
-/** @param {import('../../integrations/gitlab.js').MergeRequest} mr */
+/** @param {import('../integrations/gitlab.js').MergeRequest} mr */
 const authorName = (mr) => literal(mr.author.name ?? mr.author.username);
 
 /**

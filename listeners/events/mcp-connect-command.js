@@ -1,5 +1,5 @@
 import { authorizationByCode, listSignIns } from '../../mcp/oauth.js';
-import { buildApprovalBlocks, connectionsList } from '../views/mcp-oauth-approval-builder.js';
+import { buildApprovalBlocks, connectionsList } from '../../views/mcp-oauth-approval-builder.js';
 import { commandText } from './command-text.js';
 
 // Owner commands for apps that sign in to Fenix's tools (mcp/oauth.js), run in code:

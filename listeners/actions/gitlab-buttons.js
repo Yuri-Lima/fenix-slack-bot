@@ -1,6 +1,6 @@
 import { setMuted } from '../../utils/gitlab-notify-store.js';
 import { errorText } from '../../utils/helpers.js';
-import { muteAnswer, readMute } from '../views/gitlab-notify-builder.js';
+import { muteAnswer, readMute } from '../../views/gitlab-notify-builder.js';
 
 /**
  * Turn the direct messages about failed pipelines, or a manager's about one person, off or on again, for whoever clicks

@@ -1,12 +1,12 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { yearCalendar } from '../../integrations/public-holidays.js';
-import { balanceText, bookingText, cardYears, daysText, entryText } from '../../listeners/views/holiday-builder.js';
 import { textResult, toolError } from '../../utils/helpers.js';
 import { addEntry, holidaysOf, removeEntry, sharingWith } from '../../utils/holiday-store.js';
 import { comingHolidays, daysTaken, entriesIn, invalidEntry, overlapping, yearBalance } from '../../utils/holidays.js';
 import { resolveUserName } from '../../utils/slack.js';
 import { dayKeyLabel, localDay } from '../../utils/time.js';
+import { balanceText, bookingText, cardYears, daysText, entryText } from '../../views/holiday-builder.js';
 import { confirmed } from './confirmed.js';
 
 // The holiday tracker for the agent: an owner's own holidays, in their DM with Fenix only, since bookings and sick

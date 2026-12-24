@@ -12,7 +12,7 @@ import { andMore, clip, errorText, seconds } from '../../utils/helpers.js';
 import { channelHistory, escapeSlack, unescapeSlack } from '../../utils/slack.js';
 import { DAY_SEC } from '../../utils/time.js';
 import { recordUsage, ruleBasedRun } from '../../utils/usage-store.js';
-import { context, section } from '../views/blocks.js';
+import { context, section } from '../../views/blocks.js';
 
 // Explains Grafana alerts posted by the Grafana Slack app. Each firing host gets
 // an evidence-based verdict; resolved hosts get their duration; many hosts at

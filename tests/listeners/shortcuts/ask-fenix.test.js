@@ -11,7 +11,7 @@ mock.module('../../../listeners/reply-with-agent.js', {
 
 const { handleAskFenixShortcut } = await import('../../../listeners/shortcuts/ask-fenix.js');
 const { handleAskFenixModal } = await import('../../../listeners/views/ask-fenix-modal.js');
-const { ASK_BLOCK, ASK_INPUT, ASK_MODAL_CALLBACK } = await import('../../../listeners/views/ask-fenix-builder.js');
+const { ASK_BLOCK, ASK_INPUT, ASK_MODAL_CALLBACK } = await import('../../../views/ask-fenix-builder.js');
 const { ACCESS_DENIED_MESSAGE } = await import('../../../utils/input-guard.js');
 
 const logger = { error: mock.fn(), warn: mock.fn(), info: mock.fn() };

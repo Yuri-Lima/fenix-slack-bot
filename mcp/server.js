@@ -318,7 +318,7 @@ export const MCP_ROUTES = Object.freeze([
  * @param {{ info: (msg: string) => void, error: (msg: string) => void }} logger
  * @param {any} [slack] - Slack WebClient, for the Slack tools and an owner's approval of drafts and sign-ins
  * @param {{ receive: (payload: any) => void } | null} [gitlab] - takes GitLab's webhook deliveries
- *   (utils/gitlab-notify.js); without it, or without the signing token, the webhook route is not served
+ *   (jobs/gitlab-notify.js); without it, or without the signing token, the webhook route is not served
  * @returns {import('node:http').Server | null}
  */
 export function startMcpServer(logger, slack, gitlab = null) {

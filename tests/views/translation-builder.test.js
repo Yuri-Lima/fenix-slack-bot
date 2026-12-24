@@ -7,7 +7,7 @@ import {
   stoppedTranslation,
   TRANSLATE_LANGUAGE_ACTION,
   TRANSLATE_STOP_ACTION,
-} from '../../../listeners/views/translation-builder.js';
+} from '../../views/translation-builder.js';
 
 const REF = { c: 'C1', t: '1.0', ts: ['1.0', '2.0'], o: 'U0OWNER' };
 

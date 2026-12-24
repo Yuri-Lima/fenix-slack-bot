@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { buildFeedbackBlocks } from '../../../listeners/views/feedback-builder.js';
+import { buildFeedbackBlocks } from '../../views/feedback-builder.js';
 
 describe('buildFeedbackBlocks', () => {
   it('returns a non-empty array', () => {

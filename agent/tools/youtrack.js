@@ -19,11 +19,11 @@ import {
   YT_PROJECT,
   ytApi,
 } from '../../integrations/youtrack.js';
-import { quote } from '../../listeners/views/blocks.js';
 import { clip, errorText, textResult, toolError } from '../../utils/helpers.js';
 import { maskSecrets } from '../../utils/mask-secrets.js';
 import { escapeSlack, slackFileRef } from '../../utils/slack.js';
 import { filesOf, readThread } from '../../utils/slack-context.js';
+import { quote } from '../../views/blocks.js';
 import { confirmed } from './confirmed.js';
 
 export const searchIssuesTool = tool(

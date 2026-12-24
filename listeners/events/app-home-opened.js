@@ -1,5 +1,5 @@
 import { errorText } from '../../utils/helpers.js';
-import { buildAppHomeView } from '../views/app-home-builder.js';
+import { buildAppHomeView } from '../../views/app-home-builder.js';
 
 const SUGGESTED_PROMPTS = [
   { title: 'Latest failed build', message: 'What broke in the latest failed build, and whose change caused it?' },

@@ -1,7 +1,8 @@
-import { deliverMessage, slackDirectory } from '../../agent/tools/slack.js';
+import { deliverMessage } from '../../agent/tools/slack.js';
 import { takeDraft } from '../../mcp/send-approval.js';
+import { slackDirectory } from '../../utils/slack-directory.js';
 import { recordUsage, ruleBasedRun } from '../../utils/usage-store.js';
-import { buildSendDecisionBlocks, SEND_ACTION } from '../views/mcp-send-approval-builder.js';
+import { buildSendDecisionBlocks, SEND_ACTION } from '../../views/mcp-send-approval-builder.js';
 import { ownerDecision } from './owner-decision.js';
 
 /** Send (or make the edit of) or discard a message an MCP client drafted, from the DM buttons. Only owners can decide. */

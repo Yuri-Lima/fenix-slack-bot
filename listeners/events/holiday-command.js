@@ -4,7 +4,7 @@ import { addEntry, correctCalendar, holidaysOf, saveSettings, shareHolidays } fr
 import { isNote, REGION_CODE } from '../../utils/holidays.js';
 import { escapeSlack, resolveUserName, userIdIn } from '../../utils/slack.js';
 import { localDay, parseDay } from '../../utils/time.js';
-import { bookingText, calendarCard, cardYears, holidayCard } from '../views/holiday-builder.js';
+import { bookingText, calendarCard, cardYears, holidayCard } from '../../views/holiday-builder.js';
 import { commandText } from './command-text.js';
 
 // Owner commands for tracking one's own holidays, run in code (no AI tokens):

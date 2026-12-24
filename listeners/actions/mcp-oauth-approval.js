@@ -1,5 +1,5 @@
 import { decideAuthorization, listSignIns, revokeSignIn } from '../../mcp/oauth.js';
-import { APPROVE_ACTION, buildDecisionBlocks, connectionsList } from '../views/mcp-oauth-approval-builder.js';
+import { APPROVE_ACTION, buildDecisionBlocks, connectionsList } from '../../views/mcp-oauth-approval-builder.js';
 import { ownerDecision } from './owner-decision.js';
 
 /** Approve or deny an MCP sign-in from the buttons an owner gets for its code. Only owners can decide. */

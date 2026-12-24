@@ -1,7 +1,7 @@
 import { errorText } from '../../utils/helpers.js';
 import { takeAction } from '../../utils/pending-actions.js';
 import { escapeSlack } from '../../utils/slack.js';
-import { CONFIRM_ACTION, confirmedMessage } from '../views/confirm-builder.js';
+import { CONFIRM_ACTION, confirmedMessage } from '../../views/confirm-builder.js';
 
 /**
  * A tool's result text in a message: its Markdown bold as Slack's, everything else literal.

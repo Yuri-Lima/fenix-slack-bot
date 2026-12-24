@@ -15,9 +15,7 @@ const { handleTranslateModalLanguage, handleTranslateShortcut, modalSource } = a
   '../../../listeners/shortcuts/translate-message.js'
 );
 const { resetTranslatePrefs, setPrefs } = await import('../../../utils/translate-prefs.js');
-const { MODAL_TEXT_CHARS, TRANSLATE_MODAL_LANGUAGE_ACTION } = await import(
-  '../../../listeners/views/translation-builder.js'
-);
+const { MODAL_TEXT_CHARS, TRANSLATE_MODAL_LANGUAGE_ACTION } = await import('../../../views/translation-builder.js');
 
 const OWNER = 'U0OWNER';
 const logger = { error: mock.fn() };

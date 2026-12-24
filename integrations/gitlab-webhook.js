@@ -6,7 +6,7 @@ import { createTokenReader } from '../utils/tokens.js';
 
 // The one way Fenix checks and reads what GitLab's webhook sends (POST /webhooks/gitlab in mcp/server.js): the
 // signature every delivery carries, and which pipeline it is about. A delivery only says that a pipeline changed;
-// what happened is read from GitLab's API (utils/gitlab-notify.js), so a late, repeated or lost one does no harm.
+// what happened is read from GitLab's API (jobs/gitlab-notify.js), so a late, repeated or lost one does no harm.
 
 /** The webhook's signing token (`whsec_…`), shown once by GitLab when the webhook is made. */
 export const webhookToken = createTokenReader('GITLAB_WEBHOOK_TOKEN', '.gitlab_webhook_token');

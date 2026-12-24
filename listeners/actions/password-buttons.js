@@ -1,8 +1,8 @@
 import { errorText } from '../../utils/helpers.js';
 import { isAllowedNow, isOwner } from '../../utils/input-guard.js';
 import { deletePassword, findPassword, openPassword, passwordsEnabled } from '../../utils/password-store.js';
+import { passwordModal, passwordNotice, saveModal } from '../../views/password-builder.js';
 import { MEMBERS_ONLY_MESSAGE, mayAskPasswords, PASSWORDS_OFF_MESSAGE } from '../events/password-request.js';
-import { passwordModal, passwordNotice, saveModal } from '../views/password-builder.js';
 
 // The buttons of saved passwords: open the form, show one, delete one. A message can be older than what it offers
 // and anyone who sees it can click, so every click checks again who it is and whether the password still exists.

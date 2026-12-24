@@ -1,5 +1,5 @@
 import { usageStatsFor } from '../../utils/usage-report.js';
-import { buildUsageReportBlocks } from '../views/usage-report-builder.js';
+import { buildUsageReportBlocks } from '../../views/usage-report-builder.js';
 import { commandText } from './command-text.js';
 
 // `report [period]` (or `usage [period]`): the full usage report, built in code

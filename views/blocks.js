@@ -1,4 +1,4 @@
-import { clip } from '../../utils/helpers.js';
+import { clip } from '../utils/helpers.js';
 
 // The one home of the Block Kit shapes Fenix's messages and modals are built from: a text section, a context
 // line, long text split into sections, a quote, and the approve / deny buttons of an owner decision. Builders

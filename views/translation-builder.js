@@ -1,10 +1,10 @@
-import { thousands } from '../../utils/helpers.js';
-import { escapeSlack } from '../../utils/slack.js';
-import { LANGUAGES } from '../../utils/translate-prefs.js';
+import { thousands } from '../utils/helpers.js';
+import { escapeSlack } from '../utils/slack.js';
+import { LANGUAGES } from '../utils/translate-prefs.js';
 import { context, section, sectionChunks } from './blocks.js';
 
 /** @typedef {import('@slack/types').KnownBlock} Block */
-/** @typedef {import('../../utils/translate-prefs.js').TranslateLanguage} TranslateLanguage */
+/** @typedef {import('../utils/translate-prefs.js').TranslateLanguage} TranslateLanguage */
 
 export const TRANSLATE_LANGUAGE_ACTION = 'translate_language';
 export const TRANSLATE_STOP_ACTION = 'translate_stop';

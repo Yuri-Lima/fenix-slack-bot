@@ -5,7 +5,7 @@ process.env.GITLAB_TOKEN = 'test-token';
 process.env.GITLAB_WEBHOOK_TOKEN = `whsec_${Buffer.alloc(32, 1).toString('base64')}`;
 const { config } = await import('../../config.js');
 const { db } = await import('../../utils/db.js');
-const { createGitlabNotifier, pipelineKind } = await import('../../utils/gitlab-notify.js');
+const { createGitlabNotifier, pipelineKind } = await import('../../jobs/gitlab-notify.js');
 const { note, setMuted, setNote, toldPipeline } = await import('../../utils/gitlab-notify-store.js');
 
 const URL_BASE = 'https://gitlab.example.com/acme/platform/-';

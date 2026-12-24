@@ -2,8 +2,8 @@ import { threadKey } from '../../thread-context/index.js';
 import { errorText } from '../../utils/helpers.js';
 import { threadMessages } from '../../utils/slack.js';
 import { setPrefs, translateUserIds } from '../../utils/translate-prefs.js';
+import { buildTranslation, stoppedTranslation } from '../../views/translation-builder.js';
 import { translateFor } from '../events/translate-watch.js';
-import { buildTranslation, stoppedTranslation } from '../views/translation-builder.js';
 
 // Buttons under a translation reply. Only the person it was translated for may use them: "Português" / "English"
 // translates the same messages again into the other language (and keeps that language for the thread), and
@@ -11,7 +11,7 @@ import { buildTranslation, stoppedTranslation } from '../views/translation-build
 
 /**
  * @param {any} body
- * @returns {import('../views/translation-builder.js').TranslationRef & { to?: import('../../utils/translate-prefs.js').TranslateLanguage }}
+ * @returns {import('../../views/translation-builder.js').TranslationRef & { to?: import('../../utils/translate-prefs.js').TranslateLanguage }}
  */
 const refOf = (body) => JSON.parse(body.actions[0].value);
 
@@ -37,7 +37,7 @@ async function isTheirs(client, body, owner) {
 /**
  * The translated messages, read again from the thread (their text is never stored).
  * @param {import('@slack/web-api').WebClient} client
- * @param {import('../views/translation-builder.js').TranslationRef} ref
+ * @param {import('../../views/translation-builder.js').TranslationRef} ref
  * @returns {Promise<import('../events/translate-watch.js').SourceMessage[]>}
  */
 async function originals(client, ref) {

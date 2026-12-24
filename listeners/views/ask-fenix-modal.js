@@ -5,11 +5,11 @@ import { escapeSlack, resolveUserName } from '../../utils/slack.js';
 import { contextText, filesOf, readThread } from '../../utils/slack-context.js';
 import { clock, dayLabel } from '../../utils/time.js';
 import { withUserTokenFallback } from '../../utils/user-token.js';
+import { ASK_BLOCK, ASK_INPUT } from '../../views/ask-fenix-builder.js';
+import { quote } from '../../views/blocks.js';
 import { replyWithAgent } from '../reply-with-agent.js';
-import { ASK_BLOCK, ASK_INPUT } from './ask-fenix-builder.js';
-import { quote } from './blocks.js';
 
-/** @typedef {import('./ask-fenix-builder.js').AskSource} AskSource */
+/** @typedef {import('../../views/ask-fenix-builder.js').AskSource} AskSource */
 
 /** Shown when a question looks like it has a password typed in it. */
 const PASSWORD_ERROR = 'This looks like it has a password in it. Ask without it.';

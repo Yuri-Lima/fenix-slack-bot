@@ -1,6 +1,6 @@
 import { errorText } from '../../utils/helpers.js';
 import { ACCESS_DENIED_MESSAGE, isAllowedNow } from '../../utils/input-guard.js';
-import { askModal, askNotice } from '../views/ask-fenix-builder.js';
+import { askModal, askNotice } from '../../views/ask-fenix-builder.js';
 
 /**
  * Handle the "Ask Fenix" message shortcut: open the question form for the message. It works in any conversation,

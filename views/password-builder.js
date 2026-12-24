@@ -1,12 +1,12 @@
-import { END_FORMS } from '../../utils/expiry.js';
-import { endLabel } from '../../utils/time.js';
+import { END_FORMS } from '../utils/expiry.js';
+import { endLabel } from '../utils/time.js';
 import { context, section } from './blocks.js';
 
 // What Fenix shows about saved passwords: the button that opens the form, the list to choose from, the form, and
 // the window with a password. Only passwordModal() holds a password, and only the person who clicked sees it.
 
 /** @typedef {import('@slack/types').KnownBlock} Block */
-/** @typedef {import('../../utils/password-store.js').SavedPassword} SavedPassword */
+/** @typedef {import('../utils/password-store.js').SavedPassword} SavedPassword */
 
 export const PASSWORD_SAVE_ACTION = 'password_save';
 export const PASSWORD_SHOW_ACTION = 'password_show';

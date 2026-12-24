@@ -1,4 +1,4 @@
-import { confirmMessage } from '../listeners/views/confirm-builder.js';
+import { confirmMessage } from '../views/confirm-builder.js';
 
 // A Slack thread as a ChatSurface (chat/surface.js): the reactions, the resolved check mark and the confirmation
 // buttons go to the thread through the bot's Web API client.

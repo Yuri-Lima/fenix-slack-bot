@@ -7,7 +7,7 @@ import { isUserMessage, mentionedIds, plainMentions, resolveUserName, threadMess
 import { DAY_MS } from '../../utils/time.js';
 import { languageFor, translateUserIds } from '../../utils/translate-prefs.js';
 import { noModelRun, recordUsage, whereOf } from '../../utils/usage-store.js';
-import { buildTranslation } from '../views/translation-builder.js';
+import { buildTranslation } from '../../views/translation-builder.js';
 
 // Translates German messages for owners who do not read German (config.translate.userIds). In the channels Fenix
 // is in, a message is translated for such a person when it is in a thread they wrote in or were mentioned in, or is
@@ -97,7 +97,7 @@ const checkable = (text) =>
  * @param {string} personId
  * @param {{ anyLanguage?: boolean, channel?: string }} [options] - anyLanguage: see translateMessages; channel: where
  *   the messages are, for the usage report (none for the shortcut's modal)
- * @returns {Promise<{ shown: import('../views/translation-builder.js').TranslatedMessage[], ts: string[] }>} the
+ * @returns {Promise<{ shown: import('../../views/translation-builder.js').TranslatedMessage[], ts: string[] }>} the
  *   messages that needed translating, translated, and their ts
  */
 export async function translateFor(client, given, language, personId, { channel, ...options } = {}) {
@@ -124,7 +124,7 @@ export async function translateFor(client, given, language, personId, { channel,
       durationMs: result.durationMs,
       tools: { translate: items.length },
     });
-    /** @type {import('../views/translation-builder.js').TranslatedMessage[]} */
+    /** @type {import('../../views/translation-builder.js').TranslatedMessage[]} */
     const shown = [];
     /** @type {string[]} */
     const ts = [];

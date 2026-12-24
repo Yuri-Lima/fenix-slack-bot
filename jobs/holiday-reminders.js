@@ -1,10 +1,10 @@
 import { yearCalendar } from '../integrations/public-holidays.js';
-import { daysText } from '../listeners/views/holiday-builder.js';
-import { errorText } from './helpers.js';
-import { firstNotice, holidayPeople, holidaysOf } from './holiday-store.js';
-import { yearBalance } from './holidays.js';
-import { isOwner } from './input-guard.js';
-import { addDays, dayKeyLabel, HOUR_MS, localDay } from './time.js';
+import { errorText } from '../utils/helpers.js';
+import { firstNotice, holidayPeople, holidaysOf } from '../utils/holiday-store.js';
+import { yearBalance } from '../utils/holidays.js';
+import { isOwner } from '../utils/input-guard.js';
+import { addDays, dayKeyLabel, HOUR_MS, localDay } from '../utils/time.js';
+import { daysText } from '../views/holiday-builder.js';
 
 // The one place Fenix reminds people of their holidays, by DM, each reminder once: carried-over days a month and a
 // week before they are lost, days of the year not yet booked in October and December, and from November the town's
@@ -12,8 +12,8 @@ import { addDays, dayKeyLabel, HOUR_MS, localDay } from './time.js';
 
 /**
  * The reminders due for someone today, each with the key it is sent once under.
- * @param {import('./holiday-store.js').HolidayPerson} person
- * @param {import('./holidays.js').Calendar} calendar - from yearCalendar() for this year
+ * @param {import('../utils/holiday-store.js').HolidayPerson} person
+ * @param {import('../utils/holidays.js').Calendar} calendar - from yearCalendar() for this year
  * @param {string} today - `YYYY-MM-DD`
  * @returns {Array<{ key: string, text: string }>}
  */

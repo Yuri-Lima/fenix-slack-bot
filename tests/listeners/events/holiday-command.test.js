@@ -11,7 +11,7 @@ const { runOwnerCommand } = await import('../../../listeners/events/owner-comman
 const { addEntry, holidaysOf, removeEntry, saveSettings, shareHolidays } = await import(
   '../../../utils/holiday-store.js'
 );
-const { dueReminders, startHolidayReminders } = await import('../../../utils/holiday-reminders.js');
+const { dueReminders, startHolidayReminders } = await import('../../../jobs/holiday-reminders.js');
 const { createHolidayTools, createSharedHolidayTools } = await import('../../../agent/tools/holidays.js');
 const { slackSurface } = await import('../../../chat/slack.js');
 /** Agent deps in a Slack conversation. @param {any} d */

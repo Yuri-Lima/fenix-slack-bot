@@ -3,7 +3,7 @@ import { buildChanges, changedFiles, getBuild, hasFiles, listBuilds, tcFetchText
 import { classifyTest, failedTests, getTestHistory, testRuns } from './test-history.js';
 
 // Everything Fenix fetches from TeamCity to explain a failed build (integrations/build-blame.js decides what it
-// means; listeners/views/build-analysis-builder.js writes it up): the build, its failed tests and their flaky
+// means; views/build-analysis-builder.js writes it up): the build, its failed tests and their flaky
 // history, its changes, past builds where the same tests failed and the files changed in them, and the build
 // where the current error first appeared.
 

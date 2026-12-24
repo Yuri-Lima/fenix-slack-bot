@@ -1,5 +1,5 @@
-import { compact, money, percent, seconds } from '../../utils/helpers.js';
-import { billedLine } from '../../utils/usage-report.js';
+import { compact, money, percent, seconds } from '../utils/helpers.js';
+import { billedLine } from '../utils/usage-report.js';
 import { context, section } from './blocks.js';
 
 /** @typedef {import('@slack/types').KnownBlock} Block */
@@ -23,7 +23,7 @@ function bar(value, max) {
 /**
  * Full usage report as Block Kit blocks. Built from pre-aggregated statistics,
  * so producing it costs no AI tokens.
- * @param {import('../../utils/usage-report.js').UsageStats} s
+ * @param {import('../utils/usage-report.js').UsageStats} s
  * @returns {Block[]}
  */
 export function buildUsageReportBlocks(s) {

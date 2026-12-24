@@ -1,4 +1,4 @@
-import { DEFAULT_PRIORITY, DEFAULT_TYPE, ISSUE_TYPES, PRIORITIES } from '../../integrations/youtrack.js';
+import { DEFAULT_PRIORITY, DEFAULT_TYPE, ISSUE_TYPES, PRIORITIES } from '../integrations/youtrack.js';
 import { quote, section } from './blocks.js';
 
 // The "Create YouTrack Ticket" message shortcut's modals: a notice while the conversation is gathered (or why not),

@@ -17,7 +17,7 @@ const { handlePasswordDelete, handlePasswordSave, handlePasswordShow } = await i
 );
 const { handleSavePasswordShortcut } = await import('../../../listeners/shortcuts/save-password.js');
 const { handlePasswordModal } = await import('../../../listeners/views/password-modal.js');
-const { INPUT, NAME_BLOCK, UNTIL_BLOCK, VALUE_BLOCK } = await import('../../../listeners/views/password-builder.js');
+const { INPUT, NAME_BLOCK, UNTIL_BLOCK, VALUE_BLOCK } = await import('../../../views/password-builder.js');
 const store = await import('../../../utils/password-store.js');
 const { gateRequest } = await import('../../../utils/input-guard.js');
 const { contextMessage } = await import('../../../utils/slack-context.js');

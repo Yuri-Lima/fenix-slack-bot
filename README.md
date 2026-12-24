@@ -765,7 +765,10 @@ WantedBy=multi-user.target
 │   ├── events/                  # DMs, mentions, @Fenix delete, TeamCity failure analysis, translations
 │   ├── actions/                 # Feedback, approval and translation buttons
 │   ├── shortcuts/               # Create YouTrack Ticket, Translate message, Save password, Ask Fenix
-│   └── views/                   # App Home and modals
+│   └── views/                   # Submitted modals
+├── jobs/                        # What Fenix does on its own: GitLab pipeline messages, holiday reminders
+├── views/                       # Slack message, modal and App Home builders
+├── chat/                        # A conversation, whatever the platform, and Slack's adapter
 ├── thread-context/              # Thread → agent session store
 ├── utils/                       # Input guard, stores, Slack helpers, token readers
 ├── prompts/                     # Team context for the system prompt

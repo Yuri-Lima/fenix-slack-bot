@@ -3,8 +3,8 @@ import { errorText } from '../../utils/helpers.js';
 import { isAllowedNow } from '../../utils/input-guard.js';
 import { maskSecrets } from '../../utils/mask-secrets.js';
 import { escapeSlack, resolveUserName } from '../../utils/slack.js';
+import { readTicketForm } from '../../views/youtrack-ticket-builder.js';
 import { ticketContext } from '../shortcuts/youtrack-ticket.js';
-import { readTicketForm } from './youtrack-ticket-builder.js';
 
 /**
  * Handle the YouTrack ticket modal submission: gather the conversation again from the source the modal kept

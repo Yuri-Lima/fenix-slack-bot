@@ -10,7 +10,7 @@ import { maskSecrets } from '../../utils/mask-secrets.js';
 import { bareNameRequest, matchSaved, mayHoldPassword, parsePasswordRequest } from '../../utils/password-request.js';
 import { passwordsEnabled, savedPasswords } from '../../utils/password-store.js';
 import { isWorkspaceMember } from '../../utils/slack.js';
-import { passwordList, savePrompt } from '../views/password-builder.js';
+import { passwordList, savePrompt } from '../../views/password-builder.js';
 import { commandText } from './command-text.js';
 
 // Requests about saved passwords, answered in code before the input guard and the agent (no AI tokens), so the

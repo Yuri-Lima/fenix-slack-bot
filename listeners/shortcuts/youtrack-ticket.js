@@ -6,7 +6,7 @@ import { contextMessage, filesOf, readThread } from '../../utils/slack-context.j
 
 /** @typedef {import('../../utils/slack-context.js').ContextMessage} ContextMessage */
 import { withUserTokenFallback } from '../../utils/user-token.js';
-import { ticketForm, ticketLoading, ticketNotice } from '../views/youtrack-ticket-builder.js';
+import { ticketForm, ticketLoading, ticketNotice } from '../../views/youtrack-ticket-builder.js';
 
 /**
  * Gather context around the clicked message.

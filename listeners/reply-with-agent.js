@@ -8,8 +8,8 @@ import { promptContext } from '../utils/slack-context.js';
 import { budgetNote } from '../utils/usage-budget.js';
 import { formatUsageFooter } from '../utils/usage-report.js';
 import { monthToDate } from '../utils/usage-store.js';
-import { context } from './views/blocks.js';
-import { buildFeedbackBlocks } from './views/feedback-builder.js';
+import { context } from '../views/blocks.js';
+import { buildFeedbackBlocks } from '../views/feedback-builder.js';
 
 const LOADING_MESSAGES = [
   'Teaching the hamsters to type faster…',

@@ -4,7 +4,14 @@ import { isAllowedNow } from '../../utils/input-guard.js';
 import { nameWords } from '../../utils/password-request.js';
 import { passwordNamed, savePassword } from '../../utils/password-store.js';
 import { endLabel } from '../../utils/time.js';
-import { FROM_MESSAGE, INPUT, NAME_BLOCK, passwordNotice, UNTIL_BLOCK, VALUE_BLOCK } from './password-builder.js';
+import {
+  FROM_MESSAGE,
+  INPUT,
+  NAME_BLOCK,
+  passwordNotice,
+  UNTIL_BLOCK,
+  VALUE_BLOCK,
+} from '../../views/password-builder.js';
 
 /** Letters, digits and plain punctuation, so a name is never a mention, link or formatting in a message. */
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} .,:/()+-]*$/u;

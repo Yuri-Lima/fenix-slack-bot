@@ -1,4 +1,5 @@
 import { checkedTool } from '../../utils/content-check.js';
+import { slackDirectory } from '../../utils/slack-directory.js';
 import { flakyTestsTool, flakyTrendsTool, testTimelineTool } from './flaky-tracker.js';
 import { listFilesTool, readFileTool, recentCommitsTool, searchCodeTool } from './gitlab.js';
 import { hostDiagnoseTool, hostHealthTool, hostLogsTool } from './grafana.js';
@@ -7,7 +8,6 @@ import {
   createSlackEditMessageTool,
   createSlackSendMessageTool,
   createSlackUsersTool,
-  slackDirectory,
 } from './slack.js';
 import {
   getBuildChangesTool,

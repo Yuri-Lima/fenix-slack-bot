@@ -1,6 +1,6 @@
-import { clip } from '../../utils/helpers.js';
-import { escapeSlack } from '../../utils/slack.js';
-import { dateLabel } from '../../utils/time.js';
+import { clip } from '../utils/helpers.js';
+import { escapeSlack } from '../utils/slack.js';
+import { dateLabel } from '../utils/time.js';
 import { context, decisionButtons, expiresContext, section } from './blocks.js';
 /** @typedef {import('@slack/types').KnownBlock} Block */
 
@@ -16,7 +16,7 @@ const appName = (name) => escapeSlack(clip(name, 40)).replace(/[*_~`\n]/g, ' ');
 
 /**
  * What an owner who sent a sign-in's code decides on.
- * @param {import('../../mcp/oauth.js').PendingRequest} request
+ * @param {import('../mcp/oauth.js').PendingRequest} request
  * @returns {Block[]}
  */
 export function buildApprovalBlocks(request) {
@@ -53,7 +53,7 @@ export function buildDecisionBlocks(clientName, outcome, userId) {
 
 /**
  * The apps signed in to Fenix's tools, each with a Sign out button.
- * @param {import('../../mcp/oauth.js').SignIn[]} signIns
+ * @param {import('../mcp/oauth.js').SignIn[]} signIns
  * @returns {{ text: string, blocks: Block[] }}
  */
 export function connectionsList(signIns) {

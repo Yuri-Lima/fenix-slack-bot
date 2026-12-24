@@ -4,10 +4,10 @@ import { buildUrl, TC_BASE } from '../../integrations/teamcity.js';
 import { recordBuildResults } from '../../utils/flaky-store.js';
 import { errorText, escapeRegExp, shortTestName } from '../../utils/helpers.js';
 import { recordUsage, ruleBasedRun } from '../../utils/usage-store.js';
-import { formatAnalysis } from '../views/build-analysis-builder.js';
+import { formatAnalysis } from '../../views/build-analysis-builder.js';
 
 // TeamCity's Slack notification of a failed build: find the build in the message, analyse it
-// (integrations/build-analysis.js) and reply in the thread with the write-up (listeners/views/build-analysis-builder.js).
+// (integrations/build-analysis.js) and reply in the thread with the write-up (views/build-analysis-builder.js).
 
 // Derived from buildUrl() so link format and link parsing cannot drift apart
 const BUILD_URL_RE = TC_BASE

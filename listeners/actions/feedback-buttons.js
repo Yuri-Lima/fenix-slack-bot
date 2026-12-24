@@ -1,7 +1,7 @@
 import { addFeedback } from '../../utils/feedback-store.js';
 import { errorText } from '../../utils/helpers.js';
 import { resolveUserName } from '../../utils/slack.js';
-import { BAD_FEEDBACK, GOOD_FEEDBACK } from '../views/feedback-builder.js';
+import { BAD_FEEDBACK, GOOD_FEEDBACK } from '../../views/feedback-builder.js';
 
 /** What each feedback button records and answers. */
 const BUTTONS = {

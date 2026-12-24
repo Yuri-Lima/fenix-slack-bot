@@ -1,5 +1,5 @@
-import { config } from '../../config.js';
-import { extractRealError, scoreCommitRelevance, scoreCommitsForError } from '../../integrations/build-blame.js';
+import { config } from '../config.js';
+import { extractRealError, scoreCommitRelevance, scoreCommitsForError } from '../integrations/build-blame.js';
 import {
   buildDurationMs,
   buildUrl,
@@ -8,15 +8,15 @@ import {
   commitTitle,
   hasFiles,
   shortSha,
-} from '../../integrations/teamcity.js';
-import { INFRA_KILL_NAME_SUFFIX, isInfraKill } from '../../integrations/test-history.js';
-import { andMore, clip, formatDuration, seconds, shortTestName } from '../../utils/helpers.js';
-import { escapeSlack } from '../../utils/slack.js';
+} from '../integrations/teamcity.js';
+import { INFRA_KILL_NAME_SUFFIX, isInfraKill } from '../integrations/test-history.js';
+import { andMore, clip, formatDuration, seconds, shortTestName } from '../utils/helpers.js';
+import { escapeSlack } from '../utils/slack.js';
 
 // The analysis of a failed TeamCity build as the Slack message Fenix posts under TeamCity's notification
 // (data from integrations/build-analysis.js).
 
-/** @typedef {import('../../integrations/test-history.js').TcTestOccurrence} TestOccurrence */
+/** @typedef {import('../integrations/test-history.js').TcTestOccurrence} TestOccurrence */
 
 /** What to run on the agent after a memory kill: the builder's memory cap when config names the builder, and the kernel log. */
 const OOM_CHECKS = [
@@ -37,7 +37,7 @@ const COMMITS_PER_AUTHOR = 3;
  * strongest commits with the evidence behind them. Shared by test-failure
  * and build-error analysis.
  * @param {string[]} lines - Output lines to append to
- * @param {Array<{ commit: import('../../integrations/teamcity.js').TcChange, score: number, evidence?: string[], matchedFiles?: string[] }>} scored
+ * @param {Array<{ commit: import('../integrations/teamcity.js').TcChange, score: number, evidence?: string[], matchedFiles?: string[] }>} scored
  * @returns {void}
  */
 function pushAuthorRanking(lines, scored) {
@@ -91,7 +91,7 @@ function infraKillLabel(name) {
 
 /**
  * The build analysis as Slack mrkdwn.
- * @param {Awaited<ReturnType<typeof import('../../integrations/build-analysis.js').analyzeBuild>>} analysis
+ * @param {Awaited<ReturnType<typeof import('../integrations/build-analysis.js').analyzeBuild>>} analysis
  * @returns {string}
  */
 export function formatAnalysis({

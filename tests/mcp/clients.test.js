@@ -11,7 +11,7 @@ const { clientForToken, createClient, listClients, revokeClient } = await import
 const { handleMcpSendDecision } = await import('../../listeners/actions/mcp-send-approval.js');
 const { readMonth } = await import('../../utils/usage-store.js');
 const { monthKey } = await import('../../utils/time.js');
-const { DISCARD_ACTION, SEND_ACTION } = await import('../../listeners/views/mcp-send-approval-builder.js');
+const { DISCARD_ACTION, SEND_ACTION } = await import('../../views/mcp-send-approval-builder.js');
 
 const OWNER = 'U0OWNER';
 const { MP4, PNG, ZIP } = await import('../fixtures/media.js');

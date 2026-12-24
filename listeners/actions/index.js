@@ -1,16 +1,16 @@
-import { handleTranslateModalLanguage } from '../shortcuts/translate-message.js';
-import { CANCEL_ACTION, CONFIRM_ACTION } from '../views/confirm-builder.js';
-import { FEEDBACK_ACTION } from '../views/feedback-builder.js';
-import { GITLAB_MUTE_ACTION } from '../views/gitlab-notify-builder.js';
-import { HOLIDAY_DELETE_ACTION } from '../views/holiday-builder.js';
-import { APPROVE_ACTION, DENY_ACTION, SIGN_OUT_ACTION } from '../views/mcp-oauth-approval-builder.js';
-import { DISCARD_ACTION, SEND_ACTION } from '../views/mcp-send-approval-builder.js';
-import { PASSWORD_DELETE_ACTION, PASSWORD_SAVE_ACTION, PASSWORD_SHOW_ACTION } from '../views/password-builder.js';
+import { CANCEL_ACTION, CONFIRM_ACTION } from '../../views/confirm-builder.js';
+import { FEEDBACK_ACTION } from '../../views/feedback-builder.js';
+import { GITLAB_MUTE_ACTION } from '../../views/gitlab-notify-builder.js';
+import { HOLIDAY_DELETE_ACTION } from '../../views/holiday-builder.js';
+import { APPROVE_ACTION, DENY_ACTION, SIGN_OUT_ACTION } from '../../views/mcp-oauth-approval-builder.js';
+import { DISCARD_ACTION, SEND_ACTION } from '../../views/mcp-send-approval-builder.js';
+import { PASSWORD_DELETE_ACTION, PASSWORD_SAVE_ACTION, PASSWORD_SHOW_ACTION } from '../../views/password-builder.js';
 import {
   TRANSLATE_LANGUAGE_ACTION,
   TRANSLATE_MODAL_LANGUAGE_ACTION,
   TRANSLATE_STOP_ACTION,
-} from '../views/translation-builder.js';
+} from '../../views/translation-builder.js';
+import { handleTranslateModalLanguage } from '../shortcuts/translate-message.js';
 import { handleConfirmDecision } from './confirm-buttons.js';
 import { handleFeedbackButton } from './feedback-buttons.js';
 import { handleGitlabMute } from './gitlab-buttons.js';

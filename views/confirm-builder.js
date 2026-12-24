@@ -1,7 +1,7 @@
 import { decisionButtons, expiresContext, section, sectionChunks } from './blocks.js';
 
 /** @typedef {import('@slack/types').KnownBlock} Block */
-/** @typedef {import('../../utils/pending-actions.js').PendingAction} PendingAction */
+/** @typedef {import('../utils/pending-actions.js').PendingAction} PendingAction */
 
 export const CONFIRM_ACTION = 'agent_confirm';
 export const CANCEL_ACTION = 'agent_cancel';

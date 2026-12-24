@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { buildAppHomeView } from '../../../listeners/views/app-home-builder.js';
+import { buildAppHomeView } from '../../views/app-home-builder.js';
 
 describe('buildAppHomeView', () => {
   it('returns a home view with blocks', () => {

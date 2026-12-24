@@ -2,8 +2,8 @@ import assert from 'node:assert';
 import { describe, it } from 'node:test';
 
 import { parseReportCommand } from '../../../listeners/events/usage-report-command.js';
-import { buildUsageReportBlocks } from '../../../listeners/views/usage-report-builder.js';
 import { aggregateUsage } from '../../../utils/usage-report.js';
+import { buildUsageReportBlocks } from '../../../views/usage-report-builder.js';
 
 describe('parseReportCommand', () => {
   it('accepts report and usage with an optional period', () => {

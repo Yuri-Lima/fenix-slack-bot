@@ -2,8 +2,8 @@ import { yearCalendar } from '../../integrations/public-holidays.js';
 import { errorText } from '../../utils/helpers.js';
 import { holidaysOf, removeEntry } from '../../utils/holiday-store.js';
 import { localDay } from '../../utils/time.js';
-import { section } from '../views/blocks.js';
-import { bookingText, cardYears, holidayCard } from '../views/holiday-builder.js';
+import { section } from '../../views/blocks.js';
+import { bookingText, cardYears, holidayCard } from '../../views/holiday-builder.js';
 import { ownerDecision } from './owner-decision.js';
 
 /** Delete a booking from the holiday card. Only the owner whose booking it is can: the store finds only their own. */

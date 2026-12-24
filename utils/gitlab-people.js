@@ -17,7 +17,7 @@ const OFF_WORK =
 export const isTokenUser = (username) => /^(project|group)_\d+_bot(_|$)/.test(username);
 
 /**
- * @param {import('../agent/tools/slack.js').SlackDirectory} directory
+ * @param {import('./slack-directory.js').SlackDirectory} directory
  * @param {string} username - GitLab user name
  * @returns {Promise<any | null>} the Slack member; null when nobody matches
  */
@@ -31,7 +31,7 @@ export async function slackMember(directory, username) {
 
 /**
  * Who is told in place of a GitLab user who is not in Slack: their manager, by gitlab.managers in the config.
- * @param {import('../agent/tools/slack.js').SlackDirectory} directory
+ * @param {import('./slack-directory.js').SlackDirectory} directory
  * @param {string} username - GitLab user name
  * @returns {Promise<any | null>} the Slack member; null when none is set
  */

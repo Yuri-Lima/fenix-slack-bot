@@ -2,8 +2,8 @@ import { errorText } from '../../utils/helpers.js';
 import { ACCESS_DENIED_MESSAGE, isAllowedNow } from '../../utils/input-guard.js';
 import { passwordsEnabled } from '../../utils/password-store.js';
 import { typedText } from '../../utils/slack.js';
+import { passwordNotice, saveModal } from '../../views/password-builder.js';
 import { PASSWORDS_OFF_MESSAGE } from '../events/password-request.js';
-import { passwordNotice, saveModal } from '../views/password-builder.js';
 
 /**
  * Handle the "Save password" message shortcut: the form to save a password, with the message's text filled in for

@@ -3,7 +3,6 @@ import { beforeEach, describe, it, mock } from 'node:test';
 
 import {
   createSlackChannelsTool,
-  createSlackDirectory,
   createSlackEditMessageTool,
   createSlackSendMessageTool,
   createSlackUsersTool,
@@ -11,6 +10,7 @@ import {
   describeStatus,
   parseThreadRef,
 } from '../../../agent/tools/slack.js';
+import { createSlackDirectory } from '../../../utils/slack-directory.js';
 
 const LINK = 'https://acme.slack.com/archives/C0NEWS/p1794486526038069';
 /** 20 Nov 2026 17:00 in Berlin. */

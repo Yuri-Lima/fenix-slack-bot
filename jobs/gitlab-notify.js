@@ -1,4 +1,3 @@
-import { slackDirectory } from '../agent/tools/slack.js';
 import { config } from '../config.js';
 import {
   DEFAULT_BRANCH,
@@ -9,14 +8,15 @@ import {
   pipeline as readPipeline,
 } from '../integrations/gitlab.js';
 import { finishedPipeline, webhookToken } from '../integrations/gitlab-webhook.js';
-import { pipelineMessage, tooManyMessage } from '../listeners/views/gitlab-notify-builder.js';
-import { isMuted, note, saveTold, setNote, toldPipeline } from './gitlab-notify-store.js';
-import { isOffWork, isTokenUser, managerOf, slackMember } from './gitlab-people.js';
-import { errorText } from './helpers.js';
-import { track } from './in-flight.js';
-import { displayName, dmOwners, escapeSlack } from './slack.js';
-import { DAY_MS } from './time.js';
-import { recordUsage, ruleBasedRun } from './usage-store.js';
+import { isMuted, note, saveTold, setNote, toldPipeline } from '../utils/gitlab-notify-store.js';
+import { isOffWork, isTokenUser, managerOf, slackMember } from '../utils/gitlab-people.js';
+import { errorText } from '../utils/helpers.js';
+import { track } from '../utils/in-flight.js';
+import { displayName, dmOwners, escapeSlack } from '../utils/slack.js';
+import { slackDirectory } from '../utils/slack-directory.js';
+import { DAY_MS } from '../utils/time.js';
+import { recordUsage, ruleBasedRun } from '../utils/usage-store.js';
+import { pipelineMessage, tooManyMessage } from '../views/gitlab-notify-builder.js';
 
 // The one way Fenix tells people how GitLab pipelines ended, by rules and without a model. A failure: a merge request's
 // to its author, one on the default branch to the channel and the author of what was merged, a scheduled one to the
@@ -46,7 +46,7 @@ const MAIN_SOURCES = new Set(['push', 'web', 'api', 'trigger']);
  * What a pipeline is to the people Fenix tells; null for one nobody is told about: a branch without a merge request,
  * and `external`, which only carries another CI's statuses.
  * @param {{ source: string, ref: string }} pipeline
- * @returns {import('../listeners/views/gitlab-notify-builder.js').PipelineKind | null}
+ * @returns {import('../views/gitlab-notify-builder.js').PipelineKind | null}
  */
 export function pipelineKind({ source, ref }) {
   if (source === 'merge_request_event') return 'merge-request';
@@ -139,10 +139,10 @@ export function createGitlabNotifier({ client, logger }) {
   /**
    * Post the message, or edit the one posted before. A refusal by Slack is final and logged; anything else throws, so
    * the next look tries again.
-   * @param {import('../listeners/views/gitlab-notify-builder.js').PipelineNews} news
+   * @param {import('../views/gitlab-notify-builder.js').PipelineNews} news
    * @param {Target} target
-   * @param {import('./gitlab-notify-store.js').ToldMessage | undefined} before
-   * @returns {Promise<import('./gitlab-notify-store.js').ToldMessage>}
+   * @param {import('../utils/gitlab-notify-store.js').ToldMessage | undefined} before
+   * @returns {Promise<import('../utils/gitlab-notify-store.js').ToldMessage>}
    */
   async function tell(news, target, before) {
     const { to, about } = target;

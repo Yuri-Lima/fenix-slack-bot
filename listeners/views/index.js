@@ -1,8 +1,8 @@
-import { ASK_MODAL_CALLBACK } from './ask-fenix-builder.js';
+import { ASK_MODAL_CALLBACK } from '../../views/ask-fenix-builder.js';
+import { PASSWORD_MODAL_CALLBACK } from '../../views/password-builder.js';
+import { YOUTRACK_MODAL_CALLBACK } from '../../views/youtrack-ticket-builder.js';
 import { handleAskFenixModal } from './ask-fenix-modal.js';
-import { PASSWORD_MODAL_CALLBACK } from './password-builder.js';
 import { handlePasswordModal } from './password-modal.js';
-import { YOUTRACK_MODAL_CALLBACK } from './youtrack-ticket-builder.js';
 import { handleYouTrackTicketModal } from './youtrack-ticket-modal.js';
 
 /**

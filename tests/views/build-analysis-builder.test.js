@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { formatAnalysis } from '../../../listeners/views/build-analysis-builder.js';
+import { formatAnalysis } from '../../views/build-analysis-builder.js';
 
 describe('formatAnalysis author ranking', () => {
   const commit = (sha, user, comment, files) => ({

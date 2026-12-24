@@ -1,4 +1,4 @@
-import { formatBytes } from '../../utils/helpers.js';
+import { formatBytes } from '../utils/helpers.js';
 import { context, decisionButtons, expiresContext, quote, section, sectionChunks } from './blocks.js';
 
 /** @typedef {import('@slack/types').KnownBlock} Block */
@@ -8,14 +8,14 @@ export const DISCARD_ACTION = 'mcp_send_discard';
 
 /**
  * What a draft is, to a person: "message to #team", "edit of Fenix's message <link>".
- * @param {import('../../agent/tools/slack.js').SendTarget} target
+ * @param {import('../agent/tools/slack.js').SendTarget} target
  */
 const draftName = (target) =>
   target.editTs ? `edit of Fenix's message ${target.where}` : `message to *${target.where}*`;
 
 /**
  * The draft's body: its text quoted, and its attachment named (the file itself is previewed just above).
- * @param {import('../../mcp/send-approval.js').Draft} draft
+ * @param {import('../mcp/send-approval.js').Draft} draft
  * @returns {Block[]}
  */
 function draftBody(draft) {
@@ -39,7 +39,7 @@ function draftBody(draft) {
 
 /**
  * DM asking an owner to send or discard a message an MCP client drafted.
- * @param {import('../../mcp/send-approval.js').Draft} draft
+ * @param {import('../mcp/send-approval.js').Draft} draft
  * @returns {Block[]}
  */
 export function buildSendApprovalBlocks(draft) {
@@ -55,7 +55,7 @@ export function buildSendApprovalBlocks(draft) {
 
 /**
  * The DM after a decision (buttons removed, draft kept for the record).
- * @param {import('../../mcp/send-approval.js').Draft | null} draft - null when expired or already decided
+ * @param {import('../mcp/send-approval.js').Draft | null} draft - null when expired or already decided
  * @param {'sent' | 'failed' | 'discarded'} outcome
  * @param {string} userId - who decided
  * @param {string} [result] - the post's outcome (link, or why it failed)
