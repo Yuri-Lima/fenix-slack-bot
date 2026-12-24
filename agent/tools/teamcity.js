@@ -33,8 +33,8 @@ export const listRecentBuildsTool = tool(
   'teamcity_list_builds',
   'List recent builds for a TeamCity build configuration. ' +
     KEY_CONFIGS_HINT +
-    'Each line says when the build started. Use this to check recent CI status, find a specific build, or count ' +
-    'builds in a period with `since` (raise `count` to 100 so none are left out).',
+    'Each line links the build and says when it started. Use this to check recent CI status, find a specific build, ' +
+    'or count builds in a period with `since` (raise `count` to 100 so none are left out).',
   {
     config_id: z
       .string()
@@ -68,7 +68,7 @@ export const listRecentBuildsTool = tool(
         const config = b.buildType?.name || b.buildType?.id || '';
         const started = parseTcDate(b.startDate) / 1000;
         const when = started ? `${dayLabel(started)} ${clock(started)} — ` : '';
-        return `${buildStatusEmoji(b.status)} **#${b.number}** (id:${b.id}) ${when}${config} — ${b.statusText || b.status} — triggered by ${triggeredBy(b)}`;
+        return `${buildStatusEmoji(b.status)} **[#${b.number}](${buildUrl(b.buildType?.id, b.id)})** (id:${b.id}) ${when}${config} — ${b.statusText || b.status} — triggered by ${triggeredBy(b)}`;
       });
       // A full page may have left builds out, so a count from it is only a lower bound
       if (builds.length === count) lines.push(`(Only the newest ${count}; there may be more.)`);

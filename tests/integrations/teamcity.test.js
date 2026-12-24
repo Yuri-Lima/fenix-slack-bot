@@ -5,6 +5,7 @@ import {
   buildDurationMs,
   buildStatusEmoji,
   buildTypeLocator,
+  buildUrl,
   listBuilds,
   locatorValue,
   parseTcDate,
@@ -108,7 +109,7 @@ describe('builds since a time', () => {
     number: String(n),
     status: 'FAILURE',
     statusText: 'Tests failed',
-    buildType: { name: 'E2E' },
+    buildType: { id: 'Main_E2e', name: 'E2E' },
     startDate,
   });
 
@@ -131,11 +132,12 @@ describe('builds since a time', () => {
     assert.ok(url.includes('locator=count:100,status:FAILURE,sinceDate:20261211T130000%2B0000&'), url);
   });
 
-  it('shows when each build started, and says when the page is full', async () => {
+  it('links each build, shows when it started, and says when the page is full', async () => {
     // Tests run in UTC (the fixture's time zone)
     const result = await listRecentBuildsTool.handler({ count: 2, since: '2026-12-11 13:00' }, {});
     const text = result.content[0].text;
-    assert.match(text, /\*\*#2\*\* \(id:2\) Sat 12 Dec 12:00 — E2E/);
+    // A real link, or the agent makes one up
+    assert.ok(text.includes(`**[#2](${buildUrl('Main_E2e', 2)})** (id:2) Sat 12 Dec 12:00 — E2E`), text);
     assert.match(text, /Only the newest 2; there may be more/);
     assert.ok(fetchMock.mock.calls[0].arguments[0].includes('sinceDate:20261211T130000%2B0000'));
   });

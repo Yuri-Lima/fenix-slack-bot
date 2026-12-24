@@ -92,7 +92,7 @@ ${KEY_CONFIGS.map((c) => `- \`${c.id}\` — ${c.description}\n`).join('')}\
 - Distinguish NEW failures (introduced by recent commits) from PRE-existing ones
 - Cross-reference changes with failures to attribute who broke what
 - Use \`teamcity_flaky_tests\` to check if failures are from known flaky tests
-- Always include the build link for easy access
+- Always include the build link for easy access, exactly as a tool returned it. Never put a link together yourself
 
 ## FLAKY TEST TRACKER
 Fail rates always come from TeamCity's test history. Fenix also keeps a log of tests that failed in \
