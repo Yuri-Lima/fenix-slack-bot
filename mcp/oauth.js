@@ -303,7 +303,7 @@ export function registerClient(body, address = null) {
   if (redirectUris.length === 0 || !redirectUris.every(isAllowedRedirect)) {
     return {
       status: 400,
-      body: { error: 'invalid_redirect_uri', error_description: 'redirect_uris must be allowed Claude callback URLs' },
+      body: { error: 'invalid_redirect_uri', error_description: 'redirect_uris must be allowed callback URLs' },
     };
   }
   const asked = body?.token_endpoint_auth_method ?? 'none';

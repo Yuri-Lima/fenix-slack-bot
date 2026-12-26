@@ -23,6 +23,9 @@ tests/.data/
 /fenix.config.json
 prompts/*.local.md
 
+# Written by npm run cursor-plugin
+/dist/
+
 # Internal notes and draft artwork
 REVIEW-*.md
 /*.webp

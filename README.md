@@ -482,7 +482,8 @@ the Fenix server.
     fetches, only from `mcp.cimdOrigins` (Claude's origins). The document must name itself as `client_id`, be a
     public client, and list allowed redirect URIs (Claude's callback, or loopback on any port for Claude Code). The
     approval shows the verified origin, since the document's name is self-asserted.
-  - **Dynamic client registration**, limited to `mcp.oauthRedirectUris` (Claude's callback URLs).
+  - **Dynamic client registration**, limited to `mcp.oauthRedirectUris` (Claude's callback URLs by default; see
+    *Cursor plugin* for Cursor's).
 - **Every app sign-in is approved in Slack, by someone who sees its page:** `/authorize` shows a code; an owner sends
   Fenix `connect <code>` and gets **Approve / Deny** buttons (requests expire after 5 minutes). The page continues on
   its own once approved. Starting a sign-in is open to the internet, so by itself it sends nobody anything. **Never
@@ -501,6 +502,22 @@ claude mcp add --transport http fenix https://<your-fenix-domain>/mcp --header "
 In the Claude app: *Settings → Connectors → Add custom connector*, enter `https://<your-fenix-domain>/mcp`, then send
 Fenix the `connect <code>` shown on the page and click **Approve**.
 
+### Cursor plugin
+
+`npm run cursor-plugin` writes a plugin for Cursor to `dist/cursor-plugin`: Fenix's tools (each person signs in with
+OAuth, read-only), a `fenix` subagent, the commands `/fenix-build`, `/fenix-server` and `/fenix-flaky`, and a rule that says
+when to use them. Its text is Fenix's own playbook (`agent/playbook.js`). Cursor's model does the thinking, so it spends
+none of Fenix's Anthropic budget.
+
+1. Allow Cursor's two callback URLs: in `fenix.config.json`, set `mcp.oauthRedirectUris` to the default ones plus
+   `https://www.cursor.com/agents/mcp/oauth/callback` and `http://localhost:8787/callback`, and deploy.
+2. Try it on your machine: `npm run cursor-plugin -- --install`, then *Developer: Reload Window* in Cursor.
+3. For the team, push the content of `dist/cursor-plugin` to a **private** repository (it names your build
+   configurations and Fenix's address) and import it in Cursor's dashboard, *Plugins & MCPs → Team marketplaces*. Write
+   and push it again after a change of the playbook.
+
+Every sign-in shows as `app-cursor` in the logs and the usage report, whoever it is.
+
 ### Other MCP clients (Cursor, Grok, ...)
 
 The tools hold no model logic, so any MCP client that speaks Streamable HTTP with a bearer token can use them. Give
@@ -512,7 +529,7 @@ each client its own token, so it shows up by name in the logs and the usage repo
 | Registered client, default | read-only | none |
 | Registered client, `--send` | all | each message waits for an owner's **Send** click in Slack |
 | Registered client, `--send --no-approval` | all | direct; only for clients that ask before each call |
-| Claude app connector (OAuth) | read-only | none |
+| Claude app connector or Cursor plugin (OAuth) | read-only | none |
 
 ```sh
 # Create a client on the server; only the token goes to stdout, straight into a file

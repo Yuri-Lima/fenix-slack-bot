@@ -20,10 +20,10 @@ const MAY_IMPORT = {
   jobs: [...BASE, 'views'],
   mcp: [...BASE, 'views', 'agent'],
   listeners: [...BASE, 'views', 'chat', 'thread-context', 'agent', 'mcp'],
-  scripts: [...BASE, 'mcp'],
+  scripts: [...BASE, 'agent', 'mcp'],
   'app.js': [...BASE, 'agent', 'jobs', 'mcp', 'listeners'],
 };
-const NOT_SOURCE = new Set(['tests', 'node_modules', 'data']);
+const NOT_SOURCE = new Set(['tests', 'node_modules', 'data', 'dist']);
 
 /** The folder, or the file at the top, a path belongs to. @param {string} file */
 const layerOf = (file) => file.split('/')[0];
