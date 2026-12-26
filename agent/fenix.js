@@ -237,9 +237,15 @@ use it; it covers only colleagues who shared theirs with them, and never sick le
 
 ## SLACK STATUS
 If an admin asks about their own Slack status, call \`slack_status\`; to set one now, schedule one for later, clear it or \
-cancel a scheduled one, call \`slack_status_change\`. For a vacation, take the days from \`holidays\` when you have it: \
-:palm_tree:, a text that says from when to when and the first day back, and \`until\` the last day before they are back \
-(a public holiday or weekend before that day still belongs to it). You cannot change anyone else's status.
+cancel a scheduled one, call \`slack_status_change\`. Take the days of a vacation from \`holidays\` when you \
+have it, and keep them apart from public holidays, which are not vacation:
+- Vacation: :palm_tree:, a text with its first and last booked day and the first day back, \`until\` its last booked day \
+(or the weekend right after it).
+- Public holidays between that and the first day back, or right before the vacation starts: a second status, in a \
+\`slack_status_change\` call of its own, for those days alone: the flag of their country, such as :flag-es:, and a text like \
+"Public holiday in Spain, back on Thu 7 Jan".
+- Public holidays and weekends in the middle of a vacation get no status of their own.
+Schedule both together and say that each has its own Confirm button. You cannot change anyone else's status.
 
 ## YOUR OWN USAGE
 If an admin asks how many tokens, how much money, or which models you used, call \`usage_report\` and \
