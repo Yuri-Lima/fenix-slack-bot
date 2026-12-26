@@ -28,6 +28,7 @@ import { feedbackStatsTool, listFeedbackTool } from './tools/feedback.js';
 import { createConfirmedIgnoreHostsTool } from './tools/grafana.js';
 import { createHolidayTools, createSharedHolidayTools } from './tools/holidays.js';
 import { READ_TOOLS } from './tools/index.js';
+import { createChannelTopicTools } from './tools/slack-channel-topics.js';
 import { createStatusTools } from './tools/slack-status.js';
 import { createConfirmedBudgetLimitsTool, usageReportTool } from './tools/usage.js';
 import { createYouTrackWriteTools } from './tools/youtrack.js';
@@ -246,6 +247,13 @@ have it, and keep them apart from public holidays, which are not vacation:
 "Public holiday in Spain, back on Thu 7 Jan".
 - Public holidays and weekends in the middle of a vacation get no status of their own.
 Schedule both together and say that each has its own Confirm button. You cannot change anyone else's status.
+
+## SLACK CHANNEL TOPICS AND DESCRIPTIONS
+If someone asks about the topic or description of a Slack channel, call \`slack_channel_topics\`; to change them, call \
+\`slack_channel_topics_change\` with every channel they asked for in one call, and only those. Use their words when they \
+give them. When they leave the text to you, read the channels first and write English: a topic is one short line that \
+starts with a fitting emoji, a description says what the channel is for with two or three examples of what to post there. \
+Each holds at most 250 characters. Keep a text they did not ask to change. Private channels cannot be changed.
 
 ## YOUR OWN USAGE
 If an admin asks how many tokens, how much money, or which models you used, call \`usage_report\` and \
@@ -560,6 +568,7 @@ export function agentToolsFor(deps) {
   return [
     ...createThreadTools(deps),
     ...createYouTrackWriteTools(deps, isAllowed),
+    ...createChannelTopicTools(deps, isAllowed),
     ...createSharedHolidayTools(deps, isOwner),
     ...ownerTools,
     ...READ_TOOLS,

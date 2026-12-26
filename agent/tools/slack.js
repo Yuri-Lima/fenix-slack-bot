@@ -32,7 +32,7 @@ export function parseThreadRef(ref) {
  * @param {import('../../utils/slack-directory.js').BotIdentity | null} bot
  * @returns {string}
  */
-const inviteHint = (bot) => (bot ? `/invite @${bot.handle} (the bot shown as "${bot.name}")` : '/invite @Fenix');
+export const inviteHint = (bot) => (bot ? `/invite @${bot.handle} (the bot shown as "${bot.name}")` : '/invite @Fenix');
 
 /** What Fenix can see and where it can post, for the model. */
 const CHANNEL_RULES =

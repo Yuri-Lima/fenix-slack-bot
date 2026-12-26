@@ -152,6 +152,7 @@ turned off (`tools: []`), so nothing else is offered to the model.
 | `mark_resolved` | Add ✅ to the thread's parent once an issue is resolved. |
 | `holidays` / `holiday_book` | Owners, in their DM with Fenix: their own holiday balance and bookings; booking and deleting wait for a **Confirm** click under the exact days. |
 | `slack_status` / `slack_status_change` | Owners: their own Slack status now and the ones scheduled; setting, scheduling, clearing and cancelling wait for a **Confirm** click. See *Slack status*. |
+| `slack_channel_topics` / `slack_channel_topics_change` | The topic and description of public Slack channels, read or changed, up to 10 channels at a time; a change waits for a **Confirm** click that shows the new text and the one it replaces. Needs the `channels:write.topic` bot scope, and Fenix in the channel. |
 | `save_user_feedback` | Store structured feedback (summary, category, sentiment, actionable): at once when the user asks to record something as feedback or a reminder, otherwise after they confirm Fenix's paraphrase. |
 | `list_user_feedback` | *Owner only.* Review stored feedback with filters. |
 | `feedback_stats` | *Owner only.* Aggregate feedback by category and sentiment. |

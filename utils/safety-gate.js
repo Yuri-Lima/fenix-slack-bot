@@ -115,6 +115,9 @@ export const TOOL_POLICY = Object.freeze({
   // Their own Slack status
   slack_status: policy(['owner'], 'none', 'none'),
   slack_status_change: policy(['owner'], 'none', 'confirmed'),
+  // Public channels' topics and descriptions
+  slack_channel_topics: policy(['allowed'], 'label', 'none'),
+  slack_channel_topics_change: policy(['allowed'], 'none', 'confirmed'),
   // Owner tools
   list_user_feedback: policy(['owner'], 'label', 'none'),
   feedback_stats: policy(['owner'], 'none', 'none'),
