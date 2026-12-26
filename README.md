@@ -151,6 +151,7 @@ turned off (`tools: []`), so nothing else is offered to the model.
 | `add_emoji_reaction` | Acknowledge a message with a topic-appropriate reaction. |
 | `mark_resolved` | Add ✅ to the thread's parent once an issue is resolved. |
 | `holidays` / `holiday_book` | Owners, in their DM with Fenix: their own holiday balance and bookings; booking and deleting wait for a **Confirm** click under the exact days. |
+| `slack_status` / `slack_status_change` | Owners: their own Slack status now and the ones scheduled; setting, scheduling, clearing and cancelling wait for a **Confirm** click. See *Slack status*. |
 | `save_user_feedback` | Store structured feedback (summary, category, sentiment, actionable): at once when the user asks to record something as feedback or a reminder, otherwise after they confirm Fenix's paraphrase. |
 | `list_user_feedback` | *Owner only.* Review stored feedback with filters. |
 | `feedback_stats` | *Owner only.* Aggregate feedback by category and sentiment. |
@@ -346,6 +347,22 @@ To translate one message on demand, open its ⋯ menu (or *Connect to apps*) and
 Slack does not let an app be added to a DM two people already have ("Agents can only be added at the start of direct messages"). To ask Fenix about a message there, or anywhere else, open its ⋯ menu and pick **Ask Fenix**, then type what Fenix should do ("create a ticket for this and assign it to Dana"). Fenix reads the message with its thread and starts a thread in your DM with Fenix: your question with a link to the message, then the answer, with all of Fenix's tools. Reply in that thread to go on. Nothing is posted where the message is, and every change still waits for your **Confirm**.
 
 Where Fenix is not a member, such as a DM between two people, it reads with the Slack user token (`SLACK_USER_TOKEN`), and only for the person that token belongs to; anyone else is told Fenix cannot read that message. Screenshots in such a conversation are read only if the user token has `files:read` (in the manifest's user scopes; reinstall the app and replace the token after adding it). Links to private pages, such as a claude.ai artifact, cannot be opened; paste what matters. A question that looks like it holds a password is refused in the form. It is for owners and `allowedUserIds`.
+
+## Slack status
+
+An owner can ask Fenix, in their own words, to set their Slack status now or later, clear it, or cancel a scheduled one:
+"on the 27th at 21:00, set my status to :palm_tree: with the dates of my vacation". Fenix shows the exact status, start
+and end, and nothing happens until they click **Confirm**. It sets a scheduled one when it is due, tells them by DM, and
+Slack takes it away at its end. If Fenix was down at the start, it sets the status as soon as it is back.
+
+Slack lets only a person's own token change their status, so this works for the owner whose user token Fenix has:
+
+1. On [api.slack.com/apps](https://api.slack.com/apps), under *OAuth & Permissions*, add `users.profile:write` to the
+   **User Token Scopes** and reinstall the app.
+2. Copy the **User OAuth Token** (`xoxp-…`) and run `npm run -s vps:user-token`. It asks for the token without showing it,
+   checks it with Slack, saves it in the server's `.env` and restarts Fenix.
+
+With the token set, the ticket and *Ask Fenix* shortcuts can also read the DMs of that person, for that person only.
 
 ## Usage tracking
 
@@ -601,7 +618,7 @@ so the source stays generic.
 | `FENIX_PASSWORD_KEY` | For saved passwords | Key that encrypts them (`openssl rand -hex 32`, at least 32 characters; or `~/.fenix_password_key`). Changing it makes the passwords saved so far unreadable. |
 | `FENIX_MCP_TOKEN` | For the MCP endpoint | Long random bearer token Claude Code must send (`openssl rand -hex 32`). |
 | `GRAFANA_TOKEN` | For Grafana alert analysis | Grafana service-account token with the **Viewer** role. |
-| `SLACK_USER_TOKEN` | Optional | User token (`xoxp-…`) so the ticket and *Ask Fenix* shortcuts can read DMs Fenix is not in (*Ask Fenix*: for the token's owner only). |
+| `SLACK_USER_TOKEN` | Optional | User token (`xoxp-…`) of an owner, used for that person alone: to change their Slack status (see *Slack status*), and so the ticket and *Ask Fenix* shortcuts can read DMs Fenix is not in. |
 | `FENIX_CONFIG` | Optional | Path to the config file (default `fenix.config.json`). |
 
 Every integration token can also be read from a dotfile in `$HOME` (`~/.teamcity_token`, `~/.youtrack_token`,
@@ -766,7 +783,7 @@ WantedBy=multi-user.target
 │   ├── actions/                 # Feedback, approval and translation buttons
 │   ├── shortcuts/               # Create YouTrack Ticket, Translate message, Save password, Ask Fenix
 │   └── views/                   # Submitted modals
-├── jobs/                        # What Fenix does on its own: GitLab pipeline messages, holiday reminders
+├── jobs/                        # What Fenix does on its own: GitLab pipeline messages, holiday reminders, scheduled statuses
 ├── views/                       # Slack message, modal and App Home builders
 ├── chat/                        # A conversation, whatever the platform, and Slack's adapter
 ├── thread-context/              # Thread → agent session store

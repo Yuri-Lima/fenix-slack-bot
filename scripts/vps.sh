@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Manage the Fenix systemd service on a VPS over SSH.
-# Usage: scripts/vps.sh <status|restart|stop|logs|logs:follow|deploy|harden|backup <file>|mcp-client ...|gitlab-webhook>
+# Usage: scripts/vps.sh <status|restart|stop|logs|logs:follow|deploy|harden|backup <file>|mcp-client ...|gitlab-webhook|user-token>
 # Connection details come from .env.deploy (see .env.deploy.sample).
 set -euo pipefail
 
@@ -26,6 +26,10 @@ TARGET="$VPS_USER@$VPS_HOST"
 # The code, its packages and .env belong to root, so the service cannot change what it runs; it owns data/ only
 OWN="chown -R root:$SERVICE_USER $VPS_PATH && chmod -R g+rX,g-w,o-rwx $VPS_PATH && chown root:root $VPS_PATH/.env && chmod 600 $VPS_PATH/.env && mkdir -p $VPS_PATH/data/agent && chown -R $SERVICE_USER:$SERVICE_USER $VPS_PATH/data && chmod -R u+rwX,go-rwx $VPS_PATH/data"
 remote() { ssh "${SSH_OPTS[@]}" "$TARGET" "$1"; }
+# Put a secret from stdin in the server's .env, in place of the old one, and restart Fenix: save_secret <NAME> <prefix it must have>
+save_secret() {
+  remote "umask 077 && cd $VPS_PATH && read -r value && case \"\$value\" in $2?*) ;; *) exit 1 ;; esac && awk '!/^$1=/' .env > .env.new && printf '$1=%s\n' \"\$value\" >> .env.new && mv .env.new .env && systemctl restart $SERVICE && sleep 5 && systemctl is-active $SERVICE"
+}
 
 case "${1:-}" in
   status) remote "systemctl status $SERVICE" ;;
@@ -61,7 +65,7 @@ case "${1:-}" in
     : "${ID:?GitLab did not create the webhook}"
     TOKEN="whsec_$(openssl rand -base64 32)"
     echo "1/3 Saving the token on the server and restarting $SERVICE"
-    printf '%s\n' "$TOKEN" | remote "umask 077 && cd $VPS_PATH && read -r token && case \"\$token\" in whsec_?*) ;; *) exit 1 ;; esac && awk '!/^GITLAB_WEBHOOK_TOKEN=/' .env > .env.new && printf 'GITLAB_WEBHOOK_TOKEN=%s\n' \"\$token\" >> .env.new && mv .env.new .env && systemctl restart $SERVICE && sleep 5 && systemctl is-active $SERVICE"
+    printf '%s\n' "$TOKEN" | save_secret GITLAB_WEBHOOK_TOKEN whsec_
     echo "2/3 Giving webhook $ID the token and turning pipeline events on"
     printf '{"url":"%s","signing_token":"%s","pipeline_events":true,"push_events":false,"enable_ssl_verification":true}' "$HOOK_URL" "$TOKEN" |
       api -X PUT "$HOOKS/$ID" > /dev/null
@@ -70,6 +74,19 @@ case "${1:-}" in
     STATUS="$(glab api "$HOOKS/$ID/events?per_page=1" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8"))[0]?.response_status')"
     echo "Fenix answered $STATUS (200: it works, 401: the tokens differ, 404: Fenix has no token)"
     [[ $STATUS == 200 ]]
+    ;;
+  user-token)
+    # Give Fenix an owner's Slack user token. It is typed or pasted unseen, checked with Slack, and goes to the server
+    # through a pipe: never shown, saved here, or put in a command line.
+    read -rsp "Paste the User OAuth Token (xoxp-...), it stays hidden, and press Enter: " TOKEN
+    echo
+    [[ $TOKEN == xoxp-* ]] || { echo "That is not a user token: it starts with xoxp-. Nothing was changed." >&2; exit 1; }
+    REPLY="$(printf 'Authorization: Bearer %s' "$TOKEN" | curl -sS -m 20 -D - -H @- https://slack.com/api/auth.test)"
+    grep -q '"ok":true' <<< "$REPLY" || { echo "Slack does not accept that token. Nothing was changed." >&2; exit 1; }
+    grep -qiE '^x-oauth-scopes:.*users\.profile:write' <<< "$REPLY" ||
+      { echo "The token lacks users.profile:write: add it under User Token Scopes, reinstall the app, and copy the token again. Nothing was changed." >&2; exit 1; }
+    echo "Slack accepts the token. Saving it on the server and restarting $SERVICE"
+    printf '%s\n' "$TOKEN" | save_secret SLACK_USER_TOKEN xoxp-
     ;;
   deploy)
     # What is committed is what runs: the files of HEAD, plus the two git-ignored ones of this deployment
@@ -104,7 +121,7 @@ case "${1:-}" in
     tar -tzf "$FILE" > /dev/null && echo "Saved $FILE"
     ;;
   *)
-    echo "Usage: $0 <status|restart|stop|logs|logs:follow|deploy|harden|backup <file>|mcp-client ...|gitlab-webhook>" >&2
+    echo "Usage: $0 <status|restart|stop|logs|logs:follow|deploy|harden|backup <file>|mcp-client ...|gitlab-webhook|user-token>" >&2
     exit 1
     ;;
 esac

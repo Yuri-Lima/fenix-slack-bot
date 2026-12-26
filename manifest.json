@@ -86,7 +86,8 @@
         "files:read",
         "canvases:read",
         "canvases:write",
-        "users:read.email"
+        "users:read.email",
+        "users.profile:write"
       ]
     }
   },

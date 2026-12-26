@@ -5,6 +5,7 @@ const CAPABILITIES = [
   ':ticket: *YouTrack*: search, read, create, and update issues. I always confirm before changing anything.',
   ':mag: *Codebase*: search code, read files, and check recent commits.',
   ':desktop_computer: *Servers*: ask what happened on a server, whether it is healthy, or why it went down at a given time. I read its Grafana metrics, logs and alerts, and reply to firing alerts in their thread.',
+  ':palm_tree: *Slack status*: for the owner who set it up: set, schedule or clear your status, for example for a vacation.',
   ':closed_lock_with_key: *Passwords*: `save a password` keeps one until a time you choose; `passwords` shows the ones saved now.',
 ];
 

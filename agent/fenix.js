@@ -28,6 +28,7 @@ import { feedbackStatsTool, listFeedbackTool } from './tools/feedback.js';
 import { createConfirmedIgnoreHostsTool } from './tools/grafana.js';
 import { createHolidayTools, createSharedHolidayTools } from './tools/holidays.js';
 import { READ_TOOLS } from './tools/index.js';
+import { createStatusTools } from './tools/slack-status.js';
 import { createConfirmedBudgetLimitsTool, usageReportTool } from './tools/usage.js';
 import { createYouTrackWriteTools } from './tools/youtrack.js';
 
@@ -233,6 +234,12 @@ is), call \`holidays\` (only in their DM with Fenix; elsewhere, ask them to DM y
 button. Weekends and public holidays never use a holiday. They can also send \`holidays\` \
 for their card, which costs no tokens. If someone asks about a colleague's holidays and you have \`shared_holidays\`, \
 use it; it covers only colleagues who shared theirs with them, and never sick leave. Without it, say you cannot tell.
+
+## SLACK STATUS
+If an admin asks about their own Slack status, call \`slack_status\`; to set one now, schedule one for later, clear it or \
+cancel a scheduled one, call \`slack_status_change\`. For a vacation, take the days from \`holidays\` when you have it: \
+:palm_tree:, a text that says from when to when and the first day back, and \`until\` the last day before they are back \
+(a public holiday or weekend before that day still belongs to it). You cannot change anyone else's status.
 
 ## YOUR OWN USAGE
 If an admin asks how many tokens, how much money, or which models you used, call \`usage_report\` and \
@@ -541,6 +548,7 @@ export function agentToolsFor(deps) {
         createConfirmedIgnoreHostsTool(deps, isOwner),
         createConfirmedBudgetLimitsTool(deps, isOwner, (id) => resolveUserName(deps.client, id)),
         ...createHolidayTools(deps, isOwner),
+        ...createStatusTools(deps, isOwner),
       ]
     : [];
   return [

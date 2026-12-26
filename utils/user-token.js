@@ -1,6 +1,7 @@
-// The one way Fenix reads Slack as a person: with the user token an owner installed (SLACK_USER_TOKEN, or
-// ~/.slack_user_token), and only where the bot itself cannot read, such as a DM between two people. The token
-// reads whatever its owner can, so it is used only when the person asking is its owner: every read names them.
+// The one way Fenix acts in Slack as a person: with the user token an owner installed (SLACK_USER_TOKEN, or
+// ~/.slack_user_token), and only for what the bot itself cannot do: read a conversation it is not in, such as a DM
+// between two people, and change its owner's status (utils/slack-status.js). The token can do whatever its owner can, so
+// it is used only when the person asking is its owner: every use names them.
 import { cachedFor } from './cache.js';
 import { errorText } from './helpers.js';
 import { HOUR_MS } from './time.js';
@@ -12,20 +13,31 @@ const getSlackUserToken = createTokenReader('SLACK_USER_TOKEN', '.slack_user_tok
 /** Slack errors that mean the bot cannot read a conversation that a person's token may read. */
 const NO_BOT_ACCESS = new Set(['channel_not_found', 'not_in_channel']);
 
-/** @type {(() => Promise<string | null>) | null} */
+/** @type {(() => Promise<{ userId: string | null, scopes: string[] }>) | null} */
 let loadOwner = null;
 
-/**
- * The Slack ID of the person the user token belongs to, or null when there is no token.
- * @param {import('@slack/web-api').WebClient} client
- * @returns {Promise<string | null>}
- */
-export function userTokenOwner(client) {
+/** Whose the token is and what it may do, asked of Slack at most once an hour. @param {import('@slack/web-api').WebClient} client */
+function tokenInfo(client) {
   loadOwner ??= cachedFor(HOUR_MS, async () => {
     const token = getSlackUserToken();
-    return token ? ((await client.auth.test({ token })).user_id ?? null) : null;
+    if (!token) return { userId: null, scopes: [] };
+    const { user_id: userId = null, response_metadata: meta } = await client.auth.test({ token });
+    return { userId, scopes: meta?.scopes ?? [] };
   });
   return loadOwner();
+}
+
+/**
+ * The user token, when it is this person's own and may do what it is for.
+ * @param {import('@slack/web-api').WebClient} client
+ * @param {string} userId - who it is used for
+ * @param {string} [scope] - the permission it needs
+ * @returns {Promise<string | null>}
+ */
+export async function ownUserToken(client, userId, scope) {
+  const owner = await tokenInfo(client);
+  if (!userId || owner.userId !== userId || (scope && !owner.scopes.includes(scope))) return null;
+  return getSlackUserToken();
 }
 
 /**
@@ -42,9 +54,9 @@ export async function withUserTokenFallback(client, read, logger, askerId) {
   try {
     return { value: await read() };
   } catch (err) {
-    const token = getSlackUserToken();
-    if (!token || !NO_BOT_ACCESS.has(errorText(err))) throw err;
-    if (!askerId || (await userTokenOwner(client)) !== askerId) throw err;
+    if (!NO_BOT_ACCESS.has(errorText(err))) throw err;
+    const token = await ownUserToken(client, askerId);
+    if (!token) throw err;
     logger.info('Bot token cannot read the conversation, retrying with the user token');
     return { value: await read(token), token };
   }

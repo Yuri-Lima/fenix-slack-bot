@@ -112,6 +112,9 @@ export const TOOL_POLICY = Object.freeze({
   shared_holidays: policy(['allowed', 'holiday-reader'], 'none', 'none'),
   holidays: policy(['owner'], 'none', 'none'),
   holiday_book: policy(['owner'], 'none', 'confirmed'),
+  // Their own Slack status
+  slack_status: policy(['owner'], 'none', 'none'),
+  slack_status_change: policy(['owner'], 'none', 'confirmed'),
   // Owner tools
   list_user_feedback: policy(['owner'], 'label', 'none'),
   feedback_stats: policy(['owner'], 'none', 'none'),

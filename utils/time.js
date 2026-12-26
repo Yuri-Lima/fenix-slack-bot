@@ -148,6 +148,16 @@ export function clock(sec, { seconds = false, timeZone = config.timeZone } = {})
 }
 
 /**
+ * A moment in the configured time zone: "Sun 27 Dec 21:00 (Europe/Berlin)".
+ * @param {Date} date
+ * @returns {string}
+ */
+export function timeLabel(date) {
+  const sec = Math.floor(date.getTime() / 1000);
+  return `${dayLabel(sec)} ${clock(sec)} (${config.timeZone})`;
+}
+
+/**
  * When something ends, in the configured time zone: "Tue 24 Nov 18:00 (Europe/Berlin)", or
  * "the end of Mon 23 Nov (Europe/Berlin)" for midnight.
  * @param {Date} end
@@ -155,8 +165,7 @@ export function clock(sec, { seconds = false, timeZone = config.timeZone } = {})
  */
 export function endLabel(end) {
   const sec = Math.floor(end.getTime() / 1000);
-  const at = clock(sec) === '00:00' ? `the end of ${dayLabel(sec - 1)}` : `${dayLabel(sec)} ${clock(sec)}`;
-  return `${at} (${config.timeZone})`;
+  return clock(sec) === '00:00' ? `the end of ${dayLabel(sec - 1)} (${config.timeZone})` : timeLabel(end);
 }
 
 /**

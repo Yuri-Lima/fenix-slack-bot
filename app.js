@@ -6,6 +6,7 @@ import { AGENT_TIMEOUT_MS } from './agent/fenix.js';
 import { startConversationSweep } from './agent/sessions.js';
 import { startGitlabNotify } from './jobs/gitlab-notify.js';
 import { startHolidayReminders } from './jobs/holiday-reminders.js';
+import { startStatusSchedule } from './jobs/slack-status.js';
 import { registerListeners } from './listeners/index.js';
 import { startMcpServer } from './mcp/server.js';
 import { startBillingSync } from './utils/billing.js';
@@ -79,6 +80,7 @@ process.once('SIGINT', () => void shutdown('SIGINT'));
   startPasswordSweep(app.logger);
   startConversationSweep(app.logger);
   startHolidayReminders(app.client, app.logger);
+  void startStatusSchedule(app.client, app.logger);
 })().catch((err) => {
   console.error('Failed to start Fenix:', err);
   process.exit(1);
