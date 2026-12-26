@@ -1,7 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { errorText, textResult, toolError } from '../../utils/helpers.js';
-import { escapeSlack, slackList, typedText } from '../../utils/slack.js';
+import { channelIdIn, escapeSlack, replaceChannelMentions, slackList, typedText } from '../../utils/slack.js';
 import { MAX_QUERY_CHARS, slackDirectory } from '../../utils/slack-directory.js';
 import { confirmed } from './confirmed.js';
 import { inviteHint } from './slack.js';
@@ -19,32 +19,43 @@ const MAX_CHANNELS = 10;
  * @typedef {{ id: string, name: string, isMember: boolean, topic: string, description: string }} ChannelTexts
  */
 
-/** Slack's stored text as people read it: a linked channel by its name. @param {string} [text] */
-const plain = (text = '') => typedText(text.replace(/<#\w+\|([^>]*)>/g, '#$1')).trim();
-
 /**
  * Every public channel with its texts, always read fresh: a change is shown next to what it replaces.
  * @param {import('@slack/web-api').WebClient} client
  * @returns {Promise<ChannelTexts[]>}
  */
 async function publicChannels(client) {
-  /** @type {ChannelTexts[]} */
+  /** @type {any[]} */
   const found = [];
   const args = { types: 'public_channel', exclude_archived: true, limit: 1000 };
   for await (const c of slackList((a) => client.conversations.list(a), args, 'channels')) {
-    found.push({
+    found.push(c);
+  }
+  const names = new Map(found.map((c) => [c.id, c.name]));
+  const plain = (/** @type {string} */ text = '') =>
+    typedText(replaceChannelMentions(text, (id, name) => `#${names.get(id) || name || id}`)).trim();
+  return found
+    .map((c) => ({
       id: c.id,
       name: c.name,
       isMember: Boolean(c.is_member),
       topic: plain(c.topic?.value),
       description: plain(c.purpose?.value),
-    });
-  }
-  return found.sort((a, b) => a.name.localeCompare(b.name));
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** @param {string} name */
 const bareName = (name) => name.trim().replace(/^#/, '').toLowerCase();
+
+/**
+ * Whether a channel is the one named: by its name, its ID or its mention (`<#C123>`), which is how a channel picked
+ * from Slack's list reaches the agent.
+ * @param {ChannelTexts} channel
+ * @param {string} named
+ */
+const isNamed = (channel, named) =>
+  channel.id === (channelIdIn(named) ?? named.trim()) || channel.name.toLowerCase() === bareName(named);
 
 /**
  * The two texts of a channel: what people call them, and Slack's call that sets each.
@@ -82,24 +93,27 @@ export function createChannelTopicTools(deps, may) {
 
   const read = tool(
     'slack_channel_topics',
-    'The topic and description of the public Slack channels, and whether Fenix is a member of each.',
+    'The topic and description of the public Slack channels, with their IDs (a mention such as <#C123> holds the ID), ' +
+      'and whether Fenix is a member of each.',
     {
       query: z
         .string()
         .max(MAX_QUERY_CHARS)
         .optional()
-        .describe('Only channels whose name contains this text. Leave out for all'),
+        .describe('Only channels whose name contains this text, or the one with this ID or mention. Leave out for all'),
     },
     async ({ query }) => {
       try {
-        const wanted = bareName(query ?? '');
-        const found = (await publicChannels(client)).filter((c) => c.name.toLowerCase().includes(wanted));
+        const wanted = query ?? '';
+        const found = (await publicChannels(client)).filter(
+          (c) => c.name.toLowerCase().includes(bareName(wanted)) || isNamed(c, wanted),
+        );
         if (!found.length) return textResult(`No public channel matches "${query}".`);
         return textResult(
           found
             .map(
               (c) =>
-                `#${c.name}${c.isMember ? '' : ' (Fenix is not a member)'}\n` +
+                `#${c.name} (${c.id})${c.isMember ? '' : ' (Fenix is not a member)'}\n` +
                 `  topic: ${c.topic || 'none'}\n  description: ${c.description || 'none'}`,
             )
             .join('\n'),
@@ -117,7 +131,10 @@ export function createChannelTopicTools(deps, may) {
       channels: z
         .array(
           z.object({
-            channel: z.string().max(MAX_QUERY_CHARS).describe('its name, such as #team-news'),
+            channel: z
+              .string()
+              .max(MAX_QUERY_CHARS)
+              .describe('its name such as #team-news, its ID, or its mention <#C123> as the person wrote it'),
             topic: z
               .string()
               .max(MAX_CHARS)
@@ -167,7 +184,7 @@ export function createChannelTopicTools(deps, may) {
         /** @type {string[]} */
         const shown = [];
         for (const wanted of channels) {
-          const now = all.find((c) => c.name.toLowerCase() === bareName(wanted.channel));
+          const now = all.find((c) => isNamed(c, wanted.channel));
           if (!now) {
             const close = await directory.similarChannels(bareName(wanted.channel));
             const hint = close.length ? ` Did you mean ${close.join(', ')}?` : '';

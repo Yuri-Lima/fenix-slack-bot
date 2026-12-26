@@ -41,6 +41,25 @@ export function userIdIn(text) {
   return new RegExp(`^${MENTION_SOURCE}$`).exec(t)?.[1] ?? (USER_ID_RE.test(t) ? t : null);
 }
 
+/** A channel's mention in message text, `<#C123>` or `<#C123|name>`; Slack may leave the name empty. */
+const CHANNEL_MENTION_SOURCE = '<#([CG][A-Z0-9]+)(?:\\|([^>]*))?>';
+
+/**
+ * The channel a text names when it is nothing but one mention (`<#C123>`).
+ * @param {string} text
+ * @returns {string | null} its ID
+ */
+export const channelIdIn = (text) => new RegExp(`^${CHANNEL_MENTION_SOURCE}$`).exec(text.trim())?.[1] ?? null;
+
+/**
+ * A text with each channel's mention replaced.
+ * @param {string} text
+ * @param {(id: string, name: string) => string} replace - name: as Slack wrote it, maybe empty
+ * @returns {string}
+ */
+export const replaceChannelMentions = (text, replace) =>
+  text.replace(new RegExp(CHANNEL_MENTION_SOURCE, 'g'), (_, id, name) => replace(id, name ?? ''));
+
 /**
  * A text with each person's mention replaced.
  * @param {string} text

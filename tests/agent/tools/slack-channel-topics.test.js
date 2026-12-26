@@ -38,7 +38,7 @@ beforeEach(() => {
             name: 'random',
             is_member: true,
             topic: { value: '' },
-            purpose: { value: 'Q&amp;A, jokes go to <#C0MEMES|memes>' },
+            purpose: { value: 'Q&amp;A, jokes go to <#C0MEMES|memes>, news to <#C0NEWS|>' },
           },
           { id: 'C0NEWS', name: 'team-news', is_member: true, topic: { value: 'News' }, purpose: { value: '' } },
           { id: 'C0FAR', name: 'far-away', is_member: false, topic: { value: '' }, purpose: { value: '' } },
@@ -77,8 +77,11 @@ const click = async () => {
 describe('slack_channel_topics', () => {
   it('lists public channels with their texts as people read them', async () => {
     const { text } = await call('slack_channel_topics', {});
-    assert.match(text, /#random\n {2}topic: none\n {2}description: Q&A, jokes go to #memes/);
-    assert.match(text, /#far-away \(Fenix is not a member\)/);
+    assert.match(
+      text,
+      /#random \(C0RANDOM\)\n {2}topic: none\n {2}description: Q&A, jokes go to #memes, news to #team-news/,
+    );
+    assert.match(text, /#far-away \(C0FAR\) \(Fenix is not a member\)/);
     assert.ok(!text.includes('secret'));
     assert.ok(!(await call('slack_channel_topics', { query: '#news' })).text.includes('random'));
   });
@@ -95,7 +98,7 @@ describe('slack_channel_topics_change', () => {
     assert.match(shown(), /\*#random\*\n> Topic: :game_die: R&amp;D &lt;!here&gt;\n> Description: Anything\n/);
     assert.match(
       shown(),
-      /> _replaces:_ Q&amp;A, jokes go to #memes\n\*#team-news\*\n> Topic: Releases\n> _replaces:_ News/,
+      /> _replaces:_ Q&amp;A, jokes go to #memes, news to #team-news\n\*#team-news\*\n> Topic: Releases\n> _replaces:_ News/,
     );
     assert.ok(!shown().includes('_cleared_'), 'a text that is empty already is no change');
     assert.deepStrictEqual(await click(), {
@@ -107,6 +110,24 @@ describe('slack_channel_topics_change', () => {
       { channel: 'C0RANDOM', purpose: 'Anything' },
       { channel: 'C0NEWS', topic: 'Releases' },
     ]);
+  });
+
+  it('knows a channel by its mention, as Slack writes one picked from its list, and by its ID', async () => {
+    await change([
+      { channel: '<#C0RANDOM>', topic: 'A' },
+      { channel: '<#C0NEWS|>', topic: 'B' },
+    ]);
+    await click();
+    await change([{ channel: 'C0NEWS', description: 'C' }]);
+    await click();
+    assert.deepStrictEqual(sets, [
+      { channel: 'C0RANDOM', topic: 'A' },
+      { channel: 'C0NEWS', topic: 'B' },
+      { channel: 'C0NEWS', purpose: 'C' },
+    ]);
+    const { text } = await call('slack_channel_topics', { query: '<#C0NEWS|team-news>' });
+    assert.match(text, /^#team-news \(C0NEWS\)\n[^#]*$/);
+    assert.ok((await change([{ channel: '<#C0GONE>', topic: 'A' }])).isError);
   });
 
   it('says what was changed and what Slack refused', async () => {
