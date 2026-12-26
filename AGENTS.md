@@ -57,7 +57,7 @@ npm test             # Run all tests
 ### Conventions
 
 - Test files live in `tests/` and mirror the source directory structure
-- Tests run with `tests/fixtures/fenix.config.json`, whose `dataDir` is `tests/.data` and whose `database` is `:memory:` (one per test file), so they never touch real data in `data/`
+- Tests run with `tests/fixtures/fenix.config.json`, whose `dataDir` is `tests/.data` and whose `database` is `:memory:`, so they never touch real data in `data/`. Test files run at the same time, so `tests/own-data-dir.js`, loaded before each one, gives it a folder of its own in there: always run them with `npm test` (one file: `npm test -- <file>`)
 - File naming: `<source-file>.test.js` (not `.spec.js`)
 - Use `describe()` / `it()` / `beforeEach()` blocks from `node:test`
 - Use `mock.fn()` from `node:test` for mocking — no external mock libraries

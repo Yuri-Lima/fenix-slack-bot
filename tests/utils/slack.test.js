@@ -174,6 +174,8 @@ describe('Slack lists, mentions and names', () => {
 
 describe('postedFileTs', () => {
   const quick = { timeoutMs: 50, pollMs: 5 };
+  /** For a file that does appear: far more time than it needs, so a busy machine does not fail the test. */
+  const patient = { timeoutMs: 5000, pollMs: 5 };
   /** @param {(call: number) => any} answer - what files.info gives on each look */
   const slackWith = (answer) => {
     let calls = 0;
@@ -183,10 +185,10 @@ describe('postedFileTs', () => {
 
   it('waits until the file is posted, in a channel or a DM, and gives the message', async () => {
     const dm = slackWith((n) => (n < 3 ? waiting : { file: { shares: { private: { D1: [{ ts: '1.5' }] } } } }));
-    assert.strictEqual(await postedFileTs(dm, 'F1', 'D1', quick), '1.5');
+    assert.strictEqual(await postedFileTs(dm, 'F1', 'D1', patient), '1.5');
     assert.strictEqual(dm.files.info.mock.callCount(), 3);
     const channel = slackWith(() => ({ file: { shares: { public: { C1: [{ ts: '2.5' }] } } } }));
-    assert.strictEqual(await postedFileTs(channel, 'F1', 'C1', quick), '2.5');
+    assert.strictEqual(await postedFileTs(channel, 'F1', 'C1', patient), '2.5');
   });
 
   it('fails when Slack never posts the file, so nobody is told it was sent', async () => {
@@ -206,7 +208,7 @@ describe('postedFileTs', () => {
       if (n === 1) throw new Error('ratelimited');
       return { file: { shares: { private: { D1: [{ ts: '3.5' }] } } } };
     });
-    assert.strictEqual(await postedFileTs(recovers, 'F1', 'D1', quick), '3.5');
+    assert.strictEqual(await postedFileTs(recovers, 'F1', 'D1', patient), '3.5');
     const broken = slackWith(() => {
       throw new Error('missing_scope');
     });

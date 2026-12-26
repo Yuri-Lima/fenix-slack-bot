@@ -76,7 +76,7 @@ describe('runFenixAgent safety', () => {
     const { env } = seenOptions.at(-1);
     for (const k of secrets) assert.ok(!(k in env), k);
     assert.ok(env.PATH && env.ANTHROPIC_API_KEY);
-    assert.match(env.CLAUDE_CONFIG_DIR, /tests\/.data\/agent$/);
+    assert.match(env.CLAUDE_CONFIG_DIR, /tests\/\.data\/\d+\/agent$/);
   });
 
   it('never repeats a token in its answer', async () => {
